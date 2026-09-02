@@ -16,8 +16,12 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="Eli_Vali"
 run/main_scene="uid://dqcnljfwhheee"
+<<<<<<< HEAD
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
+=======
+config/features=PackedStringArray("4.4", "Forward Plus")
+>>>>>>> 98bb35bd20e342d2ff4620247f8f5420d7edbbdb
 
 [display]
 
