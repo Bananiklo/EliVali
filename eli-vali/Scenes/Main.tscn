@@ -1,3 +1,5 @@
 [gd_scene format=3 uid="uid://dqcnljfwhheee"]
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" unique_id=1332270915]
+
+[node name="fotze" type="Node3D" parent="." unique_id=138569055]
