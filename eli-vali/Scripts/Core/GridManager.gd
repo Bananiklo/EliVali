@@ -11,8 +11,9 @@ class_name GridState
 ## Referenz auf das platzierte Gebäude) und meldet Änderungen per Signal. Er
 ## instanziiert oder zerstört selbst nichts – das übernimmt der BuildController.
 
-## Kantenlänge des quadratischen Grids in Zellen.
-const GRID_SIZE: int = 10
+## Kantenlänge des quadratischen Grids in Zellen. Passt zur Baufläche der
+## `citybuildkarte.glb` (BuildBorder/BuildTiles reichen von -6 bis +6).
+const GRID_SIZE: int = 12
 
 ## Kantenlänge einer Zelle in Welt-Einheiten. Passt zur Bodenfläche in
 ## `StateGround` (area_size = GRID_SIZE * CELL_SIZE).

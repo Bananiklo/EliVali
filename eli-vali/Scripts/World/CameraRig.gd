@@ -37,8 +37,8 @@ class_name CameraRig
 @export var zoom_smoothing: float = 12.0
 
 ## Halbe Kantenlänge des begrenzenden Gebiets. Wird beim Start automatisch vom
-## `StateGround` übernommen; der Vorgabewert passt zum 10x10-Grid.
-@export var area_extent: float = 5.0
+## `StateGround` übernommen (halbe `area_size`, bei der aktuellen Map 6.0).
+@export var area_extent: float = 6.0
 
 var _camera: Camera3D
 var _zoom: float = 1.0

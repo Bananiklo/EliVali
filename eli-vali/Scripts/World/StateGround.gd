@@ -9,9 +9,13 @@ class_name StateGround
 ##
 ## Der Collider liegt auf Physik-Layer 1. Spätere Systeme (Platzieren, Hover)
 ## schießen einen Raycast von oben auf genau diese Maske.
+##
+## Liefert eine externe Map die Optik (in `World.tscn` die `citybuildkarte.glb`),
+## wird `show_visuals` abgeschaltet: Mesh und Randrahmen verschwinden, der
+## Raycast-Collider bleibt.
 
 ## Kantenlänge des quadratischen Baugebiets in Welt-Einheiten. Entspricht dem
-## 10x10-Grid mit Zellen von je einer Einheit.
+## 12x12-Grid mit Zellen von je einer Einheit.
 @export var area_size: float = 10.0:
 	set(value):
 		area_size = maxf(1.0, value)
@@ -23,6 +27,15 @@ class_name StateGround
 
 ## Höhe der Randbalken über dem Boden.
 @export var border_height: float = 0.2
+
+## Zeigt Boden-Mesh und Randrahmen an. Aus, wenn eine externe Map (z. B.
+## `citybuildkarte.glb`) die Optik liefert und `StateGround` nur noch den
+## Raycast-Collider auf Physik-Layer 1 beisteuert.
+@export var show_visuals: bool = true:
+	set(value):
+		show_visuals = value
+		if is_inside_tree():
+			_apply_visuals()
 
 # Physik-Layer des Bodens. Raycasts fürs Platzieren fragen genau diesen Layer ab.
 const GROUND_COLLISION_LAYER := 1
@@ -41,6 +54,7 @@ func _ready() -> void:
 	collision_layer = GROUND_COLLISION_LAYER
 	collision_mask = 0
 	_rebuild()
+	_apply_visuals()
 
 
 ## Halbe Kantenlänge des Gebiets. Praktisch fürs Clampen von Positionen auf die
@@ -70,6 +84,16 @@ func _rebuild() -> void:
 	_collision_shape.position = Vector3(0.0, -0.05, 0.0)
 
 	_rebuild_border()
+	_apply_visuals()
+
+
+## Blendet Boden-Mesh und Randrahmen je nach `show_visuals` ein oder aus. Der
+## Collider bleibt immer aktiv, damit die Bau-Raycasts weiter treffen.
+func _apply_visuals() -> void:
+	if _mesh_instance != null:
+		_mesh_instance.visible = show_visuals
+	if _border != null:
+		_border.visible = show_visuals
 
 
 func _ensure_nodes() -> void:

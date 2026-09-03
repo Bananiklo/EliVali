@@ -10,10 +10,18 @@ den Core-Loop passen. Wird pro Epic ergänzt.
 - **`Scenes/World/World.tscn`** – Hauptszene. Enthält `WorldEnvironment`
   (prozeduraler Sky, Ambient) und ein `DirectionalLight3D` für eine neutrale,
   gleichmäßige Ausleuchtung auf dem Mobile-Renderer.
-- **`StateGround`** (`Scripts/World/StateGround.gd`) – flache Bodenfläche
-  (`area_size`, Default 10) mit dünnem Box-Collider auf **Physik-Layer 1** und
-  gelbem Randrahmen. Der Collider ist die Zieloberfläche für alle Bau-Raycasts.
-  Gruppe `state_ground`, Methode `get_area_extent()`.
+- **`CityMap`** (`Scenes/World/citybuildkarte.glb`) – die Hauptmap und alleinige
+  Optik der Spielwelt: Boden-Platform, Randrahmen (`BuildBorder`), Bau-Kacheln
+  (`BuildTiles`) sowie dekorative Bäume und Felsen (`Environment`). Die
+  Baufläche reicht von -6 bis +6 auf X/Z und deckt sich damit exakt mit dem
+  12×12-Grid. Die GLB bringt **keine** Kollision mit – der Raycast-Boden bleibt
+  `StateGround`.
+- **`StateGround`** (`Scripts/World/StateGround.gd`) – flache Bodenfläche mit
+  dünnem Box-Collider auf **Physik-Layer 1**; der Collider ist die
+  Zieloberfläche für alle Bau-Raycasts. In `World.tscn` auf `area_size = 12`
+  gesetzt und mit `show_visuals = false` betrieben (Boden-Mesh und Randrahmen
+  aus, da `CityMap` die Optik liefert). Gruppe `state_ground`, Methode
+  `get_area_extent()`.
 - **`CameraRig`** (`Scripts/World/CameraRig.gd`) – RTS-Kamera. Pan per
   `camera_pan_*` (WASD/Pfeile) und Bildschirmrand, Zoom per Mausrad und
   Magnify-Gesture. Pan wird auf die Gebietsgrenze geclampt (Extent vom
@@ -25,9 +33,9 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   `class_name GridState`) – reines Datengrid. Hält belegte Zellen als
   `Dictionary` (`Vector2i → Gebäude-Node`); ein fehlender Schlüssel bedeutet
   „frei". Der Manager enthält bewusst keine Bau-Logik und instanziiert nichts.
-  - Konstanten: `GRID_SIZE = 10`, `CELL_SIZE = 1.0`, `CELL_COUNT = 100`,
-    `INVALID_CELL = Vector2i(-1, -1)`. `CELL_SIZE` passt zu
-    `StateGround.area_size = GRID_SIZE * CELL_SIZE`.
+  - Konstanten: `GRID_SIZE = 12`, `CELL_SIZE = 1.0`, `CELL_COUNT = 144`,
+    `INVALID_CELL = Vector2i(-1, -1)`. `GRID_SIZE * CELL_SIZE` passt zu
+    `StateGround.area_size` und zur Baufläche der `citybuildkarte.glb`.
   - Zustands-API: `is_valid_cell`, `is_free`, `get_cell_state`,
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
     `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`.
@@ -242,7 +250,7 @@ Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewert
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
 Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed` und
-„Bebaut: n / 100" aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+„Bebaut: n / 144" aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
