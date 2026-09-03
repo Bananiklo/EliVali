@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[node name="SecondaryButton" type="Button"]
+custom_minimum_size = Vector2(0, 48)
+theme_type_variation = &"SecondaryButton"
+focus_mode = 0
+text = "Abbrechen"

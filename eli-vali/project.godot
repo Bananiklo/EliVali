@@ -38,6 +38,10 @@ SynergyRegistry="*res://Scripts/Core/SynergyRegistry.gd"
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[gui]
+
+theme/custom="res://Data/UI/MainTheme.tres"
+
 [input]
 
 camera_pan_left={

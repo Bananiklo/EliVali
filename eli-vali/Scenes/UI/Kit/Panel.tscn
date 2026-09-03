@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[node name="KitPanel" type="PanelContainer"]
+
+[node name="Content" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12

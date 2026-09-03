@@ -730,6 +730,65 @@ Platzhalter in den `.tres`.
   Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
   vorbereitete `requires`-Feld.
 
+## Spiel-UI
+
+### UI-Kit: Design-Tokens, Theme & Komponenten (HT-E18 / HT-59–HT-61)
+
+Das Fundament der Spieler-UI (Epic HT-E18). Style-Guide: dunkel, wenige
+abgestimmte Farben, viel Freiraum, klare Hierarchie, einheitliche
+Radien/Abstände, keine Emojis, Touch-Größen. Der ausführliche Style-Guide steht
+im Ticket HT-E18.
+
+- **`Scripts/UI/UiTokens.gd`** (`class_name UiTokens`, HT-59) – die **einzige
+  Quelle der Wahrheit** für das UI-Aussehen. Reine Konstanten (nie
+  instanziiert): fünf Kernfarben (`COLOR_BG`, `COLOR_SURFACE`,
+  `COLOR_SURFACE_ALT`, `COLOR_TEXT`, `COLOR_TEXT_MUTED`), ein `COLOR_ACCENT`
+  (+ `_PRESSED` / `COLOR_ON_ACCENT`) für die jeweils primäre Aktion, dazu
+  `COLOR_POSITIVE/NEGATIVE/WARNING` und `COLOR_BORDER`. Weiter: die Spacing-Skala
+  `SPACE_XS…XXL` (4/8/12/16/24/32), `RADIUS_SM/MD/LG/PILL`, die Font-Größen
+  `FONT_SM/MD/LG/XL`, `TOUCH_MIN = 48` (Mindest-Kantenlänge interaktiver Flächen)
+  und `ANIM_FAST/MED`. Statische Helfer `core_palette()` / `spacing_scale()` nur
+  für Tests. Code-gebautes UI (DebugOverlay, BuildMenu, künftiges HUD) liest
+  diese Konstanten direkt.
+- **`Tools/BuildTheme.gd`** (`SceneTree`-Skript, HT-59) – erzeugt das Theme
+  **aus** den `UiTokens` und speichert es nach `Data/UI/MainTheme.tres`. Das
+  Theme wird also nicht von Hand gepflegt; nach einer Token-Änderung
+  `Godot --headless --script res://Tools/BuildTheme.gd` neu ausführen, damit
+  `.tscn`-Szenen (über das Theme) und Code (über die Konstanten) übereinstimmen.
+- **`Data/UI/MainTheme.tres`** (HT-59) – generiertes Default-Theme, in
+  `project.godot` als `gui/theme/custom` gesetzt und damit projektweit aktiv
+  (auch für die bestehenden Provisorien `DebugOverlay` / `SkillTree` /
+  `BuildMenu`). Definiert `Panel`/`PanelContainer`, `Label`, `Button` (vier
+  Zustände, leerer Fokus, Icon-Farbe folgt der Schrift), `HSeparator`/
+  `VSeparator` sowie die Typ-Variationen `PrimaryButton` (gefüllte Akzentfläche),
+  `SecondaryButton` (nur Umriss – bewusst zurückgenommen), `IconButton`
+  (quadratisch, kompakt), `StatChip` (erhöhte Kachel), `MutedLabel`, `TitleLabel`.
+- **`Assets/Icons/*.svg`** (HT-61) – 11 monochrome Line-Icons, einheitlich
+  24×24 und im selben Strichstil: `money`, `population`, `knowledge`,
+  `happiness`, `state_capacity`, `state_level`, `upgrade`, `demolish`, `lock`,
+  `menu`, `close`. Weiß gezeichnet und damit über die Theme-Icon-Farbe bzw.
+  `modulate` einfärbbar.
+- **`Scenes/UI/Kit/`** (HT-60) – wiederverwendbare Bausteine, alle über das
+  Theme gestylt:
+  - `Panel.tscn` – `PanelContainer` mit `%Content` (`VBoxContainer`,
+    Separation `SPACE_MD`); Konsumenten hängen ihre Zeilen dort ein.
+  - `PrimaryButton.tscn` / `SecondaryButton.tscn` – `Button` mit der jeweiligen
+    Typ-Variation, `custom_minimum_size.y = 48`.
+  - `IconButton.tscn` + `Scripts/UI/Kit/KitIconButton.gd` – 48×48-Button;
+    `@export var icon_texture: Texture2D` wird auf die eingebaute
+    `icon`-Property gespiegelt.
+  - `StatChip.tscn` + `Scripts/UI/Kit/KitStatChip.gd` – Icon + Wert;
+    `@export`-Felder `icon_texture` / `value_text` und `set_value(text)` für
+    Laufzeit-Updates (Baustein des künftigen Ressourcen-HUDs, HT-62).
+  - `Divider.tscn` – `HSeparator` (feine Linie aus dem Theme).
+  - `KitDemo.tscn` + `Scripts/UI/Kit/KitDemo.gd` – Demo-/Referenzscreen, der
+    jede Komponente und den kompletten Icon-Satz auf dunklem Grund zeigt (per
+    F6 starten, kein Teil des Spiels).
+
+`.tscn`-Dateien können keine Script-Konstanten lesen; wo dort Zahlen literal
+stehen (z. B. `48`, Separation `8`/`12`), spiegeln sie bewusst die passenden
+`UiTokens`. `UiKitTest` erzwingt die Touch-Mindesthöhe und die Konsistenz.
+
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
@@ -817,5 +876,13 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
   (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
   (Level + `upgraded`-Signal).
+- `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
+  (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
+  unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße
+  und alle Komponenten-Variationen mit passendem `base_type`), der sichtbare
+  Vorrang des `PrimaryButton` vor dem `SecondaryButton` (deckendere Fläche,
+  Akzentfarbe), die Instanziierbarkeit jeder Kit-Szene inkl. Touch-Mindesthöhe
+  der Buttons, `KitStatChip.set_value` / `icon_texture` und die Vollzähligkeit
+  plus Ladbarkeit des Icon-Satzes.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
