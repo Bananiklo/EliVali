@@ -211,22 +211,31 @@ func _test_housing_shortage_malus() -> void:
 	)
 
 
-## Die Happiness ist Sockel + Gebäude - Steuer-Malus - Wohnraummangel, geklemmt 0-100.
+## Die Happiness ist Sockel + Gebäude + Synergie - Steuer-Malus - Wohnraummangel,
+## geklemmt 0-100 (Synergie-Beitrag: HT-E14/#65).
 func _test_compute_happiness() -> void:
 	_check(
-		is_equal_approx(PopulationRegister.compute_happiness(70.0, 15.0, 0.0, 0.0), 85.0),
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 15.0, 0.0, 0.0, 0.0), 85.0),
 		"70 + 15 = 85"
 	)
 	_check(
-		is_equal_approx(PopulationRegister.compute_happiness(70.0, 0.0, 12.0, 15.0), 43.0),
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 0.0, 0.0, 12.0, 15.0), 43.0),
 		"70 - 12 - 15 = 43"
 	)
 	_check(
-		is_equal_approx(PopulationRegister.compute_happiness(70.0, 100.0, 0.0, 0.0), 100.0),
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 6.0, 9.0, 0.0, 0.0), 85.0),
+		"Synergie zaehlt mit: 70 + 6 + 9 = 85"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 1.0, -5.0, 0.0, 0.0), 66.0),
+		"negative Synergie (Fabrik neben Wohnen): 70 + 1 - 5 = 66"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 100.0, 0.0, 0.0, 0.0), 100.0),
 		"nach oben auf 100 geklemmt"
 	)
 	_check(
-		is_equal_approx(PopulationRegister.compute_happiness(70.0, -50.0, 30.0, 30.0), 0.0),
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, -50.0, 0.0, 30.0, 30.0), 0.0),
 		"nach unten auf 0 geklemmt"
 	)
 

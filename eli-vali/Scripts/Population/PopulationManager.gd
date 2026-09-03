@@ -14,9 +14,10 @@ class_name PopulationRegister
 ##    der Bevölkerung und wird bei jeder Bevölkerungsänderung frisch abgeleitet.
 ##    Die Wirtschaft (EconomyManager) verteilt diese Arbeitskräfte auf die Jobs
 ##    der Gebäude – dieser Manager kennt die Jobs bewusst nicht.
-##  - Zufriedenheit (HT-E9): rechnet `GameManager.happiness` aus einem Sockel
-##    plus Gebäudebeiträgen minus Steuer- und Wohnraummangel-Malus und ist ihr
-##    einziger Schreiber. Die Happiness moduliert zusätzlich die Zuzugsrate
+##  - Zufriedenheit (HT-E9, HT-E14): rechnet `GameManager.happiness` aus einem
+##    Sockel plus Gebäudebeiträgen plus Nachbarschafts-Synergien (HT-E14/#65:
+##    Wohnen neben Schule/Krankenhaus hebt, neben Fabrik senkt) minus Steuer- und
+##    Wohnraummangel-Malus und ist ihr einziger Schreiber. Die Happiness moduliert zusätzlich die Zuzugsrate
 ##    (`happiness_growth_factor()`), bis hin zur Stagnation bei sehr niedrigen
 ##    Werten. Damit greift die Kette Gebäude → Happiness → Bevölkerung → Steuern.
 ##  - Dieser Manager ist der einzige Schreiber von `GameManager.population`
@@ -99,6 +100,11 @@ signal housing_capacity_changed(value: int)
 ## EconomyManager (Job-Deckungsgrad) und das Overlay.
 signal workforce_changed(value: int)
 
+## Feuert, wenn sich der Nachbarschafts-Synergie-Beitrag zur Happiness ändert
+## (Bau / Abriss, HT-E14/#65). Wert sind Prozentpunkte, positiv wie negativ –
+## Andockpunkt fürs Overlay, damit die Positions-Entscheidung sichtbar wird.
+signal synergy_happiness_changed(value: float)
+
 ## Feuert, wenn sich die effektive Zuzugsrate ändert (Steuersatz, Zufriedenheit).
 ## Wert ist Einwohner pro Minute – Andockpunkt fürs Overlay, damit die Kette
 ## Gebäude → Happiness → Zuzug sichtbar wird (HT-E9).
@@ -124,6 +130,10 @@ var growth_multiplier: float = 1.0
 @onready var _game_state: GameState = get_node("/root/GameManager")
 @onready var _grid: GridState = get_node("/root/GridManager")
 
+# Der Synergie-Katalog (Autoload-Name "SynergyRegistry", HT-E14). In der
+# Autoload-Reihenfolge bewusst vor dem PopulationManager registriert.
+@onready var _synergy: SynergyCatalog = get_node("/root/SynergyRegistry")
+
 # Exakter Bevölkerungsstand als Fließkommazahl. `GameManager.population` ist ein
 # `int` (Leaderboard-Stat), der Zuzug wächst aber anteilig pro Tick. Die
 # Nachkommastelle wird hier gehalten und nur der abgerundete Wert nach außen
@@ -134,6 +144,11 @@ var _population_exact: float = 0.0
 # Wie `housing_capacity` bei jeder Grid-Änderung frisch abgeleitet, statt sie bei
 # jedem Zuzugs-Tick neu über alle Gebäude zu iterieren.
 var _building_happiness_sum: float = 0.0
+
+# Summe der Nachbarschafts-Synergien auf die Happiness (HT-E14/#65): Wohnen neben
+# Schule/Krankenhaus hebt, Wohnen neben Fabrik senkt. Wie `_building_happiness_sum`
+# nur bei Bau/Abriss neu abgeleitet, nicht bei jedem Tick.
+var _synergy_happiness_sum: float = 0.0
 
 var _growth_timer: Timer
 
@@ -146,6 +161,7 @@ func _ready() -> void:
 	_grid.cell_changed.connect(_on_cell_changed)
 	_recompute_housing_capacity()
 	_recompute_building_happiness()
+	_recompute_synergy_happiness()
 
 	# Die Zufriedenheit hängt an Gebäuden, Steuersatz und Auslastung; der Zuzug
 	# wiederum an der Zufriedenheit (HT-E9).
@@ -220,6 +236,7 @@ func _broadcast_growth_rate() -> void:
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	_recompute_housing_capacity()
 	_recompute_building_happiness()
+	_recompute_synergy_happiness()
 	_recompute_happiness()
 
 
@@ -256,6 +273,26 @@ func _recompute_building_happiness() -> void:
 	_building_happiness_sum = sum_building_happiness(_grid.get_all_buildings())
 
 
+## Leitet den Synergie-Beitrag zur Happiness frisch aus der Nachbarschaft aller
+## belegten Zellen ab (HT-E14/#65). Die Regeln liegen als Daten in
+## `Data/Synergies/`, die Nachbarschafts-Iteration im `SynergyCatalog`. Nur bei
+## Bau/Abriss aufgerufen (`_on_cell_changed`), nicht bei jedem Zuzugs-Tick, und
+## meldet echte Änderungen fürs Overlay.
+## Aktueller Nachbarschafts-Synergie-Beitrag zur Happiness (Prozentpunkte, mit
+## Vorzeichen). Andockpunkt fürs Overlay, das den Startwert einmalig abgreift.
+func get_synergy_happiness_sum() -> float:
+	return _synergy_happiness_sum
+
+
+func _recompute_synergy_happiness() -> void:
+	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid)
+	var next: float = _synergy.sum_effect_for_pairs(pairs, &"happiness")
+	if is_equal_approx(next, _synergy_happiness_sum):
+		return
+	_synergy_happiness_sum = next
+	synergy_happiness_changed.emit(_synergy_happiness_sum)
+
+
 ## Schreibt die aus Sockel und Modifikatoren berechnete Happiness nach
 ## `GameManager`. Der Setter dort klemmt auf 0–100 und feuert `happiness_changed`
 ## nur bei echter Änderung.
@@ -263,6 +300,7 @@ func _recompute_happiness() -> void:
 	_game_state.happiness = compute_happiness(
 		BASE_HAPPINESS,
 		_building_happiness_sum,
+		_synergy_happiness_sum,
 		tax_happiness_malus(_game_state.tax_rate),
 		housing_shortage_malus(_game_state.population, housing_capacity)
 	)
@@ -371,11 +409,12 @@ static func housing_shortage_malus(population: int, capacity: int) -> float:
 
 ## Setzt die Happiness aus Sockel und Modifikatoren zusammen und klemmt sie auf
 ## `[GameState.MIN_HAPPINESS, GameState.MAX_HAPPINESS]`. Rein rechnerisch, damit
-## das Zusammenspiel ohne Autoload testbar ist.
+## das Zusammenspiel ohne Autoload testbar ist. `synergy_sum` ist der
+## Nachbarschafts-Beitrag (HT-E14/#65) – positiv wie negativ, wie `building_sum`.
 static func compute_happiness(
-	base: float, building_sum: float, tax_malus: float, shortage_malus: float
+	base: float, building_sum: float, synergy_sum: float, tax_malus: float, shortage_malus: float
 ) -> float:
-	var raw: float = base + building_sum - tax_malus - shortage_malus
+	var raw: float = base + building_sum + synergy_sum - tax_malus - shortage_malus
 	return clampf(raw, GameState.MIN_HAPPINESS, GameState.MAX_HAPPINESS)
 
 

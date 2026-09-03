@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="SynergyRuleData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/SynergyRuleData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"house_school"
+display_name = "Wohnen neben Schule"
+type_a = &"house"
+type_b = &"school"
+effect = &"happiness"
+value = 3.0

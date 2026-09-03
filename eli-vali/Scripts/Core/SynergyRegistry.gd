@@ -1,0 +1,148 @@
+extends Node
+class_name SynergyCatalog
+## Zentraler Katalog aller Nachbarschafts-Synergien (Säule "Bauen", HT-E14).
+##
+## Als Autoload trägt dieser Knoten den Namen `SynergyRegistry`. Die Klasse heißt
+## bewusst anders (`SynergyCatalog`), damit andere Systeme den Singleton
+## typisiert über `get_node("/root/SynergyRegistry") as SynergyCatalog`
+## ansprechen können, ohne von der Autoload-Reihenfolge abzuhängen (gleiches
+## Muster wie `GridManager`/`GridState` und `BuildingRegistry`/`BuildingCatalog`).
+##
+## Beim Start werden alle `SynergyRuleData`-Ressourcen aus `Data/Synergies/`
+## geladen. Der Katalog enthält keine Anwendungslogik – er liefert nur die Regeln
+## und zwei reine Rechenhelfer; die eigentliche Auswertung (welche Gebäude gerade
+## nebeneinander stehen, wie das auf die Zufriedenheit wirkt) macht der
+## `PopulationManager` (HT-49/#65).
+
+## Ordner mit den Synergie-Ressourcen.
+const SYNERGIES_DIR: String = "res://Data/Synergies"
+
+# id (StringName) -> SynergyRuleData
+var _by_id: Dictionary = {}
+
+# Alle Regeln in Lade-Reihenfolge.
+var _ordered: Array[SynergyRuleData] = []
+
+
+func _ready() -> void:
+	reload()
+
+
+## Lädt den Ordner neu ein. Öffentlich, damit Tests den Katalog ohne
+## Autoload-Umgebung befüllen können (gleiches Muster wie `BuildingCatalog`).
+func reload() -> void:
+	_by_id.clear()
+	_ordered.clear()
+
+	var dir := DirAccess.open(SYNERGIES_DIR)
+	if dir == null:
+		push_warning("SynergyCatalog: Ordner '%s' nicht gefunden." % SYNERGIES_DIR)
+		return
+
+	for file_name in dir.get_files():
+		# In exportierten Builds heißen Ressourcen "<name>.tres.remap".
+		var resource_name := file_name.trim_suffix(".remap")
+		if not resource_name.ends_with(".tres"):
+			continue
+		_load_entry("%s/%s" % [SYNERGIES_DIR, resource_name])
+
+
+func _load_entry(path: String) -> void:
+	var rule := load(path) as SynergyRuleData
+	if rule == null:
+		push_warning("SynergyCatalog: '%s' ist keine SynergyRuleData – übersprungen." % path)
+		return
+
+	var id := rule.id
+	if id == &"":
+		id = StringName(path.get_file().get_basename())
+		push_warning("SynergyCatalog: '%s' hat keine id, nutze Dateinamen '%s'." % [path, id])
+		rule.id = id
+
+	if _by_id.has(id):
+		push_warning("SynergyCatalog: doppelte id '%s' ('%s') – übersprungen." % [id, path])
+		return
+
+	if rule.type_a == &"" or rule.type_b == &"":
+		push_warning("SynergyCatalog: Regel '%s' hat unvollständige Typen – übersprungen." % id)
+		return
+
+	_by_id[id] = rule
+	_ordered.append(rule)
+
+
+## Alle Regeln in Lade-Reihenfolge (Kopie – der Aufrufer darf sie gefahrlos
+## umsortieren oder filtern).
+func get_all() -> Array[SynergyRuleData]:
+	return _ordered.duplicate()
+
+
+## SynergyRuleData zu einer id oder `null`, wenn unbekannt.
+func get_rule(id: StringName) -> SynergyRuleData:
+	return _by_id.get(id) as SynergyRuleData
+
+
+## Ist eine Regel mit dieser id bekannt?
+func has(id: StringName) -> bool:
+	return _by_id.has(id)
+
+
+## Anzahl geladener Regeln.
+func count() -> int:
+	return _ordered.size()
+
+
+## Summiert den Effekt aller passenden Regeln über eine Liste benachbarter
+## Gebäudepaare. `adjacent_pairs` ist ein `Array` von `[id_x, id_y]`-Paaren
+## (StringName-Gebäude-ids), jedes benachbarte Paar genau einmal. Gezählt wird
+## `value` jeder Regel, deren `effect` gleich `effect_name` ist und deren beide
+## Typen (ungeordnet) zum Paar passen. Ein Paar kann mehrere Regeln auslösen.
+func sum_effect_for_pairs(adjacent_pairs: Array, effect_name: StringName) -> float:
+	var total: float = 0.0
+	for pair in adjacent_pairs:
+		var id_x: StringName = pair[0]
+		var id_y: StringName = pair[1]
+		for rule in _ordered:
+			if rule.effect == effect_name and rule.involves(id_x, id_y):
+				total += rule.value
+	return total
+
+
+# --- Reine Helfer (statisch, seiteneffektfrei) ------------------------------
+
+## Sammelt aus dem Grid jedes benachbarte Gebäudepaar genau einmal als
+## `[id_x, id_y]` (Gebäude-ids). Nutzt `GridState.get_neighbours()` mit dem
+## projektweiten Standard-Nachbarschaftsmodus und entdoppelt über die beiden
+## Zellen (A–B und B–A sind dasselbe Paar). Knoten ohne `Building`/`BuildingData`
+## werden übersprungen.
+##
+## Getrennt vom `PopulationManager` gehalten, damit die Nachbarschafts-Iteration
+## an einer Stelle liegt und ohne Autoloads testbar bleibt.
+static func collect_adjacent_type_pairs(grid: GridState) -> Array:
+	var pairs: Array = []
+	var seen: Dictionary = {}
+
+	for cell in grid.get_occupied_cells():
+		var building_a := grid.get_building(cell) as Building
+		if building_a == null or building_a.data == null:
+			continue
+
+		for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
+			var key := _cell_pair_key(cell, neighbour.cell)
+			if seen.has(key):
+				continue
+			seen[key] = true
+
+			var building_b := neighbour.building as Building
+			if building_b == null or building_b.data == null:
+				continue
+			pairs.append([building_a.data.id, building_b.data.id])
+
+	return pairs
+
+
+## Reihenfolge-unabhängiger Schlüssel für ein Zellenpaar (A–B == B–A).
+static func _cell_pair_key(a: Vector2i, b: Vector2i) -> String:
+	if a.x < b.x or (a.x == b.x and a.y <= b.y):
+		return "%d,%d|%d,%d" % [a.x, a.y, b.x, b.y]
+	return "%d,%d|%d,%d" % [b.x, b.y, a.x, a.y]

@@ -38,8 +38,8 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     `StateGround.area_size` und zur Baufläche der `citybuildkarte.glb`.
   - Zustands-API: `is_valid_cell`, `is_free`, `get_cell_state`,
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
-    `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`,
-    `get_neighbours(cell, mode)`.
+    `get_building_cell(building)`, `get_occupied_count()`,
+    `get_occupied_cells()`, `reset_grid()`, `get_neighbours(cell, mode)`.
   - Koordinaten-Helper (statisch, seiteneffektfrei, in `GridCoordsTest`
     getestet): `half_extent()`, `world_to_cell(pos)` (liefert `INVALID_CELL`
     außerhalb des Grids), `cell_to_world(cell)` (Zellmittelpunkt, y = 0). Das
@@ -112,6 +112,52 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
 Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigene
 Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
 Katalog-Resource nicht verändern.
+
+### Positions- & Synergie-Effizienz (HT-E14)
+
+Die Position im Grid bekommt Bedeutung: benachbarte Gebäudetypen verändern die
+Zufriedenheit. Damit wird das Platzieren selbst zur strategischen Entscheidung
+(Puzzle-DNA statt Wege-Effizienz).
+
+- **`GridManager.get_neighbours(cell, mode)`** (HT-47/#63) – liefert die belegten
+  Nachbarzellen; Details im Abschnitt „Grid- & Bausystem".
+- **`GridManager.get_occupied_cells()`** – neue read-only API: Kopie aller
+  belegten Zellen, Basis für die Nachbarschafts-Iteration.
+- **`SynergyRuleData`** (`Scripts/Core/SynergyRuleData.gd`, `extends Resource`) –
+  reine Datenbeschreibung einer Regel, keine Logik (Muster wie `BuildingData`):
+  `id`, `display_name`, `type_a` / `type_b` (Gebäude-ids, ungeordnet), `effect`
+  (freier `StringName`-Schlüssel wie `SkillData.effect_type`, aktuell nur
+  `&"happiness"`), `value` (Betrag je benachbartem Paar, darf negativ sein).
+  Helfer `involves(id_x, id_y)` prüft die Typen reihenfolge-unabhängig.
+- **`SynergyRegistry`** (Autoload, `Scripts/Core/SynergyRegistry.gd`,
+  `class_name SynergyCatalog`) – lädt beim Start alle `.tres` aus
+  `res://Data/Synergies/` (inkl. `.remap`, Warnungen bei falschem Typ / fehlender
+  oder doppelter `id` / unvollständigen Typen – Muster wie `BuildingCatalog`).
+  In der Autoload-Reihenfolge **vor** `PopulationManager` (der die Regeln liest).
+  API: `get_all()`, `get_rule(id)`, `has(id)`, `count()`,
+  `sum_effect_for_pairs(pairs, effect_name)` (summiert `value` jeder Regel, deren
+  `effect` passt und deren Typen zum Paar passen) sowie statisch
+  `collect_adjacent_type_pairs(grid)` (sammelt aus dem Grid jedes benachbarte
+  Gebäudepaar genau einmal, entdoppelt über die Zellen, Standard-Nachbarschafts-
+  modus `GridState.DEFAULT_NEIGHBOUR_MODE`).
+- **`Data/Synergies/*.tres`** – 3 Test-Regeln, alle auf `happiness`: Wohnen neben
+  Schule **+3**, Wohnen neben Krankenhaus **+3**, Wohnen neben Fabrik **−5**.
+  Bewusst wenige Regeln zum Testen.
+- **`PopulationManager`** (HT-49/#65) – rechnet den Synergie-Beitrag in die
+  Zufriedenheit ein: `_synergy_happiness_sum` wird bei jedem
+  `GridManager.cell_changed` (Bau/Abriss) frisch aus
+  `SynergyCatalog.collect_adjacent_type_pairs()` + `sum_effect_for_pairs(…,
+  &"happiness")` abgeleitet und geht als eigener Summand in
+  `compute_happiness()` ein (positiv wie negativ, wie die Gebäude-Happiness).
+  Neuberechnung nur bei relevanten Änderungen, nicht im Zuzugs-Tick. Signal
+  `synergy_happiness_changed(value)` und Getter `get_synergy_happiness_sum()`.
+- **`DebugOverlay`** – neue Zeile „Synergie" (mit Vorzeichen) unter
+  „Zufriedenheit".
+- Reiner, seiteneffektfreier Helfer (in `SynergyRulesTest` getestet):
+  `SynergyCatalog.collect_adjacent_type_pairs(grid)`.
+
+Kein Balancing-Anspruch: die drei Werte (+3 / +3 / −5) sind Platzhalter in den
+`.tres`.
 
 ## Säule „Wirtschaft"
 
@@ -295,8 +341,11 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
   `population`. Der Wert wird bei jeder relevanten Änderung frisch gerechnet
   (Neuberechnung statt Delta-Buchhaltung):
 
-  `happiness = clamp(BASE_HAPPINESS + Σ Gebäude-Happiness − Steuer-Malus −
-  Wohnraummangel-Malus, 0, 100)`
+  `happiness = clamp(BASE_HAPPINESS + Σ Gebäude-Happiness + Σ Synergie-Beitrag −
+  Steuer-Malus − Wohnraummangel-Malus, 0, 100)`
+
+  Der Synergie-Beitrag (Nachbarschafts-Effekte) kommt aus HT-E14, siehe
+  „Positions- & Synergie-Effizienz" unter der Säule „Bauen".
 
   - **`BASE_HAPPINESS = 70`** – Sockel; deckt sich mit
     `GameState.START_HAPPINESS` (von 50 auf 70 angehoben), damit das Overlay auch
@@ -316,8 +365,8 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
     `HOUSING_SHORTAGE_MAX_MALUS` (15) bei voller Auslastung. `capacity <= 0` → 0.
     Da der Zuzug exakt an der Kapazität stoppt, sitzt ein voll gebauter Staat
     bewusst im vollen Malus – der Anreiz, Wohnraum auf Vorrat zu bauen.
-  - Neuberechnung wird angestoßen von `GridManager.cell_changed` (Gebäude),
-    `GameManager.tax_rate_changed` (Steuer-Malus) und
+  - Neuberechnung wird angestoßen von `GridManager.cell_changed` (Gebäude **und**
+    Nachbarschafts-Synergien), `GameManager.tax_rate_changed` (Steuer-Malus) und
     `GameManager.population_changed` (Auslastung).
 - **Happiness → Zuzug** – `get_growth_rate_per_minute()` bekommt neben dem
   Steuer-Faktor (HT-E8) einen dritten Multiplikator
@@ -334,7 +383,8 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
 - Reine, seiteneffektfreie Helfer (in `PopulationManagerTest` getestet):
   `sum_building_happiness(buildings)`, `tax_happiness_malus(tax_rate)`,
   `housing_shortage_malus(population, capacity)`, `compute_happiness(base,
-  building_sum, tax_malus, shortage_malus)`, `happiness_growth_factor(happiness)`.
+  building_sum, synergy_sum, tax_malus, shortage_malus)`,
+  `happiness_growth_factor(happiness)`.
 - **`.tres`** – Krankenhaus `happiness` 6 → 10, Schule 3 → 5 (Ticket-Vorgabe).
 - **`DebugOverlay`** – neue Zeile „Zuzug/min" zwischen „Bevölkerung" und
   „Zufriedenheit".
@@ -442,11 +492,12 @@ Platzhalter.
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
   Anzahl belegter Zellen.
-- **Positions-/Synergie-Effizienz (HT-E14):** Die Nachbarschafts-Abfrage
-  (HT-47/#63) ist umgesetzt – `GridManager.get_neighbours(cell, mode)` liefert
-  die belegten Nachbarzellen (4er/8er, siehe Abschnitt „Grid- & Bausystem").
-  Offen bleiben die eigentlichen Synergie-Regeln (HT-48/#64) und die Anwendung
-  ihrer Effekte auf Wirtschaft/Zufriedenheit (HT-49/#65).
+- **Positions-/Synergie-Effizienz (HT-E14):** umgesetzt – siehe Abschnitt
+  „Positions- & Synergie-Effizienz (HT-E14)" unter der Säule „Bauen".
+  Nachbarschafts-Abfrage (HT-47/#63), Synergie-Regeln als Daten (HT-48/#64) und
+  ihre Anwendung auf die Zufriedenheit (HT-49/#65) sind fertig. Offen bleibt die
+  Erweiterung auf weitere Ziele (z. B. `&"productivity"` – der `effect`-Schlüssel
+  ist dafür schon vorbereitet).
 - **Wirtschaft (HT-E6 / HT-E8 / HT-E10):** umgesetzt – siehe Abschnitt „Säule
   Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz und der
   Einkommens-Skalierung über den Job-Deckungsgrad. Offen bleibt die Modulation
@@ -471,7 +522,8 @@ Platzhalter.
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
 Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
-„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9), die
+„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9),
+„Synergie" aus `PopulationManager.synergy_happiness_changed` (HT-E14), die
 Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
 `PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
 `ProgressionManager.knowledge_per_minute_changed` (HT-E11) sowie „Bebaut: n / 144"
@@ -492,6 +544,13 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.
+- `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65):
+  Vollzähligkeit und Rollen-Plausibilität der 3 Regeln (Schule/Krankenhaus
+  heben, Fabrik senkt), ungeordnete Typ-Prüfung (`SynergyRuleData.involves`),
+  die Summen-Rechnung (`sum_effect_for_pairs`) inkl. fremdem Paar, falschem
+  `effect_name` und Mehrfach-Paaren sowie die Nachbarschafts-Sammlung aus dem
+  Grid (`collect_adjacent_type_pairs`) inkl. Entdopplung und wirkungslosem
+  Haus-neben-Haus.
 - `Tests/EconomyManagerTest.gd` – Jobsumme (`sum_jobs`) inkl. Sonderfälle,
   Job-Deckungsgrad (`job_coverage_ratio`), Produktivitätskurve
   (`productivity_factor`), Einkommen pro Gebäude und in Summe
@@ -507,7 +566,8 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Gebäude-Happiness-Summe (`sum_building_happiness`), Steuer-Malus
   (`tax_happiness_malus`), Wohnraummangel-Malus (`housing_shortage_malus`), das
   geklemmte Zusammenspiel (`compute_happiness`) und der Zufriedenheits-Faktor auf
-  den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern.
+  den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern sowie der
+  Synergie-Summand in `compute_happiness` (HT-E14, positiv wie negativ).
 - `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
   Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11).
 - `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,

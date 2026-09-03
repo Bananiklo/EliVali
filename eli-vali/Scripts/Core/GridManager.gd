@@ -189,6 +189,17 @@ func get_occupied_count() -> int:
 	return _occupants.size()
 
 
+## Alle aktuell belegten Zellen (Kopie – der Aufrufer darf die Liste frei
+## umsortieren oder filtern). Die Reihenfolge ist nicht garantiert. Basis für
+## Systeme, die pro Zelle über die Nachbarschaft iterieren
+## (Synergie-Auswertung, HT-E14).
+func get_occupied_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for cell in _occupants:
+		cells.append(cell)
+	return cells
+
+
 ## Alle aktuell platzierten Gebäude (Kopie – der Aufrufer darf die Liste frei
 ## umsortieren oder filtern). Die Reihenfolge ist nicht garantiert. Basis für
 ## Systeme, die über alle Gebäude iterieren (Wirtschaft: Einkommenssumme, HT-E6).

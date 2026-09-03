@@ -25,6 +25,7 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "workforce", "label": "Arbeitskräfte"},
 	{"key": "growth_rate", "label": "Zuzug/min"},
 	{"key": "happiness", "label": "Zufriedenheit"},
+	{"key": "synergy", "label": "Synergie"},
 	{"key": "knowledge", "label": "Wissen"},
 	{"key": "knowledge_rate", "label": "Wissen/min"},
 	{"key": "state_level", "label": "Staatslevel"},
@@ -73,6 +74,7 @@ func _ready() -> void:
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 	_population.workforce_changed.connect(_on_workforce_changed)
 	_population.growth_rate_per_minute_changed.connect(_on_growth_rate_changed)
+	_population.synergy_happiness_changed.connect(_on_synergy_happiness_changed)
 	_progression.knowledge_per_minute_changed.connect(_on_knowledge_rate_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
@@ -85,6 +87,7 @@ func _ready() -> void:
 	_on_job_coverage_changed(_economy.job_coverage)
 	_on_workforce_changed(_population.workforce)
 	_on_growth_rate_changed(_population.get_growth_rate_per_minute())
+	_on_synergy_happiness_changed(_population.get_synergy_happiness_sum())
 	_on_knowledge_rate_changed(_progression.knowledge_per_minute)
 
 
@@ -197,6 +200,11 @@ func _on_growth_rate_changed(value: float) -> void:
 
 func _on_happiness_changed(value: float) -> void:
 	_set_value("happiness", "%.1f" % value)
+
+
+## Nachbarschafts-Synergie-Beitrag zur Zufriedenheit (HT-E14/#65), mit Vorzeichen.
+func _on_synergy_happiness_changed(value: float) -> void:
+	_set_value("synergy", "%+.1f" % value)
 
 
 func _on_knowledge_changed(value: float) -> void:
