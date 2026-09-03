@@ -38,11 +38,23 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     `StateGround.area_size` und zur Baufläche der `citybuildkarte.glb`.
   - Zustands-API: `is_valid_cell`, `is_free`, `get_cell_state`,
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
-    `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`.
+    `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`,
+    `get_neighbours(cell, mode)`.
   - Koordinaten-Helper (statisch, seiteneffektfrei, in `GridCoordsTest`
     getestet): `half_extent()`, `world_to_cell(pos)` (liefert `INVALID_CELL`
     außerhalb des Grids), `cell_to_world(cell)` (Zellmittelpunkt, y = 0). Das
     Grid ist um den Ursprung zentriert.
+  - Nachbarschafts-Abfrage (HT-E14, HT-47/#63, in `GridNeighboursTest`
+    getestet): `get_neighbours(cell, mode)` liefert die belegten Nachbarzellen
+    von `cell` als `Array[Neighbour]`; unbelegte oder außerhalb liegende
+    Nachbarn tauchen im Ergebnis gar nicht auf. `mode` (`NeighbourMode.FOUR`
+    für Himmelsrichtungen, `NeighbourMode.EIGHT` inkl. Diagonalen, Default
+    `DEFAULT_NEIGHBOUR_MODE = EIGHT`) wählt zwischen den Konstanten
+    `NEIGHBOUR_OFFSETS_4`/`NEIGHBOUR_OFFSETS_8`. `Neighbour` (innere Klasse)
+    ist eine reine Werteklasse mit `cell: Vector2i` und `building: Node` –
+    keine Synergie-/Effektlogik. `building` bleibt ein roher `Node`, da der
+    GridManager `Building`/`BuildingData` bewusst nicht kennt; Aufrufer casten
+    selbst (`(neighbour.building as Building).data.id`).
   - Signal: `cell_changed(cell: Vector2i, state: CellState)` bei jeder
     Belegung/Freigabe.
 - **`BuildController`** (`Scripts/World/BuildController.gd`, Node in `World.tscn`)
@@ -430,8 +442,11 @@ Platzhalter.
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
   Anzahl belegter Zellen.
-- **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
-  dem `GridManager`-Zellzustand auf (noch nicht implementiert).
+- **Positions-/Synergie-Effizienz (HT-E14):** Die Nachbarschafts-Abfrage
+  (HT-47/#63) ist umgesetzt – `GridManager.get_neighbours(cell, mode)` liefert
+  die belegten Nachbarzellen (4er/8er, siehe Abschnitt „Grid- & Bausystem").
+  Offen bleiben die eigentlichen Synergie-Regeln (HT-48/#64) und die Anwendung
+  ihrer Effekte auf Wirtschaft/Zufriedenheit (HT-49/#65).
 - **Wirtschaft (HT-E6 / HT-E8 / HT-E10):** umgesetzt – siehe Abschnitt „Säule
   Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz und der
   Einkommens-Skalierung über den Job-Deckungsgrad. Offen bleibt die Modulation
@@ -468,6 +483,12 @@ Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8)
 Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 
 - `Tests/GridCoordsTest.gd` – Grid-Koordinaten-Funktionen.
+- `Tests/GridNeighboursTest.gd` – Nachbarschafts-Abfrage
+  (`get_neighbours`, HT-E14/HT-47): leeres Grid an Eck-, Rand- und
+  Mittelzellen, vollständig umgebene Mittel-, Eck- und Randzellen (inkl.
+  Selbstausschluss), gemischt belegte/freie Nachbarn, 4er- vs. 8er-Modus,
+  ungültige Ursprungszelle sowie der Default-Modus gegen ein explizites
+  `EIGHT`.
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.

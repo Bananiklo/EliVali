@@ -28,6 +28,34 @@ const CELL_COUNT: int = GRID_SIZE * GRID_SIZE
 ## Zustand einer Zelle.
 enum CellState { FREE, OCCUPIED }
 
+## Modus für `get_neighbours()`: 4er-Nachbarschaft (Himmelsrichtungen) oder
+## 8er-Nachbarschaft (inkl. Diagonalen).
+enum NeighbourMode { FOUR, EIGHT }
+
+## Projektweiter Standard für `get_neighbours()`. Einzige Stelle, die für einen
+## globalen Wechsel zwischen 4- und 8-Nachbarschaft angepasst werden muss.
+const DEFAULT_NEIGHBOUR_MODE: NeighbourMode = NeighbourMode.EIGHT
+
+## Versätze der 4er-Nachbarschaft (Himmelsrichtungen), im Uhrzeigersinn ab Norden.
+const NEIGHBOUR_OFFSETS_4: Array[Vector2i] = [
+	Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)
+] # N, E, S, W
+
+## Versätze der 8er-Nachbarschaft (inkl. Diagonalen), im Uhrzeigersinn ab Norden.
+const NEIGHBOUR_OFFSETS_8: Array[Vector2i] = [
+	Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0), Vector2i(1, 1),
+	Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1)
+] # N, NE, E, SE, S, SW, W, NW — im Uhrzeigersinn ab Norden
+
+## Ergebnis-Eintrag von `get_neighbours()` — reine Werteklasse, keine Effektlogik.
+class Neighbour extends RefCounted:
+	var cell: Vector2i
+	var building: Node
+
+	func _init(p_cell: Vector2i, p_building: Node) -> void:
+		cell = p_cell
+		building = p_building
+
 ## Feuert bei jeder Zustandsänderung einer Zelle (Belegen oder Freigeben).
 signal cell_changed(cell: Vector2i, state: CellState)
 
@@ -123,6 +151,37 @@ func get_building_cell(building: Node) -> Vector2i:
 		if _occupants[cell] == building:
 			return cell
 	return INVALID_CELL
+
+
+## Liefert die belegten Nachbarzellen von `cell` (HT-E14, Positions-/Synergie-
+## Abfrage). Reine Datenabfrage ohne Effekt- oder Synergielogik – die zählt
+## hier nicht dazu, das übernehmen spätere Systeme.
+##
+## Unbelegte oder außerhalb des Grids liegende Nachbarn tauchen im Ergebnis gar
+## nicht erst auf (nicht einmal mit `building == null`). Über `mode` lässt sich
+## zwischen 4er- (`NeighbourMode.FOUR`) und 8er-Nachbarschaft
+## (`NeighbourMode.EIGHT`, Default über `DEFAULT_NEIGHBOUR_MODE`) wählen. Ist
+## `cell` selbst ungültig, liefert die Methode ein leeres Array.
+##
+## `Neighbour.building` ist bewusst ein roher `Node` – dieser Manager kennt
+## `Building`/`BuildingData` nicht. Aufrufer, die an die Gebäudedaten wollen,
+## casten selbst: `(neighbour.building as Building).data.id`.
+func get_neighbours(cell: Vector2i, mode: NeighbourMode = DEFAULT_NEIGHBOUR_MODE) -> Array[Neighbour]:
+	var neighbours: Array[Neighbour] = []
+	if not is_valid_cell(cell):
+		return neighbours
+
+	var offsets: Array[Vector2i] = NEIGHBOUR_OFFSETS_8 if mode == NeighbourMode.EIGHT else NEIGHBOUR_OFFSETS_4
+	for offset in offsets:
+		var candidate: Vector2i = cell + offset
+		if not is_valid_cell(candidate):
+			continue
+		var building: Node = get_building(candidate)
+		if building == null:
+			continue
+		neighbours.append(Neighbour.new(candidate, building))
+
+	return neighbours
 
 
 ## Anzahl belegter Zellen. Basis für die spätere Staatskapazität (HT-E13).
