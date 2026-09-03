@@ -5,15 +5,17 @@ class_name CameraRig
 ## Das Rig (dieser Node3D) ist der Zielpunkt und wird über die Fläche bewegt –
 ## per WASD/Pfeiltasten und Bildschirmrand (Edge-Scroll) auf dem Desktop, per
 ## Ein-Finger-Drag auf Touch (HT-81). Die Kamera hängt als Kind in fester
-## Neigung darüber; Zoom skaliert nur ihren lokalen Abstand.
+## Neigung darüber; Zoom skaliert nur ihren lokalen Abstand – per Mausrad,
+## macOS-Magnify-Gesture oder Zwei-Finger-Pinch (HT-82).
 ##
 ## Pan wird auf die Staatsgrenze geclampt, Zoom auf Min/Max – so verlässt die
 ## Ansicht das Baugebiet nie. Alle Kennwerte sind `@export`, damit sich das
 ## Kamera-Gefühl ohne Code-Änderung einstellen lässt.
 ##
-## Der Touch-Pan ist ground-locked: der Weltpunkt unter dem Finger bleibt dort.
-## Dadurch stimmt die Empfindlichkeit bei jedem Zoom automatisch;
-## `touch_pan_sensitivity` skaliert nur zusätzlich.
+## Touch-Pan und -Pinch sind ground-locked: der Weltpunkt unter dem Finger (bzw.
+## unter dem Pinch-Mittelpunkt) bleibt dort. Dadurch stimmt die Empfindlichkeit
+## bei jedem Zoom automatisch; `touch_pan_sensitivity` / `touch_zoom_sensitivity`
+## skalieren nur zusätzlich.
 
 ## Pan-Geschwindigkeit in Welt-Einheiten pro Sekunde (bei Zoom-Faktor 1).
 @export var pan_speed: float = 12.0
@@ -42,6 +44,10 @@ class_name CameraRig
 ## kleiner = träger, größer = flotter.
 @export var touch_pan_sensitivity: float = 1.0
 
+## Empfindlichkeit des Pinch-Zoom (HT-82) als Exponent auf das Abstandsverhältnis
+## der zwei Finger. 1.0 = direkt, <1 = ruhiger, >1 = aggressiver.
+@export var touch_zoom_sensitivity: float = 1.0
+
 ## Glättung des Zooms (höher = schneller am Ziel).
 @export var zoom_smoothing: float = 12.0
 
@@ -53,8 +59,11 @@ var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
 
-# Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition).
+# Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition). Pan (ein
+# Eintrag) und Pinch-Zoom (zwei Einträge) teilen sich diesen Zustand.
 var _touch_points: Dictionary = {}
+# Fingerabstand des vorigen Pinch-Frames; 0, solange kein Pinch läuft.
+var _pinch_last_distance: float = 0.0
 
 
 func _ready() -> void:
@@ -105,15 +114,17 @@ func _set_target_zoom(value: float) -> void:
 	_target_zoom = clampf(value, min_zoom, max_zoom)
 
 
-# --- Touch: Ein-Finger-Pan (HT-81) -------------------------------------
+# --- Touch: Pan (HT-81) & Pinch-Zoom (HT-82) -----------------------------
 
-## Führt Buch über die aktiven Finger. Ein einzelner Finger pannt (siehe
-## `_handle_touch_drag`).
+## Führt Buch über die aktiven Finger. Beim Wechsel der Fingerzahl wird der
+## Pinch-Bezug zurückgesetzt, sonst springt der Zoom, wenn ein zweiter Finger
+## dazukommt oder abgehoben wird.
 func _track_touch(touch: InputEventScreenTouch) -> void:
 	if touch.pressed:
 		_touch_points[touch.index] = touch.position
 	else:
 		_touch_points.erase(touch.index)
+	_pinch_last_distance = 0.0
 
 
 func _handle_touch_drag(drag: InputEventScreenDrag) -> void:
@@ -121,6 +132,8 @@ func _handle_touch_drag(drag: InputEventScreenDrag) -> void:
 
 	if _touch_points.size() == 1:
 		_pan_from_touch(drag)
+	elif _touch_points.size() >= 2:
+		_pinch_from_touch()
 
 
 ## Ein-Finger-Drag zieht die Karte: der Bodenpunkt unter der vorigen
@@ -137,6 +150,35 @@ func _pan_from_touch(drag: InputEventScreenDrag) -> void:
 	_clamp_to_area()
 
 
+## Zwei-Finger-Pinch zoomt stufenlos zwischen `min_zoom` und `max_zoom`. Der
+## Punkt unter dem Pinch-Mittelpunkt bleibt stabil, indem das Rig um die
+## Verschiebung dieses Bodenpunkts nachgezogen wird. Der Pinch umgeht die
+## Zoom-Glättung, damit er direkt am Finger klebt.
+func _pinch_from_touch() -> void:
+	var points: Array = _touch_points.values()
+	var first: Vector2 = points[0]
+	var second: Vector2 = points[1]
+	var distance: float = first.distance_to(second)
+	var midpoint: Vector2 = (first + second) * 0.5
+
+	if _pinch_last_distance > 0.0 and distance > 0.0:
+		var ratio: float = pinch_zoom_ratio(_pinch_last_distance, distance)
+		var before: Variant = _ground_point(midpoint)
+		# Finger auseinander (ratio > 1) → näher heran → kleinerer Zoom-Faktor.
+		_target_zoom = clampf(_target_zoom / pow(ratio, touch_zoom_sensitivity), min_zoom, max_zoom)
+		_zoom = _target_zoom
+		_apply_zoom()
+		if before != null:
+			var after: Variant = _ground_point(midpoint)
+			if after != null:
+				var shift: Vector3 = before - after
+				shift.y = 0.0
+				global_position += shift
+				_clamp_to_area()
+
+	_pinch_last_distance = distance
+
+
 ## Schnittpunkt des Kamerastrahls durch einen Bildschirmpunkt mit der Bodenebene
 ## y = 0. `null`, wenn der Strahl waagerecht läuft oder nach oben zeigt.
 func _ground_point(screen_position: Vector2) -> Variant:
@@ -150,6 +192,14 @@ func _ground_point(screen_position: Vector2) -> Variant:
 	if distance < 0.0:
 		return null
 	return origin + direction * distance
+
+
+## Verhältnis zweier Pinch-Abstände (aktuell / vorher). Ohne gültigen Vorwert
+## 1.0 – kein Sprung im ersten Pinch-Frame. Rein, seiteneffektfrei (getestet).
+static func pinch_zoom_ratio(previous_distance: float, current_distance: float) -> float:
+	if previous_distance <= 0.0:
+		return 1.0
+	return current_distance / previous_distance
 
 
 func _update_pan(delta: float) -> void:
