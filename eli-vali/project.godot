@@ -18,12 +18,55 @@ config/name="Eli_Vali"
 run/main_scene="uid://dqcnljfwhheee"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
-<<<<<<<HEADconfig/features=PackedStringArray("4.7", "Forward Plus")
+
+[autoload]
+
+GameManager="*res://Scripts/Core/GameManager.gd"
+GridManager="*res://Scripts/Core/GridManager.gd"
+BuildingRegistry="*res://Scripts/Buildings/BuildingRegistry.gd"
+EconomyManager="*res://Scripts/Economy/EconomyManager.gd"
+PopulationManager="*res://Scripts/Population/PopulationManager.gd"
+ProgressionManager="*res://Scripts/Progression/ProgressionManager.gd"
+DebugOverlay="*res://Scenes/UI/DebugOverlay.tscn"
+Toast="*res://Scenes/UI/Toast.tscn"
 
 [display]
 
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[input]
+
+camera_pan_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":65)
+, Object(InputEventKey,"physical_keycode":4194319)
+]
+}
+camera_pan_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":68)
+, Object(InputEventKey,"physical_keycode":4194321)
+]
+}
+camera_pan_forward={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":87)
+, Object(InputEventKey,"physical_keycode":4194320)
+]
+}
+camera_pan_back={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":83)
+, Object(InputEventKey,"physical_keycode":4194322)
+]
+}
+build_demolish={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194312)
+, Object(InputEventKey,"physical_keycode":88)
+]
+}
 
 [physics]
 
