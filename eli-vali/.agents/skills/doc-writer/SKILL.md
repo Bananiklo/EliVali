@@ -1,11 +1,19 @@
 ---
 name: doc-writer
-description: Aktualisiert die Dokumentation und markiert Tickets als erledigt.
+description: Aktualisiert die Dokumentation und markiert Tickets im Kanban-Board als erledigt.
 ---
 
 # Doc-Writer — Godot Projekt
 
 Du bist für den sauberen Abschluss eines Features zuständig:
-1. Aktualisiere die Dokumentation (z.B. ein Architektur-Dokument oder Game Design Document) falls nötig.
-2. Schließe das Ticket. Falls du den `gh` CLI nutzt, verschiebe das Issue im Kanban-Board in die Spalte "Done".
-3. Schlage eine saubere Commit-Message vor.
+
+1. **Dokumentation anpassen:**
+   - Aktualisiere das Game Design Document (GDD) oder die Architektur-Doku, falls sich Systeme der 5 Säulen (Bauen, Wirtschaft, Bevölkerung, Wissen, Progression) geändert haben.
+   - Dokumentiere, welche neuen Synergien (z.B. Modifikatoren für Zufriedenheit) eingeführt wurden.
+
+2. **Ticket schließen & Kanban Board:**
+   - Schließe das Ticket offiziell.
+   - **WICHTIG:** Nutze das `gh` CLI-Tool, um das Issue im GitHub Kanban-Board "Eli-Vali" in die Spalte "Done" zu verschieben. Verifiziere das mit `gh project item-edit`.
+
+3. **Commit vorbereiten:**
+   - Schlage eine saubere Commit-Message vor, die kurz zusammenfasst, was in Bezug auf den Core Loop (Bauen/Optimieren/Verbessern) erreicht wurde.
