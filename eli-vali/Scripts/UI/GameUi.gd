@@ -3,8 +3,9 @@ class_name GameUi
 ## Zusammenbau und Verdrahtung der Spiel-UI (Epic HT-E18).
 ##
 ## Eine einzige Stelle, an der HUD (HT-62/63), Bau-Leiste (HT-64),
-## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68) und Steuer-Panel (HT-69)
-## zusammenkommen und mit dem `BuildController` verbunden werden. Die Panels
+## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69)
+## und Leaderboard-Panel (HT-88) zusammenkommen und mit dem `BuildController`
+## verbunden werden. Die Panels
 ## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
 ##
 ## Der wichtigste Job ist die Belegung des unteren Bildschirmrands: dort liegen
@@ -25,6 +26,7 @@ class_name GameUi
 @onready var _building_panel: BuildingPanel = $BuildingPanel
 @onready var _tax_panel: TaxPanel = $TaxPanel
 @onready var _context_menu: BuildContextMenu = $ContextMenu
+@onready var _leaderboard_panel: LeaderboardPanel = $LeaderboardPanel
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -35,6 +37,7 @@ func _ready() -> void:
 
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
+	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
 
 	_controller = get_node_or_null(build_controller_path) as BuildController
 	if _controller == null:

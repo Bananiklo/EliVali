@@ -989,13 +989,13 @@ im Ticket HT-E18.
     hinter einem Modal).
   - Schrift: `MutedLabel`, `TitleLabel`, `ValueLabel` (große Kennzahl),
     `AccentLabel`.
-- **`Assets/Icons/*.svg`** (HT-61, erweitert in HT-64/69/70) – 23 monochrome
+- **`Assets/Icons/*.svg`** (HT-61, erweitert in HT-64/69/70/88) – 24 monochrome
   Line-Icons, einheitlich 24×24 und im selben Strichstil. Weiß gezeichnet und
   damit über die Theme-Icon-Farbe bzw. `modulate` einfärbbar:
   - Ressourcen/Zustände: `money`, `population`, `knowledge`, `happiness`,
     `state_capacity`, `state_level`, `jobs`.
   - Aktionen/Navigation: `upgrade`, `demolish`, `lock`, `menu`, `close`,
-    `check`, `tax`, `skills`, `chevron_up`, `chevron_down`.
+    `check`, `tax`, `skills`, `chevron_up`, `chevron_down`, `leaderboard`.
   - Gebäudetypen: `house`, `office`, `factory`, `hospital`, `school`,
     `town_hall` – der Dateiname ist die `BuildingData.id`, und jede `.tres`
     verweist über das Feld `icon` darauf (HT-64).
@@ -1044,9 +1044,10 @@ die nur ihr Skript trägt. Drei Dateien tragen alles Wiederkehrende:
   wiederholen und dabei über kurz oder lang von den Tokens abweichen.
 
 **Ebenen (CanvasLayer):** HUD und Bau-Leiste 10, Platzier-Leiste und
-Gebäude-Panel 11, Steuer-Panel 20, Skill-Tree 50, Meldungen 100, DebugOverlay
-128. Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis
-zum `BuildController` durch, nur die tatsächlichen Flächen fangen sie ab.
+Gebäude-Panel 11, Steuer-Panel und Leaderboard-Panel 20 (unabhängige Modals, nie
+beide gleichzeitig offen), Skill-Tree 50, Meldungen 100, DebugOverlay 128.
+Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis zum
+`BuildController` durch, nur die tatsächlichen Flächen fangen sie ab.
 
 ### Safe-Area-Handling (HT-84, Epic HT-E22)
 
@@ -1277,6 +1278,32 @@ Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
 Spiel-UI, unter dem DebugOverlay.
 
+### Leaderboard-UI (HT-88, Epic HT-E23)
+
+**`Scenes/UI/Leaderboard.tscn`** + **`Scripts/UI/Leaderboard.gd`**
+(`class_name LeaderboardPanel`) – Modal wie das Steuer-Panel (HT-69, gleiche
+Ebene 20): abdunkelnde Fläche + zentrierte `SheetPanel`-Karte, ein Tipp daneben
+oder das Kreuz schließen.
+
+- Eine `stat_row` je Kategorie aus `LeaderboardLedger.CATEGORIES` zeigt
+  „aktueller Wert / Bestwert" (`UiFormat.ratio`, dieselbe Schreibweise wie
+  Bevölkerung/Wohnraum im HUD). Beschriftung und Icon je Kategorie stehen als
+  reine Präsentations-Dictionaries (`_LABELS`/`_ICONS`) im Panel selbst – der
+  `LeaderboardLedger` bleibt UI-frei.
+- Reagiert auf `LeaderboardLedger.new_record`: die betroffene Zeile blitzt kurz
+  in der Akzentfarbe auf (`_flash`, dieselbe sparsame Animationsdauer wie das
+  Toast-Ein-/Ausblenden) **und** ein Toast (HT-71) meldet den neuen Bestwert –
+  beides auch, während das Panel geschlossen ist, damit ein Rekord nicht
+  unbemerkt bleibt. Kein Vollbild-Ereignis wie ein Staatslevel-Aufstieg, nur
+  dezentes Feedback.
+- Neuer Icon `leaderboard.svg` (Pokal, HT-61-Stil): im Panel-Header, in der
+  Overall-Zeile und auf dem neuen HUD-Button.
+- Erreichbar über einen dritten Button im HUD (`Hud.leaderboard_pressed`, HT-62)
+  neben Steuern/Skills; die `GameUi` verdrahtet ihn wie
+  `tax_pressed`/`skills_pressed` (`_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)`).
+
+Kein Balancing-Anspruch – reine Präsentation der HT-86/HT-87-Werte.
+
 ## Spielstand & Pause (HT-E20)
 
 Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, **Jetzt speichern**,
@@ -1445,7 +1472,7 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Index-Klemmung an den Rändern, die Upgrade-Preise je Stufe, der
   Kapazitäts-Delta und die Versorgung aus der Tabelle sowie der Formel-Fallback
   bei leerer `levels`-Liste.
-- `Tests/GameUiTest.gd` – die Spiel-UI (HT-E18 / HT-62–HT-71). Zwei Teile:
+- `Tests/GameUiTest.gd` – die Spiel-UI (HT-E18 / HT-62–HT-71, plus HT-88). Zwei Teile:
   reine Helfer ohne Szenenbaum (`UiFormat` in allen Grenzfällen, das Einrasten
   der Steuersatz-Stufen `snap_tax_rate`, die neuen Theme-Variationen, jede neue
   Szene lädt und instanziiert) und die **echte `World.tscn`** mit kompletter
@@ -1455,9 +1482,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   „Bauen", Bestätigen bucht ab und belegt die Zelle, Modus bleibt aktiv,
   Abbrechen räumt auf), das Gebäude-Panel (nur belegte Kennwerte, Ausbau-Button
   je nach Kassenlage, Ausbau über denselben Pfad wie Taste U, Rathaus ohne
-  Abriss-Button) sowie Steuer-Panel, Skill-Tree, die Toast-Stapelung und dass
-  HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand
-  über einen `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
+  Abriss-Button) sowie Steuer-Panel, Skill-Tree, das Leaderboard-Panel (Zeile
+  je Kategorie zeigt aktuellen Wert und Bestwert, ein neuer Bestwert meldet
+  sich per Toast, HT-88), die Toast-Stapelung und dass HUD, Bau-Leiste,
+  Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
+  `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
   läuft – deshalb prüft der Test in `_process`.
 - `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der

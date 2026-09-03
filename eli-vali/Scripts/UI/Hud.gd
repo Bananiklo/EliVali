@@ -5,7 +5,8 @@ class_name GameHud
 ## Die ständig sichtbare Kopfzeile des Spiels: links die beiden Kernressourcen
 ## (Geld, Bevölkerung) groß und kontrastreich, rechts die Sekundärwerte
 ## (Staatslevel, Wissen, Zufriedenheit, Staatskapazität) klein und gedämpft, dazu
-## die beiden Einstiege in Steuern (HT-69) und Skill-Tree (HT-70). Darunter hängt
+## die drei Einstiege in Steuern (HT-69), Skill-Tree (HT-70) und Bestenliste
+## (HT-88). Darunter hängt
 ## die Raten-Anzeige (`RateStrip`, HT-63).
 ##
 ## Die Hierarchie ist Absicht: der Spieler soll im Vorbeischauen Geld und
@@ -20,6 +21,9 @@ signal tax_pressed()
 
 ## Öffnet den Skill-Tree (HT-70).
 signal skills_pressed()
+
+## Öffnet das Leaderboard-Panel (HT-88).
+signal leaderboard_pressed()
 
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
@@ -138,6 +142,11 @@ func _build_right_column() -> VBoxContainer:
 	skills_button.tooltip_text = "Wissen & Skills"
 	skills_button.pressed.connect(func() -> void: skills_pressed.emit())
 	actions.add_child(skills_button)
+
+	var leaderboard_button := UiBuild.icon_button(&"leaderboard")
+	leaderboard_button.tooltip_text = "Bestenliste"
+	leaderboard_button.pressed.connect(func() -> void: leaderboard_pressed.emit())
+	actions.add_child(leaderboard_button)
 
 	return column
 

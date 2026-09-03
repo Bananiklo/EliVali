@@ -30,6 +30,7 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/TaxPanel.tscn",
 	"res://Scenes/UI/SkillTree.tscn",
 	"res://Scenes/UI/SkillCard.tscn",
+	"res://Scenes/UI/Leaderboard.tscn",
 ]
 
 # Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
@@ -48,10 +49,12 @@ var _placement_bar: PlacementBar
 var _building_panel: BuildingPanel
 var _context_menu: BuildContextMenu
 var _tax_panel: TaxPanel
+var _leaderboard_panel: LeaderboardPanel
 
 var _game_state: GameState
 var _grid: GridState
 var _registry: BuildingCatalog
+var _leaderboard: LeaderboardLedger
 
 
 func _initialize() -> void:
@@ -63,6 +66,7 @@ func _initialize() -> void:
 	_game_state = root.get_node("GameManager") as GameState
 	_grid = root.get_node("GridManager") as GridState
 	_registry = root.get_node("BuildingRegistry") as BuildingCatalog
+	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 
 	_world = (load(WORLD_SCENE) as PackedScene).instantiate() as Node3D
 	root.add_child(_world)
@@ -82,6 +86,7 @@ func _process(_delta: float) -> bool:
 	_test_context_menu()
 	_test_tax_panel()
 	_test_skill_tree()
+	_test_leaderboard_panel()
 	_test_toasts()
 	_test_safe_area()
 
@@ -214,6 +219,7 @@ func _collect_nodes() -> void:
 	_building_panel = ui.get_node("BuildingPanel") as BuildingPanel
 	_context_menu = ui.get_node("ContextMenu") as BuildContextMenu
 	_tax_panel = ui.get_node("TaxPanel") as TaxPanel
+	_leaderboard_panel = ui.get_node("LeaderboardPanel") as LeaderboardPanel
 
 	_check(_controller != null, "BuildController in der Welt")
 	_check(_hud != null and _build_menu != null, "HUD und Bau-Leiste in der GameUi")
@@ -221,6 +227,7 @@ func _collect_nodes() -> void:
 		_placement_bar != null and _building_panel != null and _tax_panel != null,
 		"Platzier-Leiste, Gebaeude-Panel und Steuer-Panel in der GameUi"
 	)
+	_check(_leaderboard_panel != null, "Leaderboard-Panel in der GameUi")
 
 
 func _chip(owner_node: Node, chip_name: String) -> KitStatChip:
@@ -595,6 +602,37 @@ func _test_skill_tree() -> void:
 
 	skill_tree.close()
 	_check(not skill_tree.visible, "der Skill-Tree schliesst")
+
+
+## Das Leaderboard-Panel zeigt je Kategorie "aktueller Wert / Bestwert" und
+## meldet einen neuen Bestwert per Toast – auch während es offen ist.
+func _test_leaderboard_panel() -> void:
+	_leaderboard_panel.open()
+	_check(_leaderboard_panel.visible, "Leaderboard-Panel oeffnet")
+
+	_game_state.money = 500.0
+	var money_row := _leaderboard_panel.find_child("Row_money", true, false)
+	_check(money_row != null, "Geld-Zeile im Leaderboard vorhanden")
+	var money_value := money_row.find_child("Value", true, false) as Label if money_row != null else null
+	if money_value != null:
+		_check(
+			money_value.text
+				== UiFormat.ratio(
+					_leaderboard.get_current(LeaderboardLedger.MONEY), _leaderboard.get_best(LeaderboardLedger.MONEY)
+				),
+			"Geld-Zeile zeigt aktuellen Wert und Bestwert (ist '%s')" % money_value.text
+		)
+
+	var toast := root.get_node("Toast") as ToastLayer
+	_game_state.money = 999999.0 # deutlich neuer Bestwert
+	var has_record_toast := false
+	for node in toast.find_children("", "Label", true, false):
+		if (node as Label).text.begins_with("Neuer Bestwert: Wirtschaft"):
+			has_record_toast = true
+	_check(has_record_toast, "ein neuer Bestwert meldet sich per Toast")
+
+	_leaderboard_panel.close()
+	_check(not _leaderboard_panel.visible, "Leaderboard-Panel schliesst")
 
 
 ## Toasts stapeln sich, statt sich zu überschreiben, und der Aufstieg bekommt
