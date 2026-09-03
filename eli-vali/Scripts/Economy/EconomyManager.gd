@@ -6,7 +6,13 @@ class_name EconomyLedger
 ##  - Kauf-/Erstattungs-API (`can_afford`, `spend`, `earn`) – der einzige
 ##    Schreiber von `GameManager.money` außerhalb von Debug-Werkzeugen.
 ##  - `income_per_minute`: Summe der `income`-Werte aller platzierten Gebäude,
-##    bei jeder Grid-Änderung frisch aus der Gebäudeliste abgeleitet.
+##    bei jeder Grid-Änderung frisch aus der Gebäudeliste abgeleitet. Ab HT-E10
+##    zusätzlich um den Job-Deckungsgrad skaliert (unterbesetzt = weniger).
+##  - Arbeitskräfte & Produktivität (HT-E10): `jobs_total` ist die Summe der
+##    `BuildingData.jobs`, `job_coverage` der Anteil davon, den die
+##    `PopulationManager.workforce` deckt (0..1). Der Deckungsgrad skaliert das
+##    Einkommen jedes Gebäudes mit Jobs über `productivity_factor()`. Damit
+##    schließt sich der Loop: mehr Betriebe → mehr Jobs → mehr Bevölkerung nötig.
 ##  - `tax_income_per_minute` (HT-E8): Steuereinnahmen `population × tax_rate`,
 ##    ein eigener Posten neben dem Gebäude-Einkommen. Wird bei jeder Änderung
 ##    der Bevölkerung oder des Steuersatzes frisch berechnet.
@@ -29,6 +35,18 @@ const TICK_INTERVAL_SECONDS: float = 1.0
 ## Sekunden pro Minute – `BuildingData.income` ist als Rate "pro Minute" definiert.
 const SECONDS_PER_MINUTE: float = 60.0
 
+# --- Produktivität (HT-E10) -------------------------------------------------
+# Der Job-Deckungsgrad (0..1) skaliert das Einkommen eines Gebäudes mit Jobs
+# über eine konfigurierbare Kurve. Alle Werte hier gebündelt fürs Balancing.
+
+## Produktivität eines komplett unbesetzten Betriebs (Deckungsgrad 0). Sockel > 0,
+## damit ein Betrieb nicht völlig einbricht, aber deutlich unter Vollbesetzung liegt.
+const UNSTAFFED_PRODUCTIVITY: float = 0.15
+
+## Exponent der Deckungsgrad-Kurve. 1.0 = linear; > 1.0 lässt Unterbesetzung
+## härter durchschlagen, < 1.0 milder.
+const PRODUCTIVITY_EXPONENT: float = 1.0
+
 ## Feuert, wenn sich die Einkommensrate ändert (Bau / Abriss). Wert ist Geld pro
 ## Minute.
 signal income_per_minute_changed(value: float)
@@ -36,6 +54,13 @@ signal income_per_minute_changed(value: float)
 ## Feuert, wenn sich die Steuereinnahmen ändern (Bevölkerung oder Steuersatz).
 ## Wert ist Geld pro Minute (HT-E8).
 signal tax_income_per_minute_changed(value: float)
+
+## Feuert, wenn sich der Gesamt-Jobbedarf ändert (Bau / Abriss, HT-E10).
+signal jobs_total_changed(value: int)
+
+## Feuert, wenn sich der Job-Deckungsgrad ändert (Jobs oder Arbeitskräfte).
+## Wert ist der Anteil der gedeckten Jobs, 0.0–1.0 (HT-E10).
+signal job_coverage_changed(value: float)
 
 ## Aktuelle Einkommensrate (Geld pro Minute) aus allen platzierten Gebäuden.
 ## Wird nur intern geschrieben; Außenstehende lesen den Wert oder hören auf
@@ -46,19 +71,35 @@ var income_per_minute: float = 0.0
 ## Eigener Posten neben `income_per_minute`; nur intern geschrieben.
 var tax_income_per_minute: float = 0.0
 
+## Gesamter Jobbedarf aller platzierten Gebäude (HT-E10). Nur intern geschrieben.
+var jobs_total: int = 0
+
+## Anteil der gedeckten Jobs, 0.0–1.0 (HT-E10). Ohne Jobs voll gedeckt (1.0).
+## Nur intern geschrieben; skaliert das Gebäude-Einkommen.
+var job_coverage: float = 1.0
+
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
 # nicht von der Autoload-Reihenfolge abhängt.
 @onready var _game_state: GameState = get_node("/root/GameManager")
 @onready var _grid: GridState = get_node("/root/GridManager")
 
+# Der PopulationManager (Autoload-Name "PopulationManager") als Quelle der
+# Arbeitskräfte (HT-E10). Er ist in der Autoload-Reihenfolge bewusst vor dem
+# EconomyManager registriert (Bevölkerung ist im Core-Loop upstream).
+@onready var _population: PopulationRegister = get_node("/root/PopulationManager")
+
 var _tick_timer: Timer
 
 
 func _ready() -> void:
-	# Bei jeder Belegung / Freigabe die Einkommensrate neu aus dem Grid ableiten.
+	# Bei jeder Belegung / Freigabe Jobbedarf, Deckungsgrad und daraus die
+	# Einkommensrate neu aus dem Grid ableiten (HT-E10).
 	_grid.cell_changed.connect(_on_cell_changed)
-	_recompute_income()
+
+	# Der Job-Deckungsgrad hängt zusätzlich an den Arbeitskräften (HT-E10).
+	_population.workforce_changed.connect(_on_workforce_changed)
+	_recompute_jobs_and_coverage()
 
 	# Steuereinnahmen hängen an Bevölkerung und Steuersatz (HT-E8).
 	_game_state.population_changed.connect(_on_population_changed)
@@ -111,7 +152,15 @@ func step_tax_rate(direction: int) -> void:
 # --- Einkommensrate ----------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
-	_recompute_income()
+	# Bau / Abriss ändert Jobbedarf und Deckungsgrad; die Einkommens-
+	# Neuberechnung hängt hinten dran (HT-E10).
+	_recompute_jobs_and_coverage()
+
+
+func _on_workforce_changed(_value: int) -> void:
+	# Mehr / weniger Arbeitskräfte verschieben nur den Deckungsgrad, nicht den
+	# Jobbedarf (HT-E10).
+	_recompute_coverage()
 
 
 func _on_population_changed(_value: int) -> void:
@@ -122,10 +171,33 @@ func _on_tax_rate_changed(_value: float) -> void:
 	_recompute_tax_income()
 
 
-## Leitet `income_per_minute` frisch aus allen belegten Zellen ab. Neuberechnung
-## statt Delta-Buchhaltung, damit der Wert nie von der Gebäudeliste abdriftet.
+## Leitet Jobbedarf und Deckungsgrad frisch aus dem Grid ab und zieht die
+## Einkommens-Neuberechnung hinterher (HT-E10). Reihenfolge: erst `jobs_total`,
+## dann `job_coverage` (braucht `jobs_total`), dann das Einkommen (braucht den
+## Deckungsgrad).
+func _recompute_jobs_and_coverage() -> void:
+	var total: int = sum_jobs(_grid.get_all_buildings())
+	if total != jobs_total:
+		jobs_total = total
+		jobs_total_changed.emit(jobs_total)
+	_recompute_coverage()
+
+
+## Leitet `job_coverage` aus `jobs_total` und den Arbeitskräften ab und zieht
+## bei Änderung die Einkommens-Neuberechnung hinterher (HT-E10).
+func _recompute_coverage() -> void:
+	var next: float = job_coverage_ratio(_population.workforce, jobs_total)
+	if not is_equal_approx(next, job_coverage):
+		job_coverage = next
+		job_coverage_changed.emit(job_coverage)
+	_recompute_income()
+
+
+## Leitet `income_per_minute` frisch aus allen belegten Zellen ab, skaliert um
+## den Job-Deckungsgrad (HT-E10). Neuberechnung statt Delta-Buchhaltung, damit
+## der Wert nie von der Gebäudeliste abdriftet.
 func _recompute_income() -> void:
-	var total: float = sum_income(_grid.get_all_buildings())
+	var total: float = effective_income(_grid.get_all_buildings(), job_coverage)
 	if is_equal_approx(total, income_per_minute):
 		return
 	income_per_minute = total
@@ -153,14 +225,51 @@ func _on_income_tick() -> void:
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
-## Summe der `income`-Werte einer Gebäudeliste. Knoten, die kein `Building` sind
-## oder keine `BuildingData` tragen, zählen als 0.
-static func sum_income(buildings: Array) -> float:
+## Summe der `jobs`-Werte einer Gebäudeliste (HT-E10). Knoten, die kein
+## `Building` sind oder keine `BuildingData` tragen, zählen als 0.
+static func sum_jobs(buildings: Array) -> int:
+	var total: int = 0
+	for node in buildings:
+		var building := node as Building
+		if building != null and building.data != null:
+			total += building.data.jobs
+	return total
+
+
+## Anteil der Jobs, den `workforce` deckt: `workforce / jobs`, geklemmt auf
+## 0.0–1.0 (HT-E10). Ohne Jobs (`jobs <= 0`) gibt es nichts zu besetzen -> 1.0.
+## Bewusst ein globaler Wert: die Arbeitskräfte verteilen sich statistisch
+## gleichmäßig über alle Betriebe, kein Weg- oder Standort-Matching.
+static func job_coverage_ratio(workforce: int, jobs: int) -> float:
+	if jobs <= 0:
+		return 1.0
+	return clampf(float(workforce) / float(jobs), 0.0, 1.0)
+
+
+## Produktivitäts-Multiplikator (0..1) zu einem Job-Deckungsgrad (HT-E10):
+## Kurve `UNSTAFFED_PRODUCTIVITY .. 1.0` über `coverage ^ PRODUCTIVITY_EXPONENT`.
+## Voll besetzt (1.0) -> 1.0, ganz unbesetzt (0.0) -> `UNSTAFFED_PRODUCTIVITY`.
+static func productivity_factor(coverage: float) -> float:
+	var shaped: float = pow(clampf(coverage, 0.0, 1.0), PRODUCTIVITY_EXPONENT)
+	return lerpf(UNSTAFFED_PRODUCTIVITY, 1.0, shaped)
+
+
+## Einkommen eines einzelnen Gebäudes bei gegebenem Job-Deckungsgrad (HT-E10).
+## Gebäude ohne Jobs sind passiv und bleiben unskaliert.
+static func building_income(data: BuildingData, coverage: float) -> float:
+	if data.jobs <= 0:
+		return data.income
+	return data.income * productivity_factor(coverage)
+
+
+## Summe der um den Deckungsgrad skalierten `income`-Werte einer Gebäudeliste
+## (HT-E10). Knoten ohne `Building`/`BuildingData` zählen als 0.
+static func effective_income(buildings: Array, coverage: float) -> float:
 	var total: float = 0.0
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.income
+			total += building_income(building.data, coverage)
 	return total
 
 

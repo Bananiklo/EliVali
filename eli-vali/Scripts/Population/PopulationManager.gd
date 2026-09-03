@@ -10,6 +10,10 @@ class_name PopulationRegister
 ##  - Steuer-Bremse (HT-E8): ein hoher `GameManager.tax_rate` senkt die
 ##    Zuzugsrate, ein niedriger erhöht sie – über `tax_growth_factor()` in
 ##    `get_growth_rate_per_minute()`, nicht am Tick selbst.
+##  - Arbeitskräfte (HT-E10): `workforce` ist ein fester Anteil (`WORKFORCE_SHARE`)
+##    der Bevölkerung und wird bei jeder Bevölkerungsänderung frisch abgeleitet.
+##    Die Wirtschaft (EconomyManager) verteilt diese Arbeitskräfte auf die Jobs
+##    der Gebäude – dieser Manager kennt die Jobs bewusst nicht.
 ##  - Zufriedenheit (HT-E9): rechnet `GameManager.happiness` aus einem Sockel
 ##    plus Gebäudebeiträgen minus Steuer- und Wohnraummangel-Malus und ist ihr
 ##    einziger Schreiber. Die Happiness moduliert zusätzlich die Zuzugsrate
@@ -79,8 +83,21 @@ const HAPPINESS_GROWTH_REFERENCE: float = 70.0
 const HAPPINESS_STAGNATION_THRESHOLD: float = 20.0
 const HAPPINESS_GROWTH_FACTOR_MAX: float = 1.5
 
+# --- Arbeitskräfte (HT-E10) -----------------------------------------------
+# Ein fester Anteil der Bevölkerung zählt als Arbeitskräfte. Bewusst als
+# Konstante an einer Stelle fürs Balancing; spätere Modifikatoren (Wissen,
+# Staatslevel) können hier andocken, ohne den Rechenweg zu verstreuen.
+
+## Anteil der Bevölkerung, der als Arbeitskraft zur Verfügung steht (0.6 = 60 %).
+const WORKFORCE_SHARE: float = 0.6
+
 ## Feuert, wenn sich die Wohnkapazität ändert (Bau / Abriss von Wohngebäuden).
 signal housing_capacity_changed(value: int)
+
+## Feuert, wenn sich die Arbeitskräfte ändern (Bevölkerungsänderung, HT-E10).
+## Wert ist die absolute Zahl der Arbeitskräfte – Andockpunkt für den
+## EconomyManager (Job-Deckungsgrad) und das Overlay.
+signal workforce_changed(value: int)
 
 ## Feuert, wenn sich die effektive Zuzugsrate ändert (Steuersatz, Zufriedenheit).
 ## Wert ist Einwohner pro Minute – Andockpunkt fürs Overlay, damit die Kette
@@ -91,6 +108,11 @@ signal growth_rate_per_minute_changed(value: float)
 ## geschrieben; Außenstehende lesen den Wert oder hören auf
 ## `housing_capacity_changed`.
 var housing_capacity: int = 0
+
+## Aktuelle Arbeitskräfte: `WORKFORCE_SHARE` der Bevölkerung, abgerundet (HT-E10).
+## Wird nur intern geschrieben; Außenstehende lesen den Wert oder hören auf
+## `workforce_changed`.
+var workforce: int = 0
 
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
@@ -127,6 +149,9 @@ func _ready() -> void:
 	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 	_game_state.population_changed.connect(_on_population_changed)
 	_recompute_happiness()
+
+	# Arbeitskräfte hängen allein an der Bevölkerung (HT-E10).
+	_recompute_workforce()
 
 	_growth_timer = Timer.new()
 	_growth_timer.name = "GrowthTick"
@@ -165,6 +190,8 @@ func _on_tax_rate_changed(_value: float) -> void:
 func _on_population_changed(_value: int) -> void:
 	# Auslastung (Bevölkerung / Kapazität) verändert den Wohnraummangel-Malus.
 	_recompute_happiness()
+	# Und die Bevölkerung ist die Basis der Arbeitskräfte (HT-E10).
+	_recompute_workforce()
 
 
 ## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9).
@@ -192,6 +219,16 @@ func _recompute_housing_capacity() -> void:
 	# Invariante halten: nach einem Abriss darf die Bevölkerung die neue,
 	# kleinere Kapazität nicht überschreiten.
 	_clamp_population_to_capacity()
+
+
+# --- Arbeitskräfte (HT-E10) ----------------------------------------------
+
+## Leitet `workforce` frisch aus der Bevölkerung ab und meldet echte Änderungen.
+func _recompute_workforce() -> void:
+	var next: int = workforce_from_population(_game_state.population, WORKFORCE_SHARE)
+	if next != workforce:
+		workforce = next
+		workforce_changed.emit(workforce)
 
 
 # --- Zufriedenheit (HT-E9) -------------------------------------------------
@@ -250,6 +287,13 @@ static func sum_population_capacity(buildings: Array) -> int:
 		if building != null and building.data != null:
 			total += building.data.population_capacity
 	return total
+
+
+## Arbeitskräfte aus einer Bevölkerung: `share` (0..1) davon, abgerundet (HT-E10).
+## Negative Bevölkerung ist über den GameManager-Setter ausgeschlossen; ein
+## Anteil <= 0 liefert 0.
+static func workforce_from_population(population: int, share: float) -> int:
+	return maxi(0, floori(float(population) * share))
 
 
 ## Nächster exakter Bevölkerungsstand nach einem Tick: wächst mit

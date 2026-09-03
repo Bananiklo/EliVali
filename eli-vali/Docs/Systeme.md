@@ -68,7 +68,8 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
   - Identität/UI: `id` (StringName), `display_name`, `sort_order`
     (Menü-Reihenfolge, aufsteigend).
   - Wirtschaft (HT-E6): `cost`, `level` (Start 1), `upgrade_cost`, `income`.
-  - Bevölkerung (HT-E7/E10): `population_capacity`, `jobs`.
+  - Bevölkerung (HT-E7/E10): `population_capacity` (Wohnraum, HT-E7), `jobs`
+    (Arbeitsplätze, ab HT-E10 ausgewertet).
   - Zufriedenheit/Wissen (HT-E9/E11): `happiness` (darf negativ sein),
     `knowledge`.
   - Staat (HT-E13/E15): `state_capacity`, `unlock_level` (noch nicht erzwungen).
@@ -118,10 +119,12 @@ periodische Gutschrift.
     - `earn(amount)` – schreibt gut (Abriss-Erstattung, Einnahmen-Tick, später
       Steuern); Beträge <= 0 werden ignoriert.
   - **`income_per_minute`** – Summe der `BuildingData.income`-Werte aller
-    platzierten Gebäude. Wird bei jedem `GridManager.cell_changed` (Bau/Abriss)
-    frisch aus `GridManager.get_all_buildings()` abgeleitet (Neuberechnung statt
-    Delta-Buchhaltung, damit der Wert nie von der Gebäudeliste abdriftet).
-    Signal `income_per_minute_changed(value)`.
+    platzierten Gebäude, ab HT-E10 pro Betrieb um den Job-Deckungsgrad skaliert
+    (siehe „Arbeitskräfte & Produktivität"). Wird bei jedem
+    `GridManager.cell_changed` (Bau/Abriss) und bei jeder Änderung der
+    Arbeitskräfte frisch aus `GridManager.get_all_buildings()` abgeleitet
+    (Neuberechnung statt Delta-Buchhaltung, damit der Wert nie von der
+    Gebäudeliste abdriftet). Signal `income_per_minute_changed(value)`.
   - **Einnahmen-Tick** – ein `Timer` (Intervall `TICK_INTERVAL_SECONDS = 1.0`)
     schreibt pro Tick `income_per_minute * (Intervall / 60)` per `earn()` aufs
     Geld. Zeitbasiert und damit unabhängig von der Framerate.
@@ -176,6 +179,48 @@ Kein Balancing: Die Steuerformel ist bewusst literal `population × tax_rate` �
 gebalanced wird über den Steuersatz selbst und (für den Zuzug) über die
 `TAX_GROWTH_*`-Konstanten im PopulationManager.
 
+### Arbeitskräfte & Produktivität (HT-E10)
+
+Die Bevölkerung wird zur Arbeitskraft: Betriebe (Büro, Fabrik …) brauchen
+`jobs`, und wer sie nicht besetzen kann, produziert weniger. Damit schließt sich
+der Loop `mehr Betriebe → mehr Jobs → mehr Bevölkerung nötig → mehr Häuser →
+mehr Steuern`.
+
+- **`PopulationManager`** (Säule Bevölkerung, HT-E10):
+  - **`workforce: int`** – `WORKFORCE_SHARE` (60 %) der `population`, abgerundet.
+    Bei jedem `GameManager.population_changed` frisch abgeleitet. Signal
+    `workforce_changed(value)`. Reiner Helfer (getestet):
+    `workforce_from_population(population, share)`. Der PopulationManager kennt
+    die Jobs bewusst **nicht** – die Verteilung ist Sache der Wirtschaft.
+- **`EconomyManager`** (Säule Wirtschaft, HT-E10):
+  - **`jobs_total: int`** – Summe der `BuildingData.jobs` aller platzierten
+    Gebäude, bei `GridManager.cell_changed` frisch aus
+    `GridManager.get_all_buildings()` abgeleitet. Signal `jobs_total_changed`.
+  - **`job_coverage: float`** – globaler Anteil der gedeckten Jobs,
+    `clamp(workforce / jobs_total, 0, 1)`; ohne Jobs 1.0. Bewusst **ein**
+    globaler Wert (statistische Verteilung, kein Standort-/Wege-Matching, passt
+    zur Puzzle-DNA). Neuberechnung bei `cell_changed` **und**
+    `PopulationManager.workforce_changed`. Signal `job_coverage_changed`.
+  - **Einkommens-Skalierung** – `income_per_minute` summiert pro Gebäude
+    `income * productivity_factor(job_coverage)`; Gebäude ohne Jobs bleiben
+    passiv (Faktor 1.0). Die Kurve läuft von `UNSTAFFED_PRODUCTIVITY` (0.15,
+    Sockel bei Deckungsgrad 0) bis 1.0 (voll besetzt) über
+    `coverage ^ PRODUCTIVITY_EXPONENT` (1.0 = linear). Alle drei Werte sind
+    Balancing-Konstanten im `EconomyManager`.
+  - Reine, seiteneffektfreie Helfer (in `EconomyManagerTest` getestet):
+    `sum_jobs(buildings)`, `job_coverage_ratio(workforce, jobs)`,
+    `productivity_factor(coverage)`, `building_income(data, coverage)`,
+    `effective_income(buildings, coverage)`.
+- **Autoload-Reihenfolge** – `PopulationManager` steht jetzt **vor**
+  `EconomyManager` (Bevölkerung ist im Core-Loop upstream), damit der
+  EconomyManager die Arbeitskräfte typisiert über `/root/PopulationManager`
+  liest.
+- **`DebugOverlay`** – neue Zeilen „Jobs", „Jobabdeckung" (bei den
+  Wirtschaftszeilen) und „Arbeitskräfte" (unter „Bevölkerung").
+
+Kein Balancing-Anspruch: `jobs` der Test-Gebäude (Büro 6, Fabrik 14, …) und die
+Produktivitätskonstanten sind Platzhalter.
+
 ## Säule „Bevölkerung"
 
 ### Wohnraum & Zuzug (HT-E7)
@@ -222,9 +267,9 @@ Wirtschaft und Wissen.
 - **`DebugOverlay`** – die Zeile „Bevölkerung" zeigt jetzt
   `population / housing_capacity` (Stil wie die Kapazitätszeile).
 
-Nur Haus (`population_capacity = 8`) liefert derzeit Wohnraum. `jobs` der anderen
-Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewertet
-(HT-E10).
+Nur Haus (`population_capacity = 8`) liefert derzeit Wohnraum. Die `jobs` der
+Betriebe werten Wirtschaft und Bevölkerung ab HT-E10 aus (siehe „Arbeitskräfte &
+Produktivität").
 
 ### Zufriedenheit (HT-E9)
 
@@ -291,13 +336,14 @@ Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
   Anzahl belegter Zellen.
 - **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
   dem `GridManager`-Zellzustand auf (noch nicht implementiert).
-- **Wirtschaft (HT-E6 / HT-E8):** umgesetzt – siehe Abschnitt „Säule
-  Wirtschaft" inkl. Steuereinnahmen und einstellbarem Steuersatz. Offen bleibt
-  die Modulation des Gebäude-Einkommens über Bevölkerung/Zufriedenheit.
-- **Bevölkerung (HT-E7 / HT-E8 / HT-E9):** umgesetzt – siehe Abschnitt „Säule
-  Bevölkerung" inkl. Steuer-Bremse und Zufriedenheits-Modulator auf den Zuzug.
-  Offen bleiben Arbeitskräfte/Jobs (HT-E10) und der Wissens-Modulator auf
-  `get_growth_rate_per_minute()` (HT-E11).
+- **Wirtschaft (HT-E6 / HT-E8 / HT-E10):** umgesetzt – siehe Abschnitt „Säule
+  Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz und der
+  Einkommens-Skalierung über den Job-Deckungsgrad. Offen bleibt die Modulation
+  über die Zufriedenheit.
+- **Bevölkerung (HT-E7 / HT-E8 / HT-E9 / HT-E10):** umgesetzt – siehe Abschnitt
+  „Säule Bevölkerung" inkl. Steuer-Bremse, Zufriedenheits-Modulator auf den
+  Zuzug und der Arbeitskräfte-Ableitung (`workforce`). Offen bleibt der
+  Wissens-Modulator auf `get_growth_rate_per_minute()` (HT-E11).
 - **Zufriedenheit (HT-E9):** umgesetzt – siehe Abschnitt „Zufriedenheit (HT-E9)".
 - **Wissen:** `BuildingData.knowledge` ist gepflegt (Schule 5); die Progression
   kann über `BuildingRegistry` bzw. `Building.data_assigned` andocken.
@@ -309,8 +355,10 @@ Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
 Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
-„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9) und
-„Bebaut: n / 144" aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9), die
+Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
+`PopulationManager.workforce_changed` (HT-E10) sowie „Bebaut: n / 144" aus
+`GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
@@ -321,12 +369,16 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.
-- `Tests/EconomyManagerTest.gd` – Einkommenssumme (`sum_income`) inkl.
-  Sonderfälle (leere Liste, Knoten ohne Daten), anteilige Tick-Gutschrift
-  (`tick_earnings`), Steuereinnahmen (`tax_income`) und das Durchschalten der
-  Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und krummen Ausgangswerten.
+- `Tests/EconomyManagerTest.gd` – Jobsumme (`sum_jobs`) inkl. Sonderfälle,
+  Job-Deckungsgrad (`job_coverage_ratio`), Produktivitätskurve
+  (`productivity_factor`), Einkommen pro Gebäude und in Summe
+  (`building_income`, `effective_income`) inkl. Unterbesetzung, anteilige
+  Tick-Gutschrift (`tick_earnings`), Steuereinnahmen (`tax_income`) und das
+  Durchschalten der Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und
+  krummen Ausgangswerten.
 - `Tests/PopulationManagerTest.gd` – Wohnkapazitätssumme
-  (`sum_population_capacity`) inkl. Sonderfälle, anteiliges Zuzugswachstum
+  (`sum_population_capacity`) inkl. Sonderfälle, die Arbeitskräfte-Ableitung
+  (`workforce_from_population`, HT-E10), anteiliges Zuzugswachstum
   (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze, der Steuer-Faktor auf
   die Zuzugsrate (`tax_growth_factor`) und die Zufriedenheit (HT-E9):
   Gebäude-Happiness-Summe (`sum_building_happiness`), Steuer-Malus

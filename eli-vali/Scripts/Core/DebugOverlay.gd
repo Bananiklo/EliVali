@@ -19,7 +19,10 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "money", "label": "Geld"},
 	{"key": "income", "label": "Einkommen/min"},
 	{"key": "tax_income", "label": "Steuern/min"},
+	{"key": "jobs", "label": "Jobs"},
+	{"key": "job_coverage", "label": "Jobabdeckung"},
 	{"key": "population", "label": "Bevölkerung"},
+	{"key": "workforce", "label": "Arbeitskräfte"},
 	{"key": "growth_rate", "label": "Zuzug/min"},
 	{"key": "happiness", "label": "Zufriedenheit"},
 	{"key": "knowledge", "label": "Wissen"},
@@ -61,7 +64,10 @@ func _ready() -> void:
 	_grid.cell_changed.connect(_on_cell_changed)
 	_economy.income_per_minute_changed.connect(_on_income_changed)
 	_economy.tax_income_per_minute_changed.connect(_on_tax_income_changed)
+	_economy.jobs_total_changed.connect(_on_jobs_total_changed)
+	_economy.job_coverage_changed.connect(_on_job_coverage_changed)
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
+	_population.workforce_changed.connect(_on_workforce_changed)
 	_population.growth_rate_per_minute_changed.connect(_on_growth_rate_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
@@ -70,6 +76,9 @@ func _ready() -> void:
 	_update_population()
 	_on_income_changed(_economy.income_per_minute)
 	_on_tax_income_changed(_economy.tax_income_per_minute)
+	_on_jobs_total_changed(_economy.jobs_total)
+	_on_job_coverage_changed(_economy.job_coverage)
+	_on_workforce_changed(_population.workforce)
 	_on_growth_rate_changed(_population.get_growth_rate_per_minute())
 
 
@@ -146,6 +155,18 @@ func _on_income_changed(value: float) -> void:
 
 func _on_tax_income_changed(value: float) -> void:
 	_set_value("tax_income", "%.1f" % value)
+
+
+func _on_jobs_total_changed(value: int) -> void:
+	_set_value("jobs", str(value))
+
+
+func _on_job_coverage_changed(value: float) -> void:
+	_set_value("job_coverage", "%.0f %%" % (value * 100.0))
+
+
+func _on_workforce_changed(value: int) -> void:
+	_set_value("workforce", str(value))
 
 
 func _on_population_changed(_value: int) -> void:

@@ -16,6 +16,7 @@ var _failures: int = 0
 func _initialize() -> void:
 	_test_sum_population_capacity()
 	_test_sum_population_capacity_ignores_invalid()
+	_test_workforce_from_population()
 	_test_grow_toward()
 	_test_grow_toward_stops_at_capacity()
 	_test_tax_growth_factor()
@@ -67,6 +68,26 @@ func _test_sum_population_capacity_ignores_invalid() -> void:
 	)
 	for node in buildings:
 		node.free()
+
+
+## Die Arbeitskräfte sind ein abgerundeter Anteil der Bevölkerung (HT-E10).
+func _test_workforce_from_population() -> void:
+	_check(
+		PopulationRegister.workforce_from_population(100, 0.6) == 60,
+		"100 Einw. * 60 % -> 60 Arbeitskraefte"
+	)
+	_check(
+		PopulationRegister.workforce_from_population(7, 0.6) == 4,
+		"krummer Wert wird abgerundet (7 * 0,6 = 4,2 -> 4)"
+	)
+	_check(
+		PopulationRegister.workforce_from_population(0, 0.6) == 0,
+		"keine Bevoelkerung -> keine Arbeitskraefte"
+	)
+	_check(
+		PopulationRegister.workforce_from_population(100, 0.0) == 0,
+		"Anteil 0 -> keine Arbeitskraefte"
+	)
 
 
 ## Der Zuzug wächst anteilig zum Intervall und ist damit framerate-unabhängig.
