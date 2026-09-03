@@ -136,6 +136,50 @@ Kein Balancing: `income` der Test-Gebäude sind grobe Platzhalter (Büro 12,
 Fabrik 30). Bevölkerung/Zufriedenheit modulieren das Einkommen noch nicht – das
 kommt mit HT-E7 ff.
 
+## Säule „Bevölkerung"
+
+### Wohnraum & Zuzug (HT-E7)
+
+Wohngebäude erzeugen Wohnkapazität; Einwohner ziehen zeitbasiert und schrittweise
+nach, solange Wohnraum frei ist. Damit wird die Bevölkerung zum Motor für
+Wirtschaft und Wissen.
+
+- **`PopulationManager`** (Autoload, `Scripts/Population/PopulationManager.gd`,
+  `class_name PopulationRegister`) – Fach-Manager der Bevölkerung. Klassenname
+  bewusst abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`,
+  `EconomyLedger`/`EconomyManager`).
+  - **`housing_capacity: int`** – Summe der `BuildingData.population_capacity`
+    aller platzierten Gebäude. Wird bei jedem `GridManager.cell_changed`
+    (Bau/Abriss) frisch aus `GridManager.get_all_buildings()` abgeleitet
+    (Neuberechnung statt Delta-Buchhaltung, wie bei `income_per_minute`). Signal
+    `housing_capacity_changed(value)`.
+  - **Zuzug** – ein `Timer` (Intervall `GROWTH_TICK_INTERVAL_SECONDS = 1.0`)
+    lässt die Bevölkerung um `BASE_GROWTH_PER_MINUTE` (Default 6) Einwohner pro
+    Minute anteilig Richtung `housing_capacity` wachsen und stoppt exakt an der
+    Grenze. Der exakte Stand wird intern als `float` gehalten
+    (`_population_exact`), nach außen geht nur der abgerundete Wert – so steigt
+    die Bevölkerung schrittweise statt sprunghaft. Zeitbasiert, also
+    framerate-unabhängig.
+  - Der PopulationManager ist der **einzige Schreiber** von
+    `GameManager.population` außerhalb von Debug-Werkzeugen und hält damit die
+    Invariante `population <= housing_capacity` – auch nach einem Abriss, der die
+    Kapazität unter die aktuelle Bevölkerung senkt (Einwohner werden geräumt).
+  - **`get_growth_rate_per_minute() -> float`** – zentraler Andockpunkt für
+    spätere Modifikatoren. Zufriedenheit (HT-E9) und Wissen (HT-E11) greifen
+    hier an, statt den Tick selbst anzufassen. Die Verdrahtung zu
+    `GameManager.happiness_changed` steht bereits (noch ohne Wirkung).
+  - Reine, seiteneffektfreie Helfer (in `PopulationManagerTest` getestet):
+    `sum_population_capacity(buildings)`, `grow_toward(current, capacity, rate,
+    interval_seconds)`.
+- **`GameManager.population`** – bleibt der zentrale Leaderboard-Stat (`int`,
+  Start 0, Signal `population_changed`); der PopulationManager füttert ihn.
+- **`DebugOverlay`** – die Zeile „Bevölkerung" zeigt jetzt
+  `population / housing_capacity` (Stil wie die Kapazitätszeile).
+
+Nur Haus (`population_capacity = 8`) liefert derzeit Wohnraum. `jobs` der anderen
+Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewertet
+(HT-E10).
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
@@ -145,16 +189,20 @@ kommt mit HT-E7 ff.
 - **Wirtschaft (HT-E6):** umgesetzt – siehe Abschnitt „Säule Wirtschaft". Offen
   bleiben Steuereinnahmen (HT-E8) und die Modulation des Einkommens über
   Bevölkerung/Zufriedenheit.
-- **Bevölkerung / Zufriedenheit / Wissen:** `BuildingData` trägt die Felder
-  (`population_capacity`, `jobs`, `happiness`, `knowledge`); die Fach-Manager
-  können über `BuildingRegistry` bzw. `Building.data_assigned` daran andocken.
+- **Bevölkerung (HT-E7):** umgesetzt – siehe Abschnitt „Säule Bevölkerung".
+  Offen bleiben Arbeitskräfte/Jobs (HT-E10) und die Modulation der Zuzugsrate
+  über Zufriedenheit/Wissen (`get_growth_rate_per_minute()`).
+- **Zufriedenheit / Wissen:** `BuildingData` trägt die Felder (`jobs`,
+  `happiness`, `knowledge`); die Fach-Manager können über `BuildingRegistry` bzw.
+  `Building.data_assigned` daran andocken.
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet.
 
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
-Zeile „Einkommen/min" aus `EconomyManager.income_per_minute_changed` und
+Zeile „Einkommen/min" aus `EconomyManager.income_per_minute_changed`, die Zeile
+„Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed` und
 „Bebaut: n / 100" aus `GridManager.cell_changed`.
 
 ## Tests
@@ -168,5 +216,8 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/EconomyManagerTest.gd` – Einkommenssumme (`sum_income`) inkl.
   Sonderfälle (leere Liste, Knoten ohne Daten) und anteilige Tick-Gutschrift
   (`tick_earnings`).
+- `Tests/PopulationManagerTest.gd` – Wohnkapazitätssumme
+  (`sum_population_capacity`) inkl. Sonderfälle und anteiliges Zuzugswachstum
+  (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
