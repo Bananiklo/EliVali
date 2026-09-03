@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bq2w0y8k3nx1a"]
+
+[ext_resource type="Script" path="res://Scripts/World/StateGround.gd" id="1_ground"]
+
+[node name="StateGround" type="StaticBody3D"]
+script = ExtResource("1_ground")
