@@ -42,7 +42,8 @@ func _test_encode_decode_roundtrip() -> void:
 		SaveLedger.building_entry(&"house", Vector2i(3, 4), 2),
 		SaveLedger.building_entry(&"town_hall", Vector2i(5, 5), 1),
 	]
-	var payload := SaveLedger.build_payload(game, skills, buildings)
+	var leaderboard := {"population": 42.0, "money": 1234.5}
+	var payload := SaveLedger.build_payload(game, skills, buildings, leaderboard)
 
 	var restored := SaveLedger.decode_payload(SaveLedger.encode_payload(payload))
 
@@ -55,6 +56,7 @@ func _test_encode_decode_roundtrip() -> void:
 	_check(String(restored["buildings"][0]["id"]) == "house", "Gebaeude-id bleibt erhalten")
 	_check(SaveLedger.entry_origin(restored["buildings"][0]) == Vector2i(3, 4), "Ursprungszelle bleibt erhalten")
 	_check(int(restored["buildings"][0]["level"]) == 2, "Ausbaustufe bleibt erhalten")
+	_check(is_equal_approx(float(restored["leaderboard"]["money"]), 1234.5), "Leaderboard-Bestwert bleibt erhalten")
 
 
 ## Kaputter oder leerer Text liefert ein leeres Dictionary, keinen Absturz.
@@ -64,10 +66,10 @@ func _test_decode_rejects_garbage() -> void:
 	_check(SaveLedger.decode_payload("[1, 2, 3]").is_empty(), "JSON-Array (kein Objekt) -> leeres Dictionary")
 
 
-## `build_payload` liefert genau die vier erwarteten Schlüssel.
+## `build_payload` liefert genau die fünf erwarteten Schlüssel.
 func _test_build_payload_shape() -> void:
-	var payload := SaveLedger.build_payload({}, [], [])
-	for key in ["version", "game", "skills", "buildings"]:
+	var payload := SaveLedger.build_payload({}, [], [], {})
+	for key in ["version", "game", "skills", "buildings", "leaderboard"]:
 		_check(payload.has(key), "Spielstand hat den Schluessel '%s'" % key)
 
 

@@ -2,7 +2,8 @@ extends SceneTree
 ## Round-Trip-Test des Spielstands (Epic HT-E20 / HT-77 + HT-78): speichern,
 ## Zustand verändern, laden – und prüfen, dass Grid, Gebäude-Level, Ressourcen,
 ## Einkommensrate und gekaufte Skills wieder stimmen. Zusätzlich der Neustart
-## (`SaveManager.new_game()`, HT-80).
+## (`SaveManager.new_game()`, HT-80) und dass die Leaderboard-Bestwerte (HT-86)
+## sowohl das Laden als auch den Neustart überstehen.
 ##
 ## Ausführen:
 ##   Godot --headless --script res://Tests/SaveRoundTripTest.gd
@@ -32,6 +33,7 @@ var _registry: BuildingCatalog
 var _economy: EconomyLedger
 var _skills: SkillLedger
 var _save: SaveLedger
+var _leaderboard: LeaderboardLedger
 
 # Vor dem Speichern festgehaltene Sollwerte.
 var _buildings_before: int = 0
@@ -48,6 +50,7 @@ func _initialize() -> void:
 	_economy = root.get_node("EconomyManager") as EconomyLedger
 	_skills = root.get_node("SkillManager") as SkillLedger
 	_save = root.get_node("SaveManager") as SaveLedger
+	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 
 	# Sauberer Start – ein Spielstand aus einem früheren Lauf darf nicht stören.
 	_save.delete_save()
@@ -112,6 +115,12 @@ func _check(condition: bool, message: String) -> void:
 ## Spielstand.
 func _setup_and_save() -> void:
 	_game_state.money = 100000.0
+	# Der Leaderboard-Bestwert merkt sich dieses Maximum, auch wenn das Geld
+	# unten fürs Bauen wieder sinkt (HT-86: ein Bestwert fällt nie).
+	_check(
+		is_equal_approx(_leaderboard.get_best(LeaderboardLedger.MONEY), 100000.0),
+		"Leaderboard haelt den Geld-Bestwert fest (ist %.0f)" % _leaderboard.get_best(LeaderboardLedger.MONEY)
+	)
 
 	# Einmal früh speichern, damit der zweite Aufruf unten den bestehenden
 	# Spielstand ersetzen muss (atomares Rename über eine vorhandene Datei).
@@ -194,6 +203,11 @@ func _check_roundtrip_restored() -> void:
 		"der Einkommens-Multiplikator stimmt wieder (%.3f vs %.3f)"
 			% [_economy.income_multiplier, _multiplier_before]
 	)
+	_check(
+		is_equal_approx(_leaderboard.get_best(LeaderboardLedger.MONEY), 100000.0),
+		"der Leaderboard-Geld-Bestwert ist nach dem Laden wiederhergestellt (ist %.0f)"
+			% _leaderboard.get_best(LeaderboardLedger.MONEY)
+	)
 
 
 func _check_new_game_reset() -> void:
@@ -207,6 +221,11 @@ func _check_new_game_reset() -> void:
 	_check(not _skills.is_purchased(SKILL_ID), "nach 'Neues Spiel' ist kein Skill gekauft")
 	_check(is_equal_approx(_economy.income_multiplier, 1.0), "der Einkommens-Multiplikator ist wieder neutral")
 	_check(not _save.has_save(), "'Neues Spiel' hat den Spielstand geloescht")
+	_check(
+		is_equal_approx(_leaderboard.get_best(LeaderboardLedger.MONEY), 100000.0),
+		"'Neues Spiel' loescht den Leaderboard-Bestwert nicht (ist %.0f)"
+			% _leaderboard.get_best(LeaderboardLedger.MONEY)
+	)
 
 
 func _building_level(cell: Vector2i) -> int:

@@ -837,6 +837,47 @@ nie – einmal erreicht, bleibt es (kein Rück-Level).
 Kein Balancing-Anspruch: alle Level-Bedingungen und `unlock_level`-Werte sind
 Platzhalter in den `.tres`.
 
+## Säule „Langzeitprogression & Wettbewerb"
+
+### LeaderboardManager: lokale Bestwerte (HT-86, Epic HT-E23)
+
+Die Game-DNA nennt Leaderboards (Bevölkerung, Wirtschaft, Wissen, Staatslevel,
+Overall) als Langzeitmotivation. Erster Schritt: lokale Bestwerte, die einen
+Neustart überleben – noch ohne Online-/Cloud-Anbindung.
+
+- **`LeaderboardManager`** (Autoload, `Scripts/Progression/LeaderboardManager.gd`,
+  `class_name LeaderboardLedger`) – reine Datenhaltung, kein Schreibzugriff auf
+  den `GameState`. Klassenname bewusst abweichend vom Autoload-Namen (Muster wie
+  `GameState`/`GameManager`, `EconomyLedger`/`EconomyManager`).
+  - **Kategorien** (datengetrieben als Liste, `CATEGORIES`): `POPULATION`,
+    `MONEY`, `KNOWLEDGE`, `STATE_LEVEL`, `OVERALL` (StringName-Konstanten,
+    gleiches Muster wie `BuildingData.id`). `OVERALL` bekommt seinen Wert erst
+    mit HT-87 (Overall-Score-Formel).
+  - **`get_best(category)`** – Bestwert, **`get_current(category)`** – aktueller
+    Wert direkt aus dem `GameState` gelesen (kein eigener Cache, damit er nie
+    abdriftet).
+  - **Aktualisierung** ausschließlich über die vorhandenen
+    `GameManager`-Signale (`population_changed`, `money_changed`,
+    `knowledge_changed`, `state_level_changed`) – bei jeder Änderung prüft
+    `_record()` gegen den Bestwert und feuert `new_record(category, value)` nur
+    bei einer echten Verbesserung (Andockpunkt fürs UI-Feedback, HT-88).
+  - Ein Bestwert **steigt nur, er fällt nie** – auch nicht bei „Neues Spiel"
+    (`SaveManager.new_game()`, HT-E20): das ist der ganze Sinn eines
+    Leaderboards. `new_game()` löscht zwar die Save-Datei, die Bestwerte bleiben
+    aber im Speicher dieses Autoloads stehen und landen beim nächsten
+    `save_game()` (Auto-Save/Beenden) wieder in einer neuen Datei.
+  - Reine, seiteneffektfreie Helfer (in `LeaderboardTest.gd` getestet):
+    `is_new_record(best, value)`, `updated_best(best, value)`.
+- **`SaveManager`** – fünfter Payload-Schlüssel `leaderboard` neben `version`/
+  `game`/`skills`/`buildings` (`build_payload()`). `capture_bests()` /
+  `restore_bests()` auf dem `LeaderboardLedger` spiegeln das Muster von
+  `SkillLedger.restore_purchased()`: `restore_bests()` löst bewusst **keine**
+  `new_record`-Signale aus – ein geladener Spielstand ist kein neues Ereignis
+  für den Spieler. In `SaveRoundTripTest.gd` mitgeprüft: der Bestwert übersteht
+  sowohl das Laden als auch „Neues Spiel".
+
+Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
@@ -1403,11 +1444,16 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
   läuft – deshalb prüft der Test in `_process`.
 - `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der
-  JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude bleiben
-  erhalten), abweisende Behandlung von kaputtem/leerem Text und JSON-Arrays, die
-  vier Payload-Schlüssel, der Gebäude-Eintrag hin und zurück
-  (`building_entry` / `entry_origin`) und `entry_origin` an fehlenden/zu kurzen
-  Zell-Werten.
+  JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude, seit
+  HT-86 auch die Leaderboard-Bestwerte bleiben erhalten), abweisende Behandlung
+  von kaputtem/leerem Text und JSON-Arrays, die fünf Payload-Schlüssel, der
+  Gebäude-Eintrag hin und zurück (`building_entry` / `entry_origin`) und
+  `entry_origin` an fehlenden/zu kurzen Zell-Werten.
+- `Tests/LeaderboardTest.gd` – die reinen Leaderboard-Helfer (HT-86/HT-87,
+  Epic HT-E23): `is_new_record` (höherer Wert = Rekord, Gleichstand/niedrigerer
+  Wert nicht) und `updated_best` (steigt auf den höheren Wert, fällt nie unter
+  den Bestwert). Die signal-gebundene Verdrahtung und die Persistenz prüft
+  `SaveRoundTripTest.gd` an der echten `World.tscn`.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße

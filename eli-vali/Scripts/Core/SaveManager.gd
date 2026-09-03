@@ -12,7 +12,8 @@ class_name SaveLedger
 ##   - die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung, Wissen,
 ##     Zufriedenheit, Staatslevel, Steuersatz),
 ##   - jedes platzierte Gebäude (Typ-id, Ursprungszelle, Ausbaustufe),
-##   - die gekauften Skills (ids).
+##   - die gekauften Skills (ids),
+##   - die Leaderboard-Bestwerte (HT-86; überleben bewusst auch `new_game()`).
 ## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
 ## Fach-Manager nach dem Laden von selbst wieder aus dem Grid ab.
 ##
@@ -100,7 +101,9 @@ func save_game() -> bool:
 	if _loading:
 		return false
 
-	var payload := build_payload(_capture_game_state(), _capture_skills(), _capture_buildings())
+	var payload := build_payload(
+		_capture_game_state(), _capture_skills(), _capture_buildings(), _capture_leaderboard()
+	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
 	# die eigentliche Stelle. Ein Absturz mitten im Schreiben trifft nur die
@@ -146,6 +149,7 @@ func load_game() -> bool:
 	# Level-Prüfung beim anschließenden Gebäude-Aufbau die richtigen Werte sieht.
 	_apply_game_state(payload.get("game", {}))
 	_apply_skills(payload.get("skills", []))
+	_apply_leaderboard(payload.get("leaderboard", {}))
 
 	if _world != null and _world.has_method("rebuild_from_save"):
 		_world.rebuild_from_save(payload.get("buildings", []))
@@ -164,6 +168,9 @@ func load_game() -> bool:
 ## Erststart zurück: Ressourcen auf die Startwerte, keine Skills mehr, Grid
 ## geleert und das Start-Rathaus neu in der Mitte. Danach ist der Zustand
 ## identisch zu einem frischen Spiel ohne vorhandenen Spielstand.
+##
+## Bewusst **nicht** zurückgesetzt: die Leaderboard-Bestwerte (HT-86) – ein
+## Neustart soll den erreichten Rekord nicht kosten.
 func new_game() -> void:
 	_loading = true
 
@@ -210,6 +217,13 @@ func _capture_buildings() -> Array:
 	return []
 
 
+func _capture_leaderboard() -> Dictionary:
+	var leaderboard := _leaderboard_ledger()
+	if leaderboard == null:
+		return {}
+	return leaderboard.capture_bests()
+
+
 # --- Zustand anwenden -------------------------------------------------------
 
 func _apply_game_state(data: Dictionary) -> void:
@@ -228,15 +242,22 @@ func _apply_skills(ids: Array) -> void:
 		skills.restore_purchased(ids)
 
 
+func _apply_leaderboard(data: Dictionary) -> void:
+	var leaderboard := _leaderboard_ledger()
+	if leaderboard != null:
+		leaderboard.restore_bests(data)
+
+
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
-## Baut das Spielstand-Dictionary aus seinen drei Teilen.
-static func build_payload(game: Dictionary, skills: Array, buildings: Array) -> Dictionary:
+## Baut das Spielstand-Dictionary aus seinen vier Teilen.
+static func build_payload(game: Dictionary, skills: Array, buildings: Array, leaderboard: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
 		"game": game,
 		"skills": skills,
 		"buildings": buildings,
+		"leaderboard": leaderboard,
 	}
 
 
@@ -274,3 +295,7 @@ func _game_state() -> GameState:
 
 func _skill_ledger() -> SkillLedger:
 	return get_node_or_null("/root/SkillManager") as SkillLedger
+
+
+func _leaderboard_ledger() -> LeaderboardLedger:
+	return get_node_or_null("/root/LeaderboardManager") as LeaderboardLedger
