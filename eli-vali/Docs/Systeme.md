@@ -136,6 +136,38 @@ Kein Balancing: `income` der Test-Gebäude sind grobe Platzhalter (Büro 12,
 Fabrik 30). Bevölkerung/Zufriedenheit modulieren das Einkommen noch nicht – das
 kommt mit HT-E7 ff.
 
+### Steuersystem (HT-E8)
+
+Die Bevölkerung wird zu Geld, und der Steuersatz ist die erste echte
+strategische Entscheidung: hohe Steuern bringen mehr Geld, bremsen aber den
+Zuzug (Zielkonflikt Geld vs. Wachstum). Die Zustands-Basis stand schon aus
+HT-E1 (`GameManager.tax_rate`: Property, Clamp `0..1`, Signal `tax_rate_changed`,
+Start 10 %).
+
+- **`EconomyManager`** – zweiter Einnahmen-Posten neben dem Gebäude-Einkommen:
+  - **`tax_income_per_minute`** – Steuereinnahmen `population × tax_rate` pro
+    Minute. Wird bei jedem `GameManager.population_changed` und
+    `tax_rate_changed` frisch berechnet (Neuberechnung statt Delta-Buchhaltung,
+    wie `income_per_minute`). Signal `tax_income_per_minute_changed(value)`.
+  - **`get_total_income_per_minute()`** – Gebäude-Einkommen plus Steuern; der
+    Einnahmen-Tick bucht diese Gesamtrate. Gebäude- und Steuerposten bleiben
+    getrennt auslesbar (Overlay).
+  - **`step_tax_rate(direction)`** – schaltet `GameManager.tax_rate` eine Stufe
+    hoch/runter durch die konfigurierbare Liste `GameState.TAX_RATE_STEPS`
+    (`[5, 10, 15, 20, 25] %`); an den Enden bleibt der Satz stehen. Das
+    Einkommen reagiert über `tax_rate_changed` sofort.
+  - Reine, seiteneffektfreie Helfer (in `EconomyManagerTest` getestet):
+    `tax_income(population, tax_rate)`, `next_tax_rate(current, steps, direction)`.
+- **`GameManager.TAX_RATE_STEPS`** – die wählbaren Stufen als reine Daten; die
+  Auswahl-Logik liegt im EconomyManager (der Autoload bleibt „dumm").
+- **`DebugOverlay`** – neue Zeile „Steuern/min" und zwei Buttons `–` / `+` in
+  der Steuersatz-Zeile, die `EconomyManager.step_tax_rate()` aufrufen. Damit ist
+  der Satz zur Laufzeit umstellbar.
+
+Kein Balancing: Die Steuerformel ist bewusst literal `population × tax_rate` –
+gebalanced wird über den Steuersatz selbst und (für den Zuzug) über die
+`TAX_GROWTH_*`-Konstanten im PopulationManager.
+
 ## Säule „Bevölkerung"
 
 ### Wohnraum & Zuzug (HT-E7)
@@ -165,12 +197,18 @@ Wirtschaft und Wissen.
     Invariante `population <= housing_capacity` – auch nach einem Abriss, der die
     Kapazität unter die aktuelle Bevölkerung senkt (Einwohner werden geräumt).
   - **`get_growth_rate_per_minute() -> float`** – zentraler Andockpunkt für
-    spätere Modifikatoren. Zufriedenheit (HT-E9) und Wissen (HT-E11) greifen
-    hier an, statt den Tick selbst anzufassen. Die Verdrahtung zu
+    Modifikatoren. Zufriedenheit (HT-E9) und Wissen (HT-E11) greifen hier an,
+    statt den Tick selbst anzufassen. Die Verdrahtung zu
     `GameManager.happiness_changed` steht bereits (noch ohne Wirkung).
+  - **Steuer-Bremse (HT-E8)** – die Rate wird mit `tax_growth_factor(tax_rate)`
+    multipliziert: linear um `TAX_GROWTH_REFERENCE_RATE` (10 % → Faktor 1.0),
+    `TAX_GROWTH_SENSITIVITY` pro vollem Steuersatz-Punkt, geklemmt auf
+    `[TAX_GROWTH_FACTOR_MIN, TAX_GROWTH_FACTOR_MAX]`. Platzhalter-Balancing:
+    5 % → 1.15, 25 % → 0.55 (≈ doppelt so langsamer Zuzug). Der Tick liest die
+    Rate jeden Schritt frisch, daher wirkt eine Steuersatz-Änderung sofort.
   - Reine, seiteneffektfreie Helfer (in `PopulationManagerTest` getestet):
     `sum_population_capacity(buildings)`, `grow_toward(current, capacity, rate,
-    interval_seconds)`.
+    interval_seconds)`, `tax_growth_factor(tax_rate)`.
 - **`GameManager.population`** – bleibt der zentrale Leaderboard-Stat (`int`,
   Start 0, Signal `population_changed`); der PopulationManager füttert ihn.
 - **`DebugOverlay`** – die Zeile „Bevölkerung" zeigt jetzt
@@ -186,12 +224,13 @@ Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewert
   Anzahl belegter Zellen.
 - **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
   dem `GridManager`-Zellzustand auf (noch nicht implementiert).
-- **Wirtschaft (HT-E6):** umgesetzt – siehe Abschnitt „Säule Wirtschaft". Offen
-  bleiben Steuereinnahmen (HT-E8) und die Modulation des Einkommens über
-  Bevölkerung/Zufriedenheit.
-- **Bevölkerung (HT-E7):** umgesetzt – siehe Abschnitt „Säule Bevölkerung".
-  Offen bleiben Arbeitskräfte/Jobs (HT-E10) und die Modulation der Zuzugsrate
-  über Zufriedenheit/Wissen (`get_growth_rate_per_minute()`).
+- **Wirtschaft (HT-E6 / HT-E8):** umgesetzt – siehe Abschnitt „Säule
+  Wirtschaft" inkl. Steuereinnahmen und einstellbarem Steuersatz. Offen bleibt
+  die Modulation des Gebäude-Einkommens über Bevölkerung/Zufriedenheit.
+- **Bevölkerung (HT-E7 / HT-E8):** umgesetzt – siehe Abschnitt „Säule
+  Bevölkerung" inkl. Steuer-Bremse auf den Zuzug. Offen bleiben
+  Arbeitskräfte/Jobs (HT-E10) und die Modulation der Zuzugsrate über
+  Zufriedenheit/Wissen (`get_growth_rate_per_minute()`).
 - **Zufriedenheit / Wissen:** `BuildingData` trägt die Felder (`jobs`,
   `happiness`, `knowledge`); die Fach-Manager können über `BuildingRegistry` bzw.
   `Building.data_assigned` daran andocken.
@@ -201,9 +240,10 @@ Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewert
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
-Zeile „Einkommen/min" aus `EconomyManager.income_per_minute_changed`, die Zeile
+Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed` und
-„Bebaut: n / 100" aus `GridManager.cell_changed`.
+„Bebaut: n / 100" aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
 
@@ -214,10 +254,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.
 - `Tests/EconomyManagerTest.gd` – Einkommenssumme (`sum_income`) inkl.
-  Sonderfälle (leere Liste, Knoten ohne Daten) und anteilige Tick-Gutschrift
-  (`tick_earnings`).
+  Sonderfälle (leere Liste, Knoten ohne Daten), anteilige Tick-Gutschrift
+  (`tick_earnings`), Steuereinnahmen (`tax_income`) und das Durchschalten der
+  Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und krummen Ausgangswerten.
 - `Tests/PopulationManagerTest.gd` – Wohnkapazitätssumme
-  (`sum_population_capacity`) inkl. Sonderfälle und anteiliges Zuzugswachstum
-  (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze.
+  (`sum_population_capacity`) inkl. Sonderfälle, anteiliges Zuzugswachstum
+  (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze und der Steuer-Faktor auf
+  die Zuzugsrate (`tax_growth_factor`).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
