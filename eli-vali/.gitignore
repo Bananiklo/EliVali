@@ -1,3 +1,10 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+/export/
+export_presets.cfg
+*.translation
+
+# OS-specific files
+.DS_Store
+Thumbs.db
