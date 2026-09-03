@@ -1018,6 +1018,52 @@ in `_apply_safe_area()` heran.
 - Reagiert auf `size_changed` des Fensters (Orientierungswechsel); `base_margin`
   lässt sich auch zur Laufzeit ändern und zieht die Ränder sofort nach.
 
+### Referenzauflösung & Content-Scaling (HT-85, Epic HT-E22)
+
+**`project.godot` (`[display]`)** – die Skalierungsstrategie ist jetzt bewusst
+und vollständig gesetzt, nicht mehr nur teilweise (Stretch-Modus stand schon,
+die Referenzgröße fehlte):
+
+- `window/size/viewport_width/height = 1280×720` – die **Referenzauflösung**
+  (16:9, Landschaft). Alle `UiTokens`-Maße (`TOUCH_MIN = 48`, Schriftgrößen,
+  Abstände) sind auf diese logische Canvas-Größe abgestimmt; auf einem echten
+  Gerät skaliert `canvas_items` sie gleichmäßig hoch/runter.
+- `window/stretch/mode = "canvas_items"` – skaliert nur die 2D-/UI-Ebene
+  (`CanvasLayer`s) gleichmäßig; die 3D-Welt rendert weiter in der vollen
+  Fenster-Auflösung und bleibt scharf. Kein `viewport`-Modus, da der sonst auch
+  die 3D-Renderauflösung an die Referenzgröße koppeln würde.
+- `window/stretch/aspect = "expand"` – bei abweichendem Seitenverhältnis wird
+  **nie** beschnitten oder verzerrt: Die Engine benutzt für beide Achsen densel-
+  ben Skalierungsfaktor (das Minimum aus Breite- und Höhen-Verhältnis) und lässt
+  die Achse mit dem größeren Verhältnis über die Referenzgröße hinaus wachsen.
+  Konkret gegenüber der 1280×720-Referenz:
+  - **breiter als 16:9** (19.5:9, 20:9, …) → die Höhe bleibt exakt bei 720
+    logischen Pixeln, die Breite wächst (mehr sichtbare Fläche links/rechts).
+  - **schmaler als 16:9** (4:3, Tablet) → die Breite bleibt exakt bei 1280, die
+    Höhe wächst (mehr sichtbare Fläche oben/unten).
+
+  Weil jede UI-Fläche in diesem Projekt über Anchors/`MarginContainer`
+  (`SafeAreaContainer`, HT-84) an den Bildschirmrändern hängt statt an
+  festen Pixelkoordinaten, bedeutet „mehr sichtbare Fläche" für sie einfach
+  mehr Leerraum zwischen den Rand-Elementen – nie eine Überlappung. Ein Crop
+  (der HUD und Bau-Leiste zusammenschieben könnte) ist mit `expand`
+  strukturell ausgeschlossen.
+- `window/handheld/orientation = "landscape"` – explizit gesperrt (deckt sich
+  mit dem Default, jetzt aber dokumentierte Absicht statt Zufall): die
+  RTS-Kamera (Pan/Zoom, HT-E3) und alle Bau-Leisten sind für Querformat
+  entworfen; Hochformat-Layouts sind kein Ziel dieser Epic.
+
+Geprüft (Godot 4.7.2, `--resolution` mit den vier Ziel-Seitenverhältnissen,
+Screenshots in `Docs/Screenshots/HT-85/`): 16:9 (1280×720, Referenz),
+19.5:9 (1560×720), 20:9 (1600×720), 4:3 (1280×960, Tablet). HUD (oben) und
+unterer Rand (Bau-Leiste/Platzier-Leiste/Gebäude-Panel, HT-E18) bleiben bei
+allen vier vollständig sichtbar und unverzerrt, ohne Überlappung – wie oben
+hergeleitet wächst nur der Leerraum dazwischen.
+
+Kein Balancing-Anspruch: 1280×720 ist die gängige mobile Landschafts-Referenz
+(vergleichbare Basis wie die bisherige Engine-Vorgabe von 1152×648), kein
+Messwert eines Zielgeräts.
+
 ### Zusammenbau: `GameUi` (HT-E18)
 
 **`Scenes/UI/GameUi.tscn`** + **`Scripts/UI/GameUi.gd`** (`class_name GameUi`) –
