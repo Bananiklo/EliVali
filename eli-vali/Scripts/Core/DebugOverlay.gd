@@ -19,10 +19,14 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "state_level", "label": "Staatslevel"},
 	{"key": "state_capacity", "label": "Kapazität"},
 	{"key": "tax_rate", "label": "Steuersatz"},
+	{"key": "built", "label": "Bebaut"},
 ]
 
 # Der GameState-Singleton (Autoload-Name "GameManager").
 @onready var _game_state: GameState = get_node("/root/GameManager")
+
+# Das Datengrid (Autoload-Name "GridManager"), für die Anzeige der Bebauung.
+@onready var _grid: GridState = get_node("/root/GridManager")
 
 # key -> Value-Label
 var _value_labels: Dictionary = {}
@@ -41,8 +45,11 @@ func _ready() -> void:
 	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
 	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 
+	_grid.cell_changed.connect(_on_cell_changed)
+
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
+	_update_built()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -122,3 +129,11 @@ func _on_state_capacity_changed(_value: int) -> void:
 
 func _on_tax_rate_changed(value: float) -> void:
 	_set_value("tax_rate", "%.0f %%" % (value * 100.0))
+
+
+func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
+	_update_built()
+
+
+func _update_built() -> void:
+	_set_value("built", "%d / %d" % [_grid.get_occupied_count(), GridState.CELL_COUNT])

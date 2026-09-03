@@ -1,23 +1,30 @@
 extends Node3D
 class_name BuildController
-## Maus-Interaktion fürs Bauen – Stufe 1: Hover-Highlight.
+## Maus-Interaktion fürs Bauen – Hover-Highlight und Platzieren.
 ##
 ## Der Controller schießt jeden Frame einen Raycast von der Kamera durch die
 ## Maus auf den Boden-Collider, bestimmt daraus die Grid-Zelle und markiert sie
-## mit einem Highlight-Mesh (grün = frei, rot = belegt). Außerhalb des
-## Staatsgebiets wird kein Highlight gezeigt.
+## mit einem Highlight-Mesh (grün = frei, rot = belegt). Linksklick auf eine
+## freie Zelle setzt ein Platzhalter-Gebäude und meldet die Zelle im
+## GridManager als belegt.
 ##
-## Alle Grid-Daten liegen im GridManager; dieser Controller liest nur.
+## Alle Grid-Daten liegen im GridManager; dieser Controller ändert nur die
+## Szene und ruft die GridManager-API auf.
+
+## Platzhalter-Szene, die auf eine freie Zelle gesetzt wird.
+@export var building_scene: PackedScene
 
 ## Physik-Maske für den Boden-Raycast (der Boden liegt auf Layer 1).
 @export_flags_3d_physics var ground_mask: int = 1
 
 ## Farbe des Highlights über einer freien bzw. belegten Zelle.
-@export var color_free: Color = Color(0.3, 0.9, 0.4, 0.35)
-@export var color_occupied: Color = Color(0.95, 0.35, 0.3, 0.35)
+@export var color_free: Color = Color(0.3, 0.9, 0.4, 0.4)
+@export var color_occupied: Color = Color(0.95, 0.35, 0.3, 0.4)
 
 # Kleiner Höhenversatz, damit die Marker nicht mit dem Boden z-fighten.
 const HOVER_LIFT: float = 0.02
+
+@onready var _buildings_root: Node3D = %Buildings
 
 var _grid: GridState
 var _hover_cell: Vector2i = GridState.INVALID_CELL
@@ -39,10 +46,18 @@ func _process(_delta: float) -> void:
 	_update_hover()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_on_primary_click()
+		get_viewport().set_input_as_handled()
+
+
 ## Aktuell unter der Maus liegende Zelle (`INVALID_CELL`, wenn keine).
 func get_hover_cell() -> Vector2i:
 	return _hover_cell
 
+
+# --- Hover --------------------------------------------------------------
 
 func _update_hover() -> void:
 	_hover_cell = _raycast_cell()
@@ -72,6 +87,30 @@ func _raycast_cell() -> Vector2i:
 		return GridState.INVALID_CELL
 	return GridState.world_to_cell(hit["position"])
 
+
+# --- Platzieren --------------------------------------------------------
+
+func _on_primary_click() -> void:
+	if _hover_cell == GridState.INVALID_CELL:
+		return
+	if _grid.is_free(_hover_cell):
+		_place_building(_hover_cell)
+
+
+func _place_building(cell: Vector2i) -> void:
+	if not _grid.is_free(cell):
+		return
+	if building_scene == null:
+		push_warning("BuildController: building_scene ist nicht gesetzt.")
+		return
+
+	var building := building_scene.instantiate() as Node3D
+	_buildings_root.add_child(building)
+	building.global_position = GridState.cell_to_world(cell)
+	_grid.occupy(cell, building)
+
+
+# --- Marker-Aufbau ----------------------------------------------------
 
 func _make_marker_mesh(material: StandardMaterial3D) -> MeshInstance3D:
 	var mesh := PlaneMesh.new()
