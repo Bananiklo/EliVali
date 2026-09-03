@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=8 format=3 uid="uid://uigbvww1svuj"]
+[gd_resource type="Resource" script_class="BuildingData" format=3 uid="uid://uigbvww1svuj"]
 
 [ext_resource type="Script" uid="uid://btcq5tqbb4pqu" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
 [ext_resource type="PackedScene" uid="uid://cd2mqnjvg168n" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_lvl1"]
