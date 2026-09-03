@@ -61,7 +61,17 @@ class_name BuildingData
 
 # --- Darstellung ---------------------------------------------------------------
 
-## Optionales Mesh. Fehlt es, nutzt die Building-Szene einen Platzhalter-Würfel.
+## Optionale Modell-Szene (z. B. `HausLvl1.glb`) mit eigenen Materialien. Ist
+## sie gesetzt, instanziiert `Building` sie statt des Platzhalter-Meshes und
+## ignoriert `mesh`/`mesh_color` komplett.
+@export var model_scene: PackedScene = null
+
+## Einheitliche Skalierung von `model_scene` auf die Grid-Zelle. Modelle sind
+## meist in realen Metern modelliert und damit größer als eine 1×1-Zelle.
+@export_range(0.01, 5.0, 0.01) var model_scale: float = 1.0
+
+## Optionales Mesh. Fehlt es (und ist kein `model_scene` gesetzt), nutzt die
+## Building-Szene einen Platzhalter-Würfel.
 @export var mesh: Mesh = null
 
 ## Einfärbung des Platzhalter-Meshes, damit die Gebäudetypen unterscheidbar sind.
