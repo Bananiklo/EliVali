@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"office"
+display_name = "Büro"
+sort_order = 2
+cost = 200.0
+upgrade_cost = 280.0
+income = 12.0
+jobs = 6
+mesh_color = Color(0.45, 0.55, 0.75, 1)

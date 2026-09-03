@@ -1,0 +1,81 @@
+extends SceneTree
+## Selbsttest des BuildingRegistry / der 6 Test-Gebäude (HT-E5).
+##
+## Ausführen:
+##   Godot --headless --script res://Tests/BuildingRegistryTest.gd
+## Exit-Code 0 = alle Checks bestanden, 1 = mindestens ein Fehler.
+
+var _failures: int = 0
+
+
+func _initialize() -> void:
+	var catalog := BuildingCatalog.new()
+	catalog.reload()
+
+	_test_all_six_present(catalog)
+	_test_menu_order(catalog)
+	_test_values_fit_roles(catalog)
+	_test_unknown_id(catalog)
+
+	catalog.free()
+
+	if _failures == 0:
+		print("BuildingRegistryTest: alle Checks bestanden.")
+		quit(0)
+	else:
+		printerr("BuildingRegistryTest: %d Fehler." % _failures)
+		quit(1)
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("  FEHLGESCHLAGEN: ", message)
+
+
+## Alle 6 erwarteten Gebäudetypen werden geladen und sind per id erreichbar.
+func _test_all_six_present(catalog: BuildingCatalog) -> void:
+	var expected := [&"house", &"office", &"factory", &"hospital", &"school", &"government"]
+	_check(catalog.count() == expected.size(), "genau %d Gebaeude geladen (ist %d)" % [expected.size(), catalog.count()])
+	for id in expected:
+		_check(catalog.has(id), "Gebaeude '%s' vorhanden" % id)
+		_check(catalog.get_data(id) != null, "get_data('%s') liefert Daten" % id)
+
+
+## get_all() ist nach sort_order aufsteigend sortiert.
+func _test_menu_order(catalog: BuildingCatalog) -> void:
+	var all := catalog.get_all()
+	for i in range(1, all.size()):
+		_check(
+			all[i - 1].sort_order <= all[i].sort_order,
+			"Menue-Reihenfolge bei Index %d (%s vor %s)" % [i, all[i - 1].id, all[i].id]
+		)
+
+
+## Die Platzhalter-Werte passen qualitativ zur Rolle des Gebäudes.
+func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
+	var house := catalog.get_data(&"house")
+	var office := catalog.get_data(&"office")
+	var factory := catalog.get_data(&"factory")
+	var hospital := catalog.get_data(&"hospital")
+	var school := catalog.get_data(&"school")
+	var government := catalog.get_data(&"government")
+
+	_check(house.population_capacity > 0, "Haus liefert Wohnraum")
+	_check(office.income > 0.0 and office.jobs > 0, "Buero liefert Einkommen und Jobs")
+	_check(factory.income > office.income, "Fabrik bringt mehr Einkommen als das Buero")
+	_check(factory.jobs > office.jobs, "Fabrik bringt mehr Jobs als das Buero")
+	_check(hospital.happiness > 0.0, "Krankenhaus hebt die Zufriedenheit")
+	_check(school.happiness > 0.0 and school.knowledge > 0.0, "Schule liefert Zufriedenheit und Wissen")
+	_check(government.state_capacity > 0, "Regierung liefert Staatskapazitaet")
+
+	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"government"]:
+		var data := catalog.get_data(id)
+		_check(data.cost > 0.0, "'%s' hat Baukosten" % id)
+		_check(data.upgrade_cost > 0.0, "'%s' hat Upgrade-Kosten" % id)
+
+
+## Eine unbekannte id liefert null.
+func _test_unknown_id(catalog: BuildingCatalog) -> void:
+	_check(catalog.get_data(&"does_not_exist") == null, "unbekannte id -> null")
+	_check(not catalog.has(&"does_not_exist"), "has(unbekannt) -> false")
