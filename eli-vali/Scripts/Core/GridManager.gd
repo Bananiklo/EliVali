@@ -127,3 +127,13 @@ func get_building_cell(building: Node) -> Vector2i:
 ## Anzahl belegter Zellen. Basis für die spätere Staatskapazität (HT-E13).
 func get_occupied_count() -> int:
 	return _occupants.size()
+
+
+## Alle aktuell platzierten Gebäude (Kopie – der Aufrufer darf die Liste frei
+## umsortieren oder filtern). Die Reihenfolge ist nicht garantiert. Basis für
+## Systeme, die über alle Gebäude iterieren (Wirtschaft: Einkommenssumme, HT-E6).
+func get_all_buildings() -> Array[Node]:
+	var buildings: Array[Node] = []
+	for building in _occupants.values():
+		buildings.append(building)
+	return buildings

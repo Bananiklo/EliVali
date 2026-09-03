@@ -13,6 +13,7 @@ const TOGGLE_KEY := KEY_F3
 # zur internen Zuordnung, der Text ist die sichtbare Beschriftung.
 const _ROWS: Array[Dictionary] = [
 	{"key": "money", "label": "Geld"},
+	{"key": "income", "label": "Einkommen/min"},
 	{"key": "population", "label": "Bevölkerung"},
 	{"key": "happiness", "label": "Zufriedenheit"},
 	{"key": "knowledge", "label": "Wissen"},
@@ -27,6 +28,9 @@ const _ROWS: Array[Dictionary] = [
 
 # Das Datengrid (Autoload-Name "GridManager"), für die Anzeige der Bebauung.
 @onready var _grid: GridState = get_node("/root/GridManager")
+
+# Der EconomyManager (Autoload-Name "EconomyManager"), für die Einkommensrate.
+@onready var _economy: EconomyLedger = get_node("/root/EconomyManager")
 
 # key -> Value-Label
 var _value_labels: Dictionary = {}
@@ -46,10 +50,12 @@ func _ready() -> void:
 	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 
 	_grid.cell_changed.connect(_on_cell_changed)
+	_economy.income_per_minute_changed.connect(_on_income_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
 	_update_built()
+	_on_income_changed(_economy.income_per_minute)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -102,6 +108,10 @@ func _set_value(key: String, text: String) -> void:
 
 func _on_money_changed(value: float) -> void:
 	_set_value("money", "%.0f" % value)
+
+
+func _on_income_changed(value: float) -> void:
+	_set_value("income", "%.1f" % value)
 
 
 func _on_population_changed(value: int) -> void:
