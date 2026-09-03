@@ -158,9 +158,11 @@ func _place_building(cell: Vector2i) -> void:
 		return
 
 	var building := building_scene.instantiate() as Building
+	# Jede Instanz bekommt eine eigene Kopie, damit spätere Pro-Gebäude-Zustände
+	# (Level, Upgrades – HT-E16) nicht die geteilte Katalog-Resource verändern.
+	building.data = _active_data.duplicate()
 	_buildings_root.add_child(building)
 	building.global_position = GridState.cell_to_world(cell)
-	building.data = _active_data
 	_grid.occupy(cell, building)
 
 
