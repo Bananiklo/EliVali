@@ -5,7 +5,7 @@ class_name BuildController
 ## Der Controller schießt jeden Frame einen Raycast von der Kamera durch die
 ## Maus auf den Boden-Collider und bestimmt daraus die Grid-Zelle:
 ##  - markiert sie mit einem Highlight (grün = frei, rot = belegt),
-##  - Linksklick auf eine freie Zelle setzt ein Platzhalter-Gebäude,
+##  - Linksklick auf eine freie Zelle setzt das im Bau-Menü aktive Gebäude,
 ##  - Linksklick auf eine belegte Zelle wählt das Gebäude aus (gelbe Markierung),
 ##  - Rechtsklick hebt die Auswahl auf,
 ##  - Aktion `build_demolish` reißt das ausgewählte Gebäude ab und gibt die
@@ -15,8 +15,13 @@ class_name BuildController
 ## Alle Grid-Daten liegen im GridManager; dieser Controller ändert nur die
 ## Szene und ruft die GridManager-API auf.
 
-## Platzhalter-Szene, die auf eine freie Zelle gesetzt wird.
+## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
+## und mit der aktiven `BuildingData` bestückt wird.
 @export var building_scene: PackedScene
+
+## Bau-Leiste, deren Auswahl das aktive Gebäude bestimmt. Ohne Menü wird nichts
+## platziert.
+@export var build_menu_path: NodePath
 
 ## Anteil der Baukosten, der beim Abreißen erstattet wird (0 = keine Erstattung).
 @export_range(0.0, 1.0, 0.01) var refund_ratio: float = 0.0
@@ -47,6 +52,10 @@ var _hover_cell: Vector2i = GridState.INVALID_CELL
 var _selected_building: Node3D = null
 var _selected_cell: Vector2i = GridState.INVALID_CELL
 
+# Gebäudetyp, der beim nächsten Linksklick platziert wird. Kommt aus dem
+# Bau-Menü; `null`, solange nichts gewählt ist.
+var _active_data: BuildingData = null
+
 var _hover_marker: MeshInstance3D
 var _hover_material: StandardMaterial3D
 var _selection_marker: MeshInstance3D
@@ -66,6 +75,13 @@ func _ready() -> void:
 	_selection_marker.name = "SelectionMarker"
 	_selection_marker.visible = false
 	add_child(_selection_marker)
+
+	var build_menu := get_node_or_null(build_menu_path) as BuildMenu
+	if build_menu != null:
+		build_menu.building_selected.connect(_on_building_selected)
+		_active_data = build_menu.get_selected_data()
+	else:
+		push_warning("BuildController: build_menu_path zeigt auf kein BuildMenu – Platzieren deaktiviert.")
 
 
 func _process(_delta: float) -> void:
@@ -138,11 +154,18 @@ func _place_building(cell: Vector2i) -> void:
 	if building_scene == null:
 		push_warning("BuildController: building_scene ist nicht gesetzt.")
 		return
+	if _active_data == null:
+		return
 
-	var building := building_scene.instantiate() as Node3D
+	var building := building_scene.instantiate() as Building
 	_buildings_root.add_child(building)
 	building.global_position = GridState.cell_to_world(cell)
+	building.data = _active_data
 	_grid.occupy(cell, building)
+
+
+func _on_building_selected(data: BuildingData) -> void:
+	_active_data = data
 
 
 func _select_building(cell: Vector2i) -> void:
@@ -176,11 +199,11 @@ func _demolish_selected() -> void:
 	_deselect()
 
 
-## Baukosten eines Gebäudes. Platzhalter kennen noch keine Kosten – das kommt
-## mit `BuildingData` in HT-E5.
+## Baukosten eines Gebäudes (aus seiner `BuildingData`). Das eigentliche
+## Abrechnen/Erstatten von Geld greift erst mit dem Wirtschaftssystem (HT-E6).
 func _building_cost(building: Node) -> float:
-	if "cost" in building:
-		return float(building.cost)
+	if building is Building:
+		return (building as Building).get_cost()
 	return 0.0
 
 

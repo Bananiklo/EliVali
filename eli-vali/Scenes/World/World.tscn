@@ -1,9 +1,10 @@
-[gd_scene load_steps=8 format=3 uid="uid://dqcnljfwhheee"]
+[gd_scene load_steps=9 format=3 uid="uid://dqcnljfwhheee"]
 
 [ext_resource type="PackedScene" uid="uid://bq2w0y8k3nx1a" path="res://Scenes/World/StateGround.tscn" id="1_ground"]
 [ext_resource type="PackedScene" uid="uid://c4m8r0v6yq2do" path="res://Scenes/World/CameraRig.tscn" id="2_rig"]
 [ext_resource type="Script" path="res://Scripts/World/BuildController.gd" id="3_build"]
-[ext_resource type="PackedScene" uid="uid://b8h1n2vq4dk7m" path="res://Scenes/Buildings/BuildingPlaceholder.tscn" id="4_placeholder"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/Building.tscn" id="4_building"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/BuildMenu.tscn" id="5_menu"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
 sky_top_color = Color(0.38, 0.45, 0.55, 1)
@@ -37,6 +38,9 @@ shadow_enabled = true
 [node name="Buildings" type="Node3D" parent="."]
 unique_name_in_owner = true
 
+[node name="BuildMenu" parent="." instance=ExtResource("5_menu")]
+
 [node name="BuildController" type="Node3D" parent="."]
 script = ExtResource("3_build")
-building_scene = ExtResource("4_placeholder")
+building_scene = ExtResource("4_building")
+build_menu_path = NodePath("../BuildMenu")
