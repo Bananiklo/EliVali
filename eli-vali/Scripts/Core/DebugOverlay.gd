@@ -32,6 +32,9 @@ const _ROWS: Array[Dictionary] = [
 # Der EconomyManager (Autoload-Name "EconomyManager"), für die Einkommensrate.
 @onready var _economy: EconomyLedger = get_node("/root/EconomyManager")
 
+# Der PopulationManager (Autoload-Name "PopulationManager"), für die Wohnkapazität.
+@onready var _population: PopulationRegister = get_node("/root/PopulationManager")
+
 # key -> Value-Label
 var _value_labels: Dictionary = {}
 
@@ -51,10 +54,12 @@ func _ready() -> void:
 
 	_grid.cell_changed.connect(_on_cell_changed)
 	_economy.income_per_minute_changed.connect(_on_income_changed)
+	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
 	_update_built()
+	_update_population()
 	_on_income_changed(_economy.income_per_minute)
 
 
@@ -114,8 +119,20 @@ func _on_income_changed(value: float) -> void:
 	_set_value("income", "%.1f" % value)
 
 
-func _on_population_changed(value: int) -> void:
-	_set_value("population", str(value))
+func _on_population_changed(_value: int) -> void:
+	_update_population()
+
+
+func _on_housing_capacity_changed(_value: int) -> void:
+	_update_population()
+
+
+## Zeigt Bevölkerung und Wohnkapazität als "X / Y" (Stil wie die Kapazitätszeile).
+func _update_population() -> void:
+	_set_value(
+		"population",
+		"%d / %d" % [_game_state.population, _population.housing_capacity]
+	)
 
 
 func _on_happiness_changed(value: float) -> void:
