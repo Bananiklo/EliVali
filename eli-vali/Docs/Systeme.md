@@ -1079,24 +1079,40 @@ Spiel-UI, unter dem DebugOverlay.
 
 ## Spielstand & Pause (HT-E20)
 
-Escape hält das Spiel an und zeigt ein Menü mit **Weiter** und **Speichern &
-Beenden**. Der Spielstand liegt als lesbares JSON und wird beim nächsten Start
+Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, **Jetzt speichern**,
+**Speichern & Beenden** und **Neues Spiel**. Der Spielstand liegt als lesbares
+JSON, wird in festem Takt automatisch geschrieben und beim nächsten Start
 automatisch geladen – das Spiel läuft dann echt weiter.
 
 - **`SaveManager`** (Autoload, `Scripts/Core/SaveManager.gd`,
   `class_name SaveLedger`) – Serialisierung, kennt die Szene nicht.
   - Ablage: `user://savegame.json` (bewusst kein Binärformat – Werte lassen sich
     zur Not von Hand nachschauen). `SAVE_VERSION` als Migrations-Anker.
+  - **Atomares Schreiben:** erst vollständig nach `user://savegame.json.tmp`, dann
+    per `DirAccess.rename` an die eigentliche Stelle. Ein Absturz mitten im
+    Speichern trifft nur die Zwischendatei, der letzte gültige Stand bleibt heil.
   - Gespeichert: die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung,
     Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
     Ursprungszelle, Ausbaustufe), die gekauften Skill-ids. Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
-  - API: `has_save()`, `save_game()`, `load_game()`, `delete_save()`,
-    `register_world(world)`.
+  - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
+    `delete_save()`, `register_world(world)`.
+  - **Auto-Save:** `_ready()` startet einen `Timer`
+    (`AUTOSAVE_INTERVAL_SECONDS`, Standard 60 s); zusätzlich speichert
+    `_notification()` bei `NOTIFICATION_WM_CLOSE_REQUEST` (Fenster zu),
+    `NOTIFICATION_APPLICATION_PAUSED` (Mobile-Hintergrund) und
+    `NOTIFICATION_WM_GO_BACK_REQUEST` (Android-Zurück). `process_mode = ALWAYS`,
+    damit der Takt im Pause-Menü weiterläuft. Ein `_loading`-Flag verhindert, dass
+    Auto-Save oder Beenden-Signal mitten im Laden/Neustart schreiben; ohne
+    registrierte Welt (`_world == null`) passiert ohnehin nichts.
   - Lade-Reihenfolge: erst die Ressourcen (`_apply_game_state`), dann die Skills
     (`_apply_skills`), dann der Gebäude-Aufbau, zuletzt `state_level` hart gesetzt
     (der Aufbau kann es über die Rathaus-Stufe nur anheben, HT-51).
+  - **`new_game()`** (HT-80) – `delete_save()` + `GameState.reset_state()` +
+    `_apply_skills([])` (Multiplikatoren zurück auf 1.0) +
+    `BuildController.reset_to_new_game()`. Danach ist der Zustand identisch zu
+    einem echten Erststart ohne Spielstand.
   - Reine, seiteneffektfreie Helfer (in `SaveManagerTest`): `build_payload`,
     `encode_payload` / `decode_payload` (JSON, verträgt kaputte Eingaben),
     `building_entry`, `entry_origin`.
@@ -1105,21 +1121,33 @@ automatisch geladen – das Spiel läuft dann echt weiter.
   `_place_initial_town_hall()`. Neue Methoden für den SaveManager:
   - `capture_buildings()` – serialisierbare Liste aller Gebäude
     (`_origin_cell_of()` liefert die kleinste belegte Zelle).
-  - `rebuild_from_save(entries)` – räumt Auswahl/Platzier-Modus und alle Gebäude
-    ab (`reset_grid`) und baut sie neu auf; Rathaus als 2×2 (`_footprint_for`),
-    Level vor dem `add_child` gesetzt (richtiges Modell).
+  - `rebuild_from_save(entries)` – über `_clear_all_buildings()` (räumt
+    Auswahl/Platzier-Modus und alle Gebäude ab, `reset_grid`) und baut sie neu
+    auf; Rathaus als 2×2 (`_footprint_for`), Level vor dem `add_child` gesetzt.
+  - `reset_to_new_game()` – `_clear_all_buildings()` + `_place_initial_town_hall()`.
 - **`SkillManager.restore_purchased(ids)`** – setzt die gekauften Skills ohne
   Ressourcenabzug/Voraussetzungsprüfung und baut `_effect_totals` samt der
-  Ziel-Multiplikatoren komplett neu auf (kein Doppeln bei erneutem Laden).
+  Ziel-Multiplikatoren komplett neu auf (kein Doppeln bei erneutem Laden). Eine
+  leere Liste setzt alles auf „nichts gekauft, Multiplikatoren 1.0".
 - **`PauseMenu`** (Autoload, `Scenes/UI/PauseMenu.tscn` +
   `Scripts/UI/PauseMenu.gd`, `class_name PauseMenuUI`, `extends CanvasLayer`) –
   Vollbild-Overlay, code-gebaut aus `UiBuild`/`UiTokens` (Style-Guide gilt
   automatisch). `process_mode = ALWAYS`, damit Escape und die Buttons im
   pausierten Baum weiter reagieren. `open()` setzt `get_tree().paused = true`,
-  `resume()` hebt beides auf. Escape auf ein offenes Skill-Tree hat Vorrang – das
-  Menü legt sich nicht darüber. „Speichern & Beenden" ruft `SaveManager.save_game()`
-  und `get_tree().quit()`. Ebene 80 (über Skill-Tree, unter Toasts).
-- **`project.godot`** – neue Autoloads `SaveManager`, `PauseMenu`.
+  `resume()` hebt beides auf. Escape auf ein offenes Skill-Tree hat Vorrang.
+  Ebene 80 (über Skill-Tree, unter Toasts).
+  - Aktionen: **Weiter** (`resume`), **Jetzt speichern** (`SaveManager.save_game()`,
+    Menü bleibt offen, Toast als Rückmeldung), **Speichern & Beenden**
+    (`save_game()` + `get_tree().quit()`), **Neues Spiel** (`danger_button`).
+  - **Neues Spiel** ist zweistufig: der erste Klick zeigt in derselben Fläche
+    einen Warnhinweis mit **Abbrechen** / **Spielstand löschen & neu starten**;
+    erst dieser zweite Klick ruft `SaveManager.new_game()`. Escape wirkt in der
+    Bestätigung wie „Abbrechen".
+- **`project.godot`** – Autoloads `SaveManager`, `PauseMenu`.
+
+Tests: `SaveManagerTest` (reine Serialisierung) und `SaveRoundTripTest`
+(speichern → Zustand verändern → laden gegen die echte `World.tscn`: Grid,
+Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart).
 
 Kein Balancing-Anspruch – reines Infrastruktur-Feature.
 

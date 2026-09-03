@@ -23,13 +23,58 @@ class_name SaveLedger
 ## Ablageort des Spielstands.
 const SAVE_PATH: String = "user://savegame.json"
 
+## Während des Schreibens genutzte Zwischendatei. Erst wenn sie vollständig
+## geschrieben ist, ersetzt sie atomar `SAVE_PATH` – so kann ein Absturz mitten
+## im Speichern keinen halb geschriebenen Spielstand hinterlassen.
+const SAVE_PATH_TMP: String = "user://savegame.json.tmp"
+
 ## Formatversion des Spielstands. Bei inkompatiblen Änderungen hochzählen und
 ## `load_game()` einen Migrationspfad geben.
 const SAVE_VERSION: int = 1
 
+## Abstand zwischen zwei automatischen Speicherungen (Sekunden). Bewusst als
+## klar benannte Konstante, damit sich das Intervall leicht anpassen lässt.
+const AUTOSAVE_INTERVAL_SECONDS: float = 60.0
+
 # Vom BuildController gesetzt (siehe register_world). Ohne ihn werden Gebäude
-# weder erfasst noch wiederhergestellt.
+# weder erfasst noch wiederhergestellt – und ohne ihn gibt es auch kein
+# laufendes Spiel, das zu sichern wäre (Auto-Save/Beenden prüfen darauf).
 var _world: Node = null
+
+# True, solange ein Spielstand gerade geladen oder ein Neustart ausgeführt wird.
+# Verhindert, dass ein Auto-Save oder das Beenden-Signal mitten im Umbau einen
+# inkonsistenten Zwischenzustand schreibt.
+var _loading: bool = false
+
+# Timer für den Auto-Save; in `_ready()` erzeugt.
+var _autosave_timer: Timer = null
+
+
+func _ready() -> void:
+	# Weiterlaufen, während das Pause-Menü den Baum anhält – sonst würde der
+	# Auto-Save im Pause-Zustand einfach aussetzen.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	_autosave_timer = Timer.new()
+	_autosave_timer.wait_time = AUTOSAVE_INTERVAL_SECONDS
+	_autosave_timer.autostart = true
+	_autosave_timer.timeout.connect(_on_autosave_timeout)
+	add_child(_autosave_timer)
+
+
+## Speichert beim Schließen des Fensters und beim Wechsel in den Hintergrund
+## (Mobile: `NOTIFICATION_APPLICATION_PAUSED`, Android-Zurück-Taste). So geht der
+## Fortschritt auch ohne bewusstes "Speichern & Beenden" nicht verloren.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_GO_BACK_REQUEST:
+			if _world != null and not _loading:
+				save_game()
+
+
+func _on_autosave_timeout() -> void:
+	if _world != null and not _loading:
+		save_game()
 
 
 ## Der BuildController meldet sich hier an, sobald die Welt bereitsteht.
@@ -49,16 +94,32 @@ func delete_save() -> void:
 
 
 ## Sammelt den aktuellen Zustand und schreibt ihn nach `SAVE_PATH`.
-## Gibt `true` bei Erfolg zurück.
+## Gibt `true` bei Erfolg zurück. Während eines Ladevorgangs oder Neustarts
+## passiert nichts (der Zustand ist dann noch im Umbau).
 func save_game() -> bool:
+	if _loading:
+		return false
+
 	var payload := build_payload(_capture_game_state(), _capture_skills(), _capture_buildings())
 
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
+	# die eigentliche Stelle. Ein Absturz mitten im Schreiben trifft nur die
+	# Zwischendatei, der letzte gültige Spielstand bleibt unberührt.
+	var file := FileAccess.open(SAVE_PATH_TMP, FileAccess.WRITE)
 	if file == null:
-		push_warning("SaveLedger: Spielstand nicht schreibbar (%s)." % SAVE_PATH)
+		push_warning("SaveLedger: Spielstand nicht schreibbar (%s)." % SAVE_PATH_TMP)
 		return false
 	file.store_string(encode_payload(payload))
 	file.close()
+
+	var dir := DirAccess.open("user://")
+	if dir == null:
+		push_warning("SaveLedger: user://-Verzeichnis nicht erreichbar.")
+		return false
+	var err := dir.rename(SAVE_PATH_TMP.get_file(), SAVE_PATH.get_file())
+	if err != OK:
+		push_warning("SaveLedger: Spielstand nicht ersetzbar (Fehler %d)." % err)
+		return false
 	return true
 
 
@@ -79,6 +140,8 @@ func load_game() -> bool:
 		push_warning("SaveLedger: Spielstand ist leer oder ungültig – ignoriert.")
 		return false
 
+	_loading = true
+
 	# Reihenfolge: erst die Ressourcen (Geld/Wissen/Bevölkerung), damit die
 	# Level-Prüfung beim anschließenden Gebäude-Aufbau die richtigen Werte sieht.
 	_apply_game_state(payload.get("game", {}))
@@ -93,7 +156,27 @@ func load_game() -> bool:
 	if game.has("state_level"):
 		_game_state().state_level = int(game["state_level"])
 
+	_loading = false
 	return true
+
+
+## Löscht den Spielstand und setzt den kompletten Zustand auf einen echten
+## Erststart zurück: Ressourcen auf die Startwerte, keine Skills mehr, Grid
+## geleert und das Start-Rathaus neu in der Mitte. Danach ist der Zustand
+## identisch zu einem frischen Spiel ohne vorhandenen Spielstand.
+func new_game() -> void:
+	_loading = true
+
+	delete_save()
+	_game_state().reset_state()
+	# Leere Liste: markiert nichts als gekauft und setzt alle Skill-Multiplikatoren
+	# auf den neutralen Wert 1.0 zurück.
+	_apply_skills([])
+
+	if _world != null and _world.has_method("reset_to_new_game"):
+		_world.reset_to_new_game()
+
+	_loading = false
 
 
 # --- Zustand einsammeln ------------------------------------------------------

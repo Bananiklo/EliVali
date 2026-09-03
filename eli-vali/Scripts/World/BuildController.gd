@@ -230,15 +230,27 @@ func _origin_cell_of(building: Node) -> Vector2i:
 ## Fach-Manager an – Einkommensrate, Kapazität & Co. stellen sich damit von
 ## selbst wieder ein.
 func rebuild_from_save(entries: Array) -> void:
+	_clear_all_buildings()
+	for entry in entries:
+		_spawn_saved_building(entry)
+
+
+## Setzt die Welt auf einen echten Erststart zurück (HT-80): alle Gebäude weg,
+## Grid leer, das Start-Rathaus neu in der Mitte. Der SaveManager ruft das aus
+## `new_game()` auf, nachdem er Ressourcen und Skills zurückgesetzt hat.
+func reset_to_new_game() -> void:
+	_clear_all_buildings()
+	_place_initial_town_hall()
+
+
+## Räumt Auswahl, Platzier-Modus und alle Gebäude-Knoten ab und leert das Grid.
+func _clear_all_buildings() -> void:
 	deselect()
 	cancel_placement()
 
 	for node in _grid.get_all_buildings():
 		node.queue_free()
 	_grid.reset_grid()
-
-	for entry in entries:
-		_spawn_saved_building(entry)
 
 
 func _spawn_saved_building(entry: Dictionary) -> void:

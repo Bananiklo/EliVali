@@ -1,0 +1,216 @@
+extends SceneTree
+## Round-Trip-Test des Spielstands (Epic HT-E20 / HT-77 + HT-78): speichern,
+## Zustand verändern, laden – und prüfen, dass Grid, Gebäude-Level, Ressourcen,
+## Einkommensrate und gekaufte Skills wieder stimmen. Zusätzlich der Neustart
+## (`SaveManager.new_game()`, HT-80).
+##
+## Ausführen:
+##   Godot --headless --script res://Tests/SaveRoundTripTest.gd
+## Exit-Code 0 = alle Checks bestanden, 1 = mindestens ein Fehler.
+##
+## Anders als SaveManagerTest (reine Serialisierung) läuft dies gegen die echte
+## World.tscn samt Autoloads – der SaveManager baut das Grid also wirklich neu
+## auf und stößt die Fach-Manager an. Gleiches Frame-Muster wie GameUiTest.
+
+const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
+
+const HOUSE_A: Vector2i = Vector2i(0, 0)
+const HOUSE_B: Vector2i = Vector2i(1, 0)
+const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
+const SKILL_ID: StringName = &"trade_efficiency"
+
+var _failures: int = 0
+var _frames: int = 0
+var _phase: int = 0
+var _phase_frame: int = 0
+
+var _world: Node3D
+var _controller: BuildController
+var _game_state: GameState
+var _grid: GridState
+var _registry: BuildingCatalog
+var _economy: EconomyLedger
+var _skills: SkillLedger
+var _save: SaveLedger
+
+# Vor dem Speichern festgehaltene Sollwerte.
+var _buildings_before: int = 0
+var _level_before: int = 0
+var _income_before: float = 0.0
+var _money_before: float = 0.0
+var _multiplier_before: float = 0.0
+
+
+func _initialize() -> void:
+	_game_state = root.get_node("GameManager") as GameState
+	_grid = root.get_node("GridManager") as GridState
+	_registry = root.get_node("BuildingRegistry") as BuildingCatalog
+	_economy = root.get_node("EconomyManager") as EconomyLedger
+	_skills = root.get_node("SkillManager") as SkillLedger
+	_save = root.get_node("SaveManager") as SaveLedger
+
+	# Sauberer Start – ein Spielstand aus einem früheren Lauf darf nicht stören.
+	_save.delete_save()
+
+	_world = (load(WORLD_SCENE) as PackedScene).instantiate() as Node3D
+	root.add_child(_world)
+
+
+func _process(_delta: float) -> bool:
+	_frames += 1
+	_phase_frame += 1
+	if _frames < 2:
+		return false # eine Runde, damit alle `_ready` durch sind
+
+	match _phase:
+		0:
+			_controller = _world.get_node("BuildController") as BuildController
+			_setup_and_save()
+			_perturb_and_load()
+			_advance_phase()
+		1:
+			# Ein paar Frames warten: der Wiederaufbau räumt alte Knoten per
+			# `queue_free()` ab.
+			if _phase_frame < 3:
+				return false
+			_check_roundtrip_restored()
+			_save.new_game()
+			_advance_phase()
+		2:
+			if _phase_frame < 3:
+				return false
+			_check_new_game_reset()
+			_finish()
+
+	return false
+
+
+func _advance_phase() -> void:
+	_phase += 1
+	_phase_frame = 0
+
+
+func _finish() -> void:
+	_save.delete_save()
+	if _failures == 0:
+		print("SaveRoundTripTest: alle Checks bestanden.")
+		quit(0)
+	else:
+		printerr("SaveRoundTripTest: %d Fehler." % _failures)
+		quit(1)
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("  FEHLGESCHLAGEN: ", message)
+
+
+# --- Ablauf ---------------------------------------------------------------
+
+## Baut ein kleines Beispiel-Layout auf, kauft einen Skill und schreibt den
+## Spielstand.
+func _setup_and_save() -> void:
+	_game_state.money = 100000.0
+
+	# Einmal früh speichern, damit der zweite Aufruf unten den bestehenden
+	# Spielstand ersetzen muss (atomares Rename über eine vorhandene Datei).
+	_check(_save.save_game(), "erster Spielstand geschrieben")
+
+	var house := _registry.get_data(&"house")
+	_check(house != null, "Gebaeudetyp 'house' im Katalog")
+	if house == null:
+		return
+
+	_controller.start_placement(house)
+	_controller.set_target_cell(HOUSE_A)
+	_check(_controller.confirm_placement(), "erstes Haus gebaut")
+	_controller.set_target_cell(HOUSE_B)
+	_check(_controller.confirm_placement(), "zweites Haus gebaut")
+	_controller.cancel_placement()
+
+	# Ein Haus eine Stufe ausbauen – der Level muss den Spielstand überleben.
+	_controller.select_building_at(HOUSE_A)
+	_check(_controller.upgrade_selected(), "erstes Haus ausgebaut")
+	_controller.deselect()
+
+	# Skill direkt als gekauft setzen (die Kauf-API braucht Wissen; hier zählt
+	# nur, dass der Effekt-Multiplikator den Round-Trip übersteht).
+	_skills.restore_purchased([SKILL_ID])
+
+	_buildings_before = _grid.get_all_buildings().size()
+	_level_before = _building_level(HOUSE_A)
+	_income_before = _economy.income_per_minute
+	_money_before = _game_state.money
+	_multiplier_before = _economy.income_multiplier
+
+	_check(_buildings_before == 3, "Rathaus + 2 Haeuser stehen (ist %d)" % _buildings_before)
+	_check(_level_before == 2, "das ausgebaute Haus ist auf Stufe 2 (ist %d)" % _level_before)
+	_check(_multiplier_before > 1.0, "der Skill hebt den Einkommens-Multiplikator (ist %.3f)" % _multiplier_before)
+
+	_check(_save.save_game(), "Spielstand geschrieben")
+	_check(_save.has_save(), "Spielstand liegt vor")
+
+
+## Verändert den Zustand kräftig und lädt dann den Spielstand zurück.
+func _perturb_and_load() -> void:
+	_game_state.money = 7.0
+	_skills.restore_purchased([])
+	_controller.select_building_at(HOUSE_B)
+	_check(_controller.demolish_selected(), "zweites Haus abgerissen (Stoerung)")
+	_controller.deselect()
+
+	_check(_grid.get_all_buildings().size() == 2, "nach der Stoerung stehen nur noch 2 Gebaeude")
+	_check(not _skills.is_purchased(SKILL_ID), "nach der Stoerung ist der Skill weg")
+
+	_check(_save.load_game(), "Spielstand geladen")
+
+
+func _check_roundtrip_restored() -> void:
+	_check(
+		_grid.get_all_buildings().size() == _buildings_before,
+		"nach dem Laden stehen wieder %d Gebaeude (ist %d)"
+			% [_buildings_before, _grid.get_all_buildings().size()]
+	)
+	_check(_building_level(HOUSE_A) == _level_before, "das Haus ist wieder auf Stufe %d" % _level_before)
+	_check(not _grid.is_free(HOUSE_B), "das abgerissene Haus ist wieder da")
+
+	# Rathaus als 2x2: seine vier Zellen sind belegt.
+	var town_hall_cells := 0
+	for cell in [Vector2i(5, 5), Vector2i(6, 5), Vector2i(5, 6), Vector2i(6, 6)]:
+		if not _grid.is_free(cell):
+			town_hall_cells += 1
+	_check(town_hall_cells == 4, "das Rathaus belegt wieder 2x2 Zellen (ist %d)" % town_hall_cells)
+
+	_check(is_equal_approx(_game_state.money, _money_before), "das Geld ist wiederhergestellt")
+	_check(
+		is_equal_approx(_economy.income_per_minute, _income_before),
+		"die Einkommensrate ist wiederhergestellt (%.3f vs %.3f)"
+			% [_economy.income_per_minute, _income_before]
+	)
+	_check(_skills.is_purchased(SKILL_ID), "der gekaufte Skill ist wiederhergestellt")
+	_check(
+		is_equal_approx(_economy.income_multiplier, _multiplier_before),
+		"der Einkommens-Multiplikator stimmt wieder (%.3f vs %.3f)"
+			% [_economy.income_multiplier, _multiplier_before]
+	)
+
+
+func _check_new_game_reset() -> void:
+	_check(
+		_grid.get_all_buildings().size() == 1,
+		"nach 'Neues Spiel' steht nur noch das Rathaus (ist %d)" % _grid.get_all_buildings().size()
+	)
+	_check(not _grid.is_free(TOWN_HALL_CELL), "das Start-Rathaus steht wieder in der Mitte")
+	_check(_grid.is_free(HOUSE_A), "die alten Haeuser sind weg")
+	_check(is_equal_approx(_game_state.money, GameState.START_MONEY), "das Geld ist auf dem Startwert")
+	_check(not _skills.is_purchased(SKILL_ID), "nach 'Neues Spiel' ist kein Skill gekauft")
+	_check(is_equal_approx(_economy.income_multiplier, 1.0), "der Einkommens-Multiplikator ist wieder neutral")
+	_check(not _save.has_save(), "'Neues Spiel' hat den Spielstand geloescht")
+
+
+func _building_level(cell: Vector2i) -> int:
+	var building := _grid.get_building(cell) as Building
+	if building == null or building.data == null:
+		return 0
+	return building.data.level
