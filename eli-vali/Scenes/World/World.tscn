@@ -1,7 +1,30 @@
-[gd_scene load_steps=2 format=3 uid="uid://dqcnljfwhheee"]
+[gd_scene load_steps=5 format=3 uid="uid://dqcnljfwhheee"]
 
 [ext_resource type="PackedScene" uid="uid://bq2w0y8k3nx1a" path="res://Scenes/World/StateGround.tscn" id="1_ground"]
 
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
+sky_top_color = Color(0.38, 0.45, 0.55, 1)
+sky_horizon_color = Color(0.65, 0.66, 0.67, 1)
+ground_bottom_color = Color(0.35, 0.37, 0.35, 1)
+ground_horizon_color = Color(0.65, 0.66, 0.67, 1)
+
+[sub_resource type="Sky" id="Sky_world"]
+sky_material = SubResource("ProceduralSkyMaterial_world")
+
+[sub_resource type="Environment" id="Environment_world"]
+background_mode = 2
+sky = SubResource("Sky_world")
+ambient_light_source = 3
+ambient_light_energy = 0.4
+tonemap_mode = 2
+
 [node name="World" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_world")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, 0.439385, -0.368688, 0, 0.642788, 0.766044, 0.573576, -0.627507, 0.526541, 0, 0, 0)
+shadow_enabled = true
 
 [node name="StateGround" parent="." instance=ExtResource("1_ground")]
