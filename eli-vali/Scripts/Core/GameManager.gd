@@ -30,6 +30,11 @@ const MAX_HAPPINESS: float = 100.0
 const MIN_TAX_RATE: float = 0.0
 const MAX_TAX_RATE: float = 1.0
 
+# Wählbare Steuersatz-Stufen (HT-E8). Reine Daten – die Auswahl-Logik liegt im
+# EconomyManager (`step_tax_rate` / `next_tax_rate`). Aufsteigend sortiert und
+# `START_TAX_RATE` ist ein Element der Liste.
+const TAX_RATE_STEPS: Array[float] = [0.05, 0.10, 0.15, 0.20, 0.25]
+
 # --- Signale ---------------------------------------------------------------
 # Pro State-Feld genau ein "_changed"-Signal. Feuert nur bei echter Änderung.
 signal money_changed(value: float)

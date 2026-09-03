@@ -7,8 +7,14 @@ class_name EconomyLedger
 ##    Schreiber von `GameManager.money` außerhalb von Debug-Werkzeugen.
 ##  - `income_per_minute`: Summe der `income`-Werte aller platzierten Gebäude,
 ##    bei jeder Grid-Änderung frisch aus der Gebäudeliste abgeleitet.
-##  - Einnahmen-Tick: ein `Timer` schreibt die Minutenrate anteilig auf `money`,
-##    zeitbasiert und damit unabhängig von der Framerate.
+##  - `tax_income_per_minute` (HT-E8): Steuereinnahmen `population × tax_rate`,
+##    ein eigener Posten neben dem Gebäude-Einkommen. Wird bei jeder Änderung
+##    der Bevölkerung oder des Steuersatzes frisch berechnet.
+##  - Steuersatz-Bedienung (HT-E8): `step_tax_rate()` schaltet `GameManager.tax_rate`
+##    über die konfigurierbaren `GameState.TAX_RATE_STEPS`.
+##  - Einnahmen-Tick: ein `Timer` schreibt die Gesamt-Minutenrate (Gebäude +
+##    Steuern) anteilig auf `money`, zeitbasiert und damit unabhängig von der
+##    Framerate.
 ##
 ## Die Klasse heißt bewusst anders als der Autoload (gleiches Muster wie
 ## GameState/GameManager), damit andere Systeme sie typisiert über
@@ -27,10 +33,18 @@ const SECONDS_PER_MINUTE: float = 60.0
 ## Minute.
 signal income_per_minute_changed(value: float)
 
+## Feuert, wenn sich die Steuereinnahmen ändern (Bevölkerung oder Steuersatz).
+## Wert ist Geld pro Minute (HT-E8).
+signal tax_income_per_minute_changed(value: float)
+
 ## Aktuelle Einkommensrate (Geld pro Minute) aus allen platzierten Gebäuden.
 ## Wird nur intern geschrieben; Außenstehende lesen den Wert oder hören auf
 ## `income_per_minute_changed`.
 var income_per_minute: float = 0.0
+
+## Aktuelle Steuereinnahmen (Geld pro Minute) aus `population × tax_rate`.
+## Eigener Posten neben `income_per_minute`; nur intern geschrieben.
+var tax_income_per_minute: float = 0.0
 
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
@@ -45,6 +59,11 @@ func _ready() -> void:
 	# Bei jeder Belegung / Freigabe die Einkommensrate neu aus dem Grid ableiten.
 	_grid.cell_changed.connect(_on_cell_changed)
 	_recompute_income()
+
+	# Steuereinnahmen hängen an Bevölkerung und Steuersatz (HT-E8).
+	_game_state.population_changed.connect(_on_population_changed)
+	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
+	_recompute_tax_income()
 
 	_tick_timer = Timer.new()
 	_tick_timer.name = "IncomeTick"
@@ -70,7 +89,7 @@ func spend(amount: float) -> bool:
 	return true
 
 
-## Schreibt `amount` dem Geld gut (Abriss-Erstattung, Einnahmen-Tick, später
+## Schreibt `amount` dem Geld gut (Abriss-Erstattung, Einnahmen-Tick inkl.
 ## Steuereinnahmen). Beträge <= 0 werden ignoriert.
 func earn(amount: float) -> void:
 	if amount <= 0.0:
@@ -78,10 +97,29 @@ func earn(amount: float) -> void:
 	_game_state.money += amount
 
 
+# --- Steuersatz-Bedienung (HT-E8) -------------------------------------------
+
+## Schaltet `GameManager.tax_rate` um eine Stufe weiter: `direction > 0` erhöht,
+## `direction < 0` senkt. An den Enden der `GameState.TAX_RATE_STEPS`-Liste
+## bleibt der Satz stehen. Das Einkommen reagiert über `tax_rate_changed` sofort.
+func step_tax_rate(direction: int) -> void:
+	_game_state.tax_rate = next_tax_rate(
+		_game_state.tax_rate, GameState.TAX_RATE_STEPS, direction
+	)
+
+
 # --- Einkommensrate ----------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	_recompute_income()
+
+
+func _on_population_changed(_value: int) -> void:
+	_recompute_tax_income()
+
+
+func _on_tax_rate_changed(_value: float) -> void:
+	_recompute_tax_income()
 
 
 ## Leitet `income_per_minute` frisch aus allen belegten Zellen ab. Neuberechnung
@@ -94,8 +132,23 @@ func _recompute_income() -> void:
 	income_per_minute_changed.emit(income_per_minute)
 
 
+## Leitet `tax_income_per_minute` frisch aus Bevölkerung und Steuersatz ab.
+func _recompute_tax_income() -> void:
+	var total: float = tax_income(_game_state.population, _game_state.tax_rate)
+	if is_equal_approx(total, tax_income_per_minute):
+		return
+	tax_income_per_minute = total
+	tax_income_per_minute_changed.emit(tax_income_per_minute)
+
+
+## Gesamte Einnahmenrate pro Minute: Gebäude-Einkommen plus Steuereinnahmen.
+## Andockpunkt für den Tick und spätere Einkommens-Modifikatoren.
+func get_total_income_per_minute() -> float:
+	return income_per_minute + tax_income_per_minute
+
+
 func _on_income_tick() -> void:
-	earn(tick_earnings(income_per_minute, TICK_INTERVAL_SECONDS))
+	earn(tick_earnings(get_total_income_per_minute(), TICK_INTERVAL_SECONDS))
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
@@ -114,3 +167,26 @@ static func sum_income(buildings: Array) -> float:
 ## Anteiliger Geldbetrag, den eine Minutenrate in `interval_seconds` abwirft.
 static func tick_earnings(income_per_minute_rate: float, interval_seconds: float) -> float:
 	return income_per_minute_rate * (interval_seconds / SECONDS_PER_MINUTE)
+
+
+## Steuereinnahmen pro Minute: `population × tax_rate` (HT-E8). Skaliert linear
+## mit beiden Größen; `tax_rate` ist der Anteil (0.10 = 10 %).
+static func tax_income(population: int, tax_rate: float) -> float:
+	return float(population) * tax_rate
+
+
+## Nächste Steuersatz-Stufe aus `steps` relativ zur aktuell nächstgelegenen:
+## `direction > 0` eine Stufe höher, `direction < 0` eine Stufe tiefer, an den
+## Enden bleibt der Wert stehen. Leere Liste -> `current` unverändert.
+static func next_tax_rate(current: float, steps: Array, direction: int) -> float:
+	if steps.is_empty():
+		return current
+	var index: int = 0
+	var best_distance: float = absf(float(steps[0]) - current)
+	for i in steps.size():
+		var distance: float = absf(float(steps[i]) - current)
+		if distance < best_distance:
+			best_distance = distance
+			index = i
+	var next_index: int = clampi(index + signi(direction), 0, steps.size() - 1)
+	return float(steps[next_index])

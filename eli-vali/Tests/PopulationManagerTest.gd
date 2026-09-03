@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_sum_population_capacity_ignores_invalid()
 	_test_grow_toward()
 	_test_grow_toward_stops_at_capacity()
+	_test_tax_growth_factor()
 
 	if _failures == 0:
 		print("PopulationManagerTest: alle Checks bestanden.")
@@ -91,4 +92,27 @@ func _test_grow_toward_stops_at_capacity() -> void:
 	_check(
 		is_equal_approx(PopulationRegister.grow_toward(0.0, 0.0, 60.0, 1.0), 0.0),
 		"ohne Wohnraum kein Zuzug"
+	)
+
+
+## Der Steuersatz moduliert die Zuzugsrate: hohe Steuer bremst, niedrige
+## beschleunigt, beim Referenzsatz ist der Faktor 1.0 (HT-E8).
+func _test_tax_growth_factor() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.tax_growth_factor(PopulationRegister.TAX_GROWTH_REFERENCE_RATE), 1.0),
+		"Referenzsatz -> Faktor 1.0"
+	)
+	_check(PopulationRegister.tax_growth_factor(0.05) > 1.0, "5 % -> Faktor > 1 (schnellerer Zuzug)")
+	_check(PopulationRegister.tax_growth_factor(0.25) < 1.0, "25 % -> Faktor < 1 (langsamerer Zuzug)")
+	_check(
+		PopulationRegister.tax_growth_factor(0.05) > PopulationRegister.tax_growth_factor(0.25),
+		"5 % waechst spuerbar schneller als 25 %"
+	)
+	_check(
+		PopulationRegister.tax_growth_factor(1.0) >= PopulationRegister.TAX_GROWTH_FACTOR_MIN,
+		"extremer Steuersatz -> Faktor nach unten geklemmt"
+	)
+	_check(
+		PopulationRegister.tax_growth_factor(0.0) <= PopulationRegister.TAX_GROWTH_FACTOR_MAX,
+		"Steuersatz 0 -> Faktor nach oben geklemmt"
 	)

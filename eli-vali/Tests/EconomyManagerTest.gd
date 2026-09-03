@@ -16,6 +16,8 @@ func _initialize() -> void:
 	_test_sum_income()
 	_test_sum_income_ignores_invalid()
 	_test_tick_earnings()
+	_test_tax_income()
+	_test_next_tax_rate()
 
 	if _failures == 0:
 		print("EconomyManagerTest: alle Checks bestanden.")
@@ -63,3 +65,26 @@ func _test_tick_earnings() -> void:
 	_check(is_equal_approx(EconomyLedger.tick_earnings(60.0, 1.0), 1.0), "60/min in 1 s -> 1")
 	_check(is_equal_approx(EconomyLedger.tick_earnings(120.0, 0.5), 1.0), "120/min in 0,5 s -> 1")
 	_check(is_equal_approx(EconomyLedger.tick_earnings(0.0, 1.0), 0.0), "0/min -> 0")
+
+
+## Steuereinnahmen = population * tax_rate, skalieren mit beiden Größen (HT-E8).
+func _test_tax_income() -> void:
+	_check(is_equal_approx(EconomyLedger.tax_income(100, 0.10), 10.0), "100 Einw. * 10 % -> 10")
+	_check(is_equal_approx(EconomyLedger.tax_income(80, 0.25), 20.0), "80 Einw. * 25 % -> 20")
+	_check(is_equal_approx(EconomyLedger.tax_income(0, 0.25), 0.0), "0 Einw. -> 0")
+	_check(is_equal_approx(EconomyLedger.tax_income(50, 0.0), 0.0), "Steuersatz 0 -> 0")
+
+
+## Der Steuersatz springt stufenweise durch TAX_RATE_STEPS und bleibt an den
+## Enden stehen; krumme Ausgangswerte docken an der nächstgelegenen Stufe an.
+func _test_next_tax_rate() -> void:
+	var steps: Array = [0.05, 0.10, 0.15, 0.20, 0.25]
+	_check(is_equal_approx(EconomyLedger.next_tax_rate(0.10, steps, 1), 0.15), "10 % + eine Stufe -> 15 %")
+	_check(is_equal_approx(EconomyLedger.next_tax_rate(0.10, steps, -1), 0.05), "10 % - eine Stufe -> 5 %")
+	_check(is_equal_approx(EconomyLedger.next_tax_rate(0.25, steps, 1), 0.25), "am oberen Ende bleibt 25 %")
+	_check(is_equal_approx(EconomyLedger.next_tax_rate(0.05, steps, -1), 0.05), "am unteren Ende bleibt 5 %")
+	_check(
+		is_equal_approx(EconomyLedger.next_tax_rate(0.12, steps, 1), 0.15),
+		"krummer Wert 12 % + eine Stufe -> 15 %"
+	)
+	_check(is_equal_approx(EconomyLedger.next_tax_rate(0.10, [], 1), 0.10), "leere Stufenliste -> unverändert")

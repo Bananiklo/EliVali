@@ -5,6 +5,10 @@ extends CanvasLayer
 ## aktualisiert jeweils nur das betroffene Label per Signal. Mit einer Taste
 ## ein-/ausblendbar. Als Autoload registriert, damit es nicht fest in
 ## Gameplay-Szenen verdrahtet werden muss.
+##
+## Zusätzlich zu den reinen State-Zeilen: „Einkommen/min" und „Steuern/min" aus
+## dem EconomyManager sowie zwei Buttons in der Steuersatz-Zeile, die den
+## Steuersatz zur Laufzeit über die Stufen schalten (HT-E8).
 
 ## Taste zum Ein-/Ausblenden des Overlays.
 const TOGGLE_KEY := KEY_F3
@@ -14,6 +18,7 @@ const TOGGLE_KEY := KEY_F3
 const _ROWS: Array[Dictionary] = [
 	{"key": "money", "label": "Geld"},
 	{"key": "income", "label": "Einkommen/min"},
+	{"key": "tax_income", "label": "Steuern/min"},
 	{"key": "population", "label": "Bevölkerung"},
 	{"key": "happiness", "label": "Zufriedenheit"},
 	{"key": "knowledge", "label": "Wissen"},
@@ -54,6 +59,7 @@ func _ready() -> void:
 
 	_grid.cell_changed.connect(_on_cell_changed)
 	_economy.income_per_minute_changed.connect(_on_income_changed)
+	_economy.tax_income_per_minute_changed.connect(_on_tax_income_changed)
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
@@ -61,6 +67,7 @@ func _ready() -> void:
 	_update_built()
 	_update_population()
 	_on_income_changed(_economy.income_per_minute)
+	_on_tax_income_changed(_economy.tax_income_per_minute)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -104,6 +111,21 @@ func _build_ui() -> void:
 
 		_value_labels[row["key"]] = value_label
 
+		# Steuersatz zur Laufzeit über zwei Buttons verstellen (HT-E8).
+		if row["key"] == "tax_rate":
+			line.add_child(_make_tax_button("−", -1))
+			line.add_child(_make_tax_button("+", 1))
+
+
+## Kleiner Button, der den Steuersatz um eine Stufe verschiebt (HT-E8).
+func _make_tax_button(label: String, direction: int) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(28, 0)
+	button.pressed.connect(_economy.step_tax_rate.bind(direction))
+	return button
+
 
 func _set_value(key: String, text: String) -> void:
 	var label: Label = _value_labels.get(key)
@@ -117,6 +139,10 @@ func _on_money_changed(value: float) -> void:
 
 func _on_income_changed(value: float) -> void:
 	_set_value("income", "%.1f" % value)
+
+
+func _on_tax_income_changed(value: float) -> void:
+	_set_value("tax_income", "%.1f" % value)
 
 
 func _on_population_changed(_value: int) -> void:
