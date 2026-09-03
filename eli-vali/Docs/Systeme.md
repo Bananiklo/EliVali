@@ -40,15 +40,57 @@ den Core-Loop passen. Wird pro Epic ergänzt.
 - **`BuildController`** (`Scripts/World/BuildController.gd`, Node in `World.tscn`)
   – die gesamte Maus-Interaktion. Raycast Kamera → Boden → Zelle, dann:
   - Hover-Highlight (grün = frei, rot = belegt), kein Highlight außerhalb.
-  - Linksklick freie Zelle → `BuildingPlaceholder` platzieren + `occupy`.
+  - Linksklick freie Zelle → im Bau-Menü aktives Gebäude platzieren (`Building`
+    mit einer eigenen `BuildingData`-Kopie) + `occupy`.
   - Linksklick belegte Zelle → Gebäude auswählen (gelbe Randmarkierung),
     Rechtsklick → abwählen.
   - Aktion `build_demolish` (Entf / X) → ausgewähltes Gebäude entfernen +
-    `free_cell`; `refund_ratio` (Export, Default 0) erstattet einen Anteil der
-    Baukosten an `GameManager.money`.
-- **`BuildingPlaceholder`** (`Scenes/Buildings/BuildingPlaceholder.tscn`) –
-  grauer Würfel als Platzhalter für ein Wohnhaus. Nur ein Feld `@export cost`
-  (aktuell 0). Wird in HT-E5 durch `BuildingData`-getriebene Gebäude ersetzt.
+    `free_cell`; `refund_ratio` (Export, Default 0) erstattet
+    `Building.get_cost() * refund_ratio` an `GameManager.money`.
+  - `@export`: `building_scene` (die generische `Building.tscn`),
+    `build_menu_path`, `refund_ratio`, `ground_mask`, Highlight-Farben.
+
+### Gebäude als Datensystem (HT-E5)
+
+Gebäude sind vollständig datengetrieben: ein Ressourcen-Typ, ein Katalog-Autoload,
+eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
+
+- **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`, `extends Resource`) –
+  reine Datenbeschreibung eines Gebäudetyps, keine Logik. Felder:
+  - Identität/UI: `id` (StringName), `display_name`, `sort_order`
+    (Menü-Reihenfolge, aufsteigend).
+  - Wirtschaft (HT-E6): `cost`, `level` (Start 1), `upgrade_cost`, `income`.
+  - Bevölkerung (HT-E7/E10): `population_capacity`, `jobs`.
+  - Zufriedenheit/Wissen (HT-E9/E11): `happiness` (darf negativ sein),
+    `knowledge`.
+  - Staat (HT-E13/E15): `state_capacity`, `unlock_level` (noch nicht erzwungen).
+  - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung).
+- **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
+  `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
+  `res://Data/Buildings/` (inkl. `.remap` für Exporte). API: `get_data(id)`
+  (statt `get`, das `Object.get` überschreiben würde – analog `free_cell`),
+  `get_all()` (Kopie, nach `sort_order` sortiert), `has(id)`, `count()`,
+  `reload()`. Fehlender Ordner, falscher Typ, fehlende oder doppelte `id`
+  erzeugen `push_warning`; eine fehlende `id` wird aus dem Dateinamen ergänzt.
+- **`Building`** (`Scenes/Buildings/Building.tscn` + `Scripts/Buildings/Building.gd`,
+  `extends Node3D`) – eine Szene für alle Gebäudetypen. Bezieht Mesh und Farbe aus
+  der zugewiesenen `data` (Platzhalter-Würfel `0.8³`, wenn kein Mesh), setzt das
+  Mesh mit der Unterkante auf `y = 0`. Signal `data_assigned(data)` für
+  Wirtschafts-/Bevölkerungssysteme, `get_cost()` liefert die Baukosten.
+- **`Data/Buildings/*.tres`** – 6 Test-Gebäude mit groben Platzhalter-Werten:
+  Haus (Wohnraum), Büro (Einkommen + Jobs), Fabrik (viel Einkommen + viele Jobs,
+  Happiness-Malus), Krankenhaus (Happiness), Schule (Happiness + Wissen),
+  Regierung (Staatskapazität). Bewusst noch keine weiteren Gebäude.
+- **`BuildMenu`** (`Scenes/UI/BuildMenu.tscn` + `Scripts/UI/BuildMenu.gd`,
+  `extends CanvasLayer`) – Bau-Leiste unten mittig. Erzeugt pro
+  `BuildingRegistry`-Eintrag einen Umschalt-Button (`ButtonGroup` = visuelles
+  Feedback), das erste Gebäude ist vorausgewählt. Signal
+  `building_selected(data)`, Getter `get_selected_data()`. Der `BuildController`
+  hört darauf und platziert entsprechend.
+
+Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigene
+Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
+Katalog-Resource nicht verändern.
 
 ## Anknüpfungspunkte für spätere Säulen
 
@@ -56,9 +98,14 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   Anzahl belegter Zellen.
 - **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
   dem `GridManager`-Zellzustand auf (noch nicht implementiert).
-- **Wirtschaft (HT-E6):** Baukosten/Rückerstattung laufen über
-  `BuildController` bzw. künftig `BuildingData`; `refund_ratio` ist der erste
-  konfigurierbare Balancing-Parameter.
+- **Wirtschaft (HT-E6):** `BuildingData.cost` / `income` / `upgrade_cost` stehen
+  bereit; aktuell zieht das Platzieren noch kein Geld ab, nur der Abriss erstattet
+  über `refund_ratio`.
+- **Bevölkerung / Zufriedenheit / Wissen:** `BuildingData` trägt die Felder
+  (`population_capacity`, `jobs`, `happiness`, `knowledge`); die Fach-Manager
+  können über `BuildingRegistry` bzw. `Building.data_assigned` daran andocken.
+- **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
+  `level` / `upgrade_cost` sind vorbereitet.
 
 ## Debug
 
@@ -67,6 +114,11 @@ Zeile „Bebaut: n / 100" aus `GridManager.cell_changed`.
 
 ## Tests
 
-`Tests/GridCoordsTest.gd` – Selbsttest der Grid-Koordinaten-Funktionen.
-Ausführen: `Godot --headless --script res://Tests/GridCoordsTest.gd`
-(Exit-Code 0 = bestanden).
+Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
+
+- `Tests/GridCoordsTest.gd` – Grid-Koordinaten-Funktionen.
+- `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
+  Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
+  Verhalten bei unbekannter `id`.
+
+Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
