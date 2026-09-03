@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"trade_efficiency"
+display_name = "Effiziente Betriebe"
+description = "Erhöht das Einkommen aller Betriebe um 5 %."
+cost_knowledge = 30.0
+cost_money = 200.0
+effect_type = &"income_multiplier"
+effect_value = 0.05

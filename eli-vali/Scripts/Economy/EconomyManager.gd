@@ -78,6 +78,10 @@ var jobs_total: int = 0
 ## Nur intern geschrieben; skaliert das Gebäude-Einkommen.
 var job_coverage: float = 1.0
 
+## Skill-Multiplikator aufs Gebäude-Einkommen (HT-E12, `SkillData.effect_type`
+## &"income_multiplier"). 1.0 = kein Bonus. Einziger Schreiber: `SkillManager`.
+var income_multiplier: float = 1.0
+
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
 # nicht von der Autoload-Reihenfolge abhängt.
@@ -149,6 +153,17 @@ func step_tax_rate(direction: int) -> void:
 	)
 
 
+# --- Skill-Effekte (HT-E12) ---------------------------------------------------
+
+## Setzt `income_multiplier` (Gesamtsumme aus gekauften Skills, 1.0 = kein
+## Bonus) und rechnet das Einkommen sofort neu, damit der Effekt messbar wirkt.
+func set_income_multiplier(value: float) -> void:
+	if is_equal_approx(value, income_multiplier):
+		return
+	income_multiplier = value
+	_recompute_income()
+
+
 # --- Einkommensrate ----------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
@@ -197,7 +212,7 @@ func _recompute_coverage() -> void:
 ## den Job-Deckungsgrad (HT-E10). Neuberechnung statt Delta-Buchhaltung, damit
 ## der Wert nie von der Gebäudeliste abdriftet.
 func _recompute_income() -> void:
-	var total: float = effective_income(_grid.get_all_buildings(), job_coverage)
+	var total: float = effective_income(_grid.get_all_buildings(), job_coverage) * income_multiplier
 	if is_equal_approx(total, income_per_minute):
 		return
 	income_per_minute = total

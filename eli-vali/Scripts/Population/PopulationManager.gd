@@ -114,6 +114,10 @@ var housing_capacity: int = 0
 ## `workforce_changed`.
 var workforce: int = 0
 
+## Skill-Multiplikator auf die Zuzugsrate (HT-E12, `SkillData.effect_type`
+## &"growth_multiplier"). 1.0 = kein Bonus. Einziger Schreiber: `SkillManager`.
+var growth_multiplier: float = 1.0
+
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
 # nicht von der Autoload-Reihenfolge abhängt.
@@ -172,7 +176,19 @@ func get_growth_rate_per_minute() -> float:
 		BASE_GROWTH_PER_MINUTE
 		* tax_growth_factor(_game_state.tax_rate)
 		* happiness_growth_factor(_game_state.happiness)
+		* growth_multiplier
 	)
+
+
+# --- Skill-Effekte (HT-E12) ---------------------------------------------------
+
+## Setzt `growth_multiplier` (Gesamtsumme aus gekauften Skills, 1.0 = kein
+## Bonus) und meldet die Zuzugsrate sofort neu, damit der Effekt messbar wirkt.
+func set_growth_multiplier(value: float) -> void:
+	if is_equal_approx(value, growth_multiplier):
+		return
+	growth_multiplier = value
+	_broadcast_growth_rate()
 
 
 func _on_happiness_changed(_value: float) -> void:

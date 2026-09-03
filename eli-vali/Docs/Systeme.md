@@ -372,6 +372,60 @@ investiert wird.
 
 Kein Balancing-Anspruch: `knowledge` der Schule ist ein grober Platzhalter.
 
+### Skill-Tree (HT-E12)
+
+Ein kleiner Skill-Tree mit drei Einstiegs-Skills (Wissen, Wirtschaft,
+Bevölkerung), die Wissen und Geld in dauerhafte globale Modifikatoren
+umwandeln – der Langzeit-Grund, weiterzuspielen.
+
+- **`SkillData`** (`Scripts/Progression/SkillData.gd`, `extends Resource`) –
+  reine Datenbeschreibung eines Skills, keine Logik (Muster wie
+  `BuildingData`). Felder: `id`, `display_name`, `description`,
+  `cost_knowledge`, `cost_money`, `effect_type` (freier `StringName`-Schlüssel
+  statt Enum, z. B. `&"income_multiplier"`), `effect_value`,
+  `requires: Array[StringName]` (Voraussetzungs-ids, leer = keine – erlaubt
+  Skill-Ketten und -Bäume).
+- **`SkillManager`** (Autoload, `Scripts/Progression/SkillManager.gd`,
+  `class_name SkillLedger`) – Fach-Manager der Skill-Käufe. Klassenname bewusst
+  abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`).
+  - Lädt beim Start alle `.tres` aus `res://Data/Skills/` (Muster wie
+    `BuildingCatalog`): `get_all()`, `get_data(id)`, `reload()`.
+  - **Status-API** fürs UI: `is_purchased(id)`, `requirements_met(id)`,
+    `can_afford(id)`, `can_purchase(id)`, `get_status(id) -> Status`
+    (`LOCKED` / `PURCHASABLE` / `PURCHASED`).
+  - **`purchase(id) -> bool`** – prüft `can_purchase`, zieht `cost_knowledge`
+    über `ProgressionManager.spend_knowledge()` und `cost_money` über
+    `EconomyManager.spend()` ab (bucht das Wissen zurück, falls der
+    Geld-Abzug scheitert), markiert den Skill als gekauft und wendet den
+    Effekt sofort an. Signal `skill_purchased(id)`.
+  - **Effekt-Dispatch** – `effect_type` wird auf einen Multiplikator im
+    Zielsystem abgebildet: `&"income_multiplier"` →
+    `EconomyManager.set_income_multiplier()`, `&"knowledge_multiplier"` →
+    `ProgressionManager.set_knowledge_multiplier()`, `&"growth_multiplier"` →
+    `PopulationManager.set_growth_multiplier()`. Mehrere Skills mit demselben
+    `effect_type` summieren sich (`1.0 + Σ effect_value`).
+  - Reiner, seiteneffektfreier Helfer (in `SkillManagerTest` getestet):
+    `prerequisites_met(requires, purchased)`.
+- **Multiplikator-Hooks** – `EconomyLedger.income_multiplier`,
+  `ProgressionCore.knowledge_multiplier`, `PopulationRegister.growth_multiplier`
+  (je 1.0 = kein Bonus, einziger Schreiber `SkillManager`), gehen direkt in
+  `_recompute_income()`, `_recompute_knowledge_per_minute()` bzw.
+  `get_growth_rate_per_minute()` ein – der Effekt wirkt dadurch sofort messbar.
+- **`Data/Skills/*.tres`** – 3 Einstiegs-Skills, je einer pro Ast:
+  `ResearchBasics` (+10 % Wissen, 50 Wissen), `TradeEfficiency` (+5 %
+  Einkommen, 30 Wissen + 200 Geld), `CommunityWelcome` (+10 % Zuzug, 30 Wissen
+  + 100 Geld). Alle ohne Voraussetzung.
+- **`SkillTree`** (Autoload, `Scenes/UI/SkillTree.tscn` +
+  `Scripts/UI/SkillTree.gd`, `extends CanvasLayer`) – provisorische Übersicht
+  oben rechts (HT-43), mit `F4` ein-/ausblendbar, startet sichtbar. Zeigt pro
+  Skill Name, Beschreibung, Kosten und Status; der Kaufen-Button ist nur bei
+  `PURCHASABLE` aktiv. Zeichnet sich nach jedem Kauf sowie bei jeder
+  Geld-/Wissensänderung neu (Button wird aktiv, sobald die Ressourcen
+  reichen).
+
+Kein Balancing-Anspruch: Kosten und Effekt-Werte der drei Skills sind
+Platzhalter.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
@@ -393,6 +447,9 @@ Kein Balancing-Anspruch: `knowledge` der Schule ist ein grober Platzhalter.
   TODO markiert).
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet.
+- **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
+  Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
+  vorbereitete `requires`-Feld.
 
 ## Debug
 
@@ -432,5 +489,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern.
 - `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
   Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11).
+- `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,
+  Rollen-Plausibilität der Werte (passender `effect_type` je Ast, positiver
+  Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`
+  sowie die reine Voraussetzungs-Prüfung (`prerequisites_met`) inkl.
+  Skill-Ketten (HT-E12).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

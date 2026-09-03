@@ -41,6 +41,10 @@ signal knowledge_per_minute_changed(value: float)
 ## `knowledge_per_minute_changed`.
 var knowledge_per_minute: float = 0.0
 
+## Skill-Multiplikator auf die Wissensrate (HT-E12, `SkillData.effect_type`
+## &"knowledge_multiplier"). 1.0 = kein Bonus. Einziger Schreiber: `SkillManager`.
+var knowledge_multiplier: float = 1.0
+
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
 # nicht von der Autoload-Reihenfolge abhängt.
@@ -103,6 +107,17 @@ func earn_knowledge(amount: float) -> void:
 	_game_state.knowledge += amount
 
 
+# --- Skill-Effekte (HT-E12) ---------------------------------------------------
+
+## Setzt `knowledge_multiplier` (Gesamtsumme aus gekauften Skills, 1.0 = kein
+## Bonus) und rechnet die Wissensrate sofort neu, damit der Effekt messbar wirkt.
+func set_knowledge_multiplier(value: float) -> void:
+	if is_equal_approx(value, knowledge_multiplier):
+		return
+	knowledge_multiplier = value
+	_recompute_knowledge_per_minute()
+
+
 # --- Wissensrate ---------------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
@@ -116,7 +131,7 @@ func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 ## TODO(HT-E11-Folgeticket): optionaler Bevölkerungs-/Bildungsfaktor auf die
 ## Rate, analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
 func _recompute_knowledge_per_minute() -> void:
-	var total: float = sum_knowledge(_grid.get_all_buildings())
+	var total: float = sum_knowledge(_grid.get_all_buildings()) * knowledge_multiplier
 	if is_equal_approx(total, knowledge_per_minute):
 		return
 	knowledge_per_minute = total
