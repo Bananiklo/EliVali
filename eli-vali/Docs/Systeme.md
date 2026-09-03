@@ -92,15 +92,59 @@ Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigen
 Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
 Katalog-Resource nicht verändern.
 
+## Säule „Wirtschaft"
+
+### Geld & Einnahmen (HT-E6)
+
+Der Geld-Kreislauf: Bezahlen beim Bauen, laufendes Einkommen aus den Gebäuden,
+periodische Gutschrift.
+
+- **`EconomyManager`** (Autoload, `Scripts/Economy/EconomyManager.gd`,
+  `class_name EconomyLedger`) – Fach-Manager der Wirtschaft. Klassenname bewusst
+  abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`).
+  - **Kauf-/Erstattungs-API** – der einzige Schreiber von `GameManager.money`
+    außerhalb von Debug-Werkzeugen:
+    - `can_afford(amount) -> bool`
+    - `spend(amount) -> bool` – bucht ab, wenn das Geld reicht; gibt sonst
+      `false` zurück, ohne etwas zu ändern (auch bei negativem Betrag).
+    - `earn(amount)` – schreibt gut (Abriss-Erstattung, Einnahmen-Tick, später
+      Steuern); Beträge <= 0 werden ignoriert.
+  - **`income_per_minute`** – Summe der `BuildingData.income`-Werte aller
+    platzierten Gebäude. Wird bei jedem `GridManager.cell_changed` (Bau/Abriss)
+    frisch aus `GridManager.get_all_buildings()` abgeleitet (Neuberechnung statt
+    Delta-Buchhaltung, damit der Wert nie von der Gebäudeliste abdriftet).
+    Signal `income_per_minute_changed(value)`.
+  - **Einnahmen-Tick** – ein `Timer` (Intervall `TICK_INTERVAL_SECONDS = 1.0`)
+    schreibt pro Tick `income_per_minute * (Intervall / 60)` per `earn()` aufs
+    Geld. Zeitbasiert und damit unabhängig von der Framerate.
+  - Reine, seiteneffektfreie Helfer (in `EconomyManagerTest` getestet):
+    `sum_income(buildings)`, `tick_earnings(rate, interval_seconds)`.
+- **`GridManager.get_all_buildings()`** – neue API: Kopie der Liste aller
+  platzierten Gebäude-Nodes, Grundlage für die Einkommenssumme.
+- **`BuildController`** – beim Platzieren wird `BuildingData.cost` über
+  `EconomyManager.can_afford()` geprüft; reicht das Geld nicht, bricht der Bau ab
+  und es erscheint eine Toast-Meldung. Sonst wird erst nach erfolgreicher
+  `GridManager.occupy()` per `spend()` abgebucht. Die Abriss-Erstattung
+  (`refund_ratio`) läuft über `EconomyManager.earn()`.
+- **`Toast`** (Autoload, `Scenes/UI/Toast.tscn` + `Scripts/UI/Toast.gd`,
+  `class_name ToastLayer`) – generische, kurzlebige Hinweis-Meldung unten mittig
+  (`show_message(text)`, sichtbar `DISPLAY_SECONDS = 2.5` s, liegt auf
+  CanvasLayer 200 über dem DebugOverlay). Aktuell genutzt für den
+  fehlgeschlagenen Kauf; steht jedem System für Spieler-Feedback offen.
+
+Kein Balancing: `income` der Test-Gebäude sind grobe Platzhalter (Büro 12,
+Fabrik 30). Bevölkerung/Zufriedenheit modulieren das Einkommen noch nicht – das
+kommt mit HT-E7 ff.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
   Anzahl belegter Zellen.
 - **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
   dem `GridManager`-Zellzustand auf (noch nicht implementiert).
-- **Wirtschaft (HT-E6):** `BuildingData.cost` / `income` / `upgrade_cost` stehen
-  bereit; aktuell zieht das Platzieren noch kein Geld ab, nur der Abriss erstattet
-  über `refund_ratio`.
+- **Wirtschaft (HT-E6):** umgesetzt – siehe Abschnitt „Säule Wirtschaft". Offen
+  bleiben Steuereinnahmen (HT-E8) und die Modulation des Einkommens über
+  Bevölkerung/Zufriedenheit.
 - **Bevölkerung / Zufriedenheit / Wissen:** `BuildingData` trägt die Felder
   (`population_capacity`, `jobs`, `happiness`, `knowledge`); die Fach-Manager
   können über `BuildingRegistry` bzw. `Building.data_assigned` daran andocken.
@@ -110,7 +154,8 @@ Katalog-Resource nicht verändern.
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
-Zeile „Bebaut: n / 100" aus `GridManager.cell_changed`.
+Zeile „Einkommen/min" aus `EconomyManager.income_per_minute_changed` und
+„Bebaut: n / 100" aus `GridManager.cell_changed`.
 
 ## Tests
 
@@ -120,5 +165,8 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.
+- `Tests/EconomyManagerTest.gd` – Einkommenssumme (`sum_income`) inkl.
+  Sonderfälle (leere Liste, Knoten ohne Daten) und anteilige Tick-Gutschrift
+  (`tick_earnings`).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
