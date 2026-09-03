@@ -10,5 +10,5 @@ sort_order = 4
 cost = 300.0
 upgrade_cost = 420.0
 jobs = 4
-happiness = 6.0
+happiness = 10.0
 mesh_color = Color(0.92, 0.92, 0.95, 1)

@@ -19,6 +19,11 @@ func _initialize() -> void:
 	_test_grow_toward()
 	_test_grow_toward_stops_at_capacity()
 	_test_tax_growth_factor()
+	_test_sum_building_happiness()
+	_test_tax_happiness_malus()
+	_test_housing_shortage_malus()
+	_test_compute_happiness()
+	_test_happiness_growth_factor()
 
 	if _failures == 0:
 		print("PopulationManagerTest: alle Checks bestanden.")
@@ -34,9 +39,10 @@ func _check(condition: bool, message: String) -> void:
 		printerr("  FEHLGESCHLAGEN: ", message)
 
 
-func _make_building(population_capacity: int) -> Building:
+func _make_building(population_capacity: int, happiness: float = 0.0) -> Building:
 	var data := BuildingData.new()
 	data.population_capacity = population_capacity
+	data.happiness = happiness
 	var building := Building.new()
 	building.data = data
 	return building
@@ -115,4 +121,119 @@ func _test_tax_growth_factor() -> void:
 	_check(
 		PopulationRegister.tax_growth_factor(0.0) <= PopulationRegister.TAX_GROWTH_FACTOR_MAX,
 		"Steuersatz 0 -> Faktor nach oben geklemmt"
+	)
+
+
+## Die Gebäude-Happiness summiert positive wie negative Beiträge (HT-E9).
+func _test_sum_building_happiness() -> void:
+	var buildings: Array = [_make_building(0, 10.0), _make_building(0, 5.0), _make_building(0, -4.0)]
+	_check(
+		is_equal_approx(PopulationRegister.sum_building_happiness(buildings), 11.0),
+		"Summe 10 + 5 - 4 = 11 (Fabrik-Malus zählt mit)"
+	)
+	for building in buildings:
+		building.free()
+
+	_check(is_equal_approx(PopulationRegister.sum_building_happiness([]), 0.0), "leere Liste -> 0")
+
+	var mixed: Array = [Node.new(), Building.new(), _make_building(0, 6.0)]
+	_check(
+		is_equal_approx(PopulationRegister.sum_building_happiness(mixed), 6.0),
+		"nur gueltiges Gebaeude zaehlt"
+	)
+	for node in mixed:
+		node.free()
+
+
+## Der Steuer-Malus greift erst oberhalb des Referenzsatzes und skaliert linear.
+func _test_tax_happiness_malus() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.tax_happiness_malus(PopulationRegister.TAX_HAPPINESS_REFERENCE_RATE), 0.0),
+		"Referenzsatz -> kein Malus"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.tax_happiness_malus(0.05), 0.0),
+		"unter dem Referenzsatz -> kein Malus (kein Bonus)"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.tax_happiness_malus(0.25), 12.0),
+		"25 % -> 0,15 * 80 = 12 Punkte Abzug"
+	)
+	_check(
+		PopulationRegister.tax_happiness_malus(0.20) > PopulationRegister.tax_happiness_malus(0.15),
+		"hoehere Steuer -> groesserer Malus"
+	)
+
+
+## Der Wohnraummangel-Malus greift ab der Schwellenauslastung und ist bei voller
+## Auslastung maximal; ohne Wohnraum gibt es keinen Malus.
+func _test_housing_shortage_malus() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.housing_shortage_malus(0, 0), 0.0),
+		"ohne Wohnraum kein Malus"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.housing_shortage_malus(4, 8), 0.0),
+		"50 % Auslastung -> unter der Schwelle -> kein Malus"
+	)
+	_check(
+		is_equal_approx(
+			PopulationRegister.housing_shortage_malus(8, 8),
+			PopulationRegister.HOUSING_SHORTAGE_MAX_MALUS
+		),
+		"volle Auslastung -> maximaler Malus"
+	)
+	_check(
+		PopulationRegister.housing_shortage_malus(15, 16) > 0.0
+		and PopulationRegister.housing_shortage_malus(15, 16) < PopulationRegister.HOUSING_SHORTAGE_MAX_MALUS,
+		"knapp unter voll -> Malus zwischen 0 und Maximum"
+	)
+
+
+## Die Happiness ist Sockel + Gebäude - Steuer-Malus - Wohnraummangel, geklemmt 0-100.
+func _test_compute_happiness() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 15.0, 0.0, 0.0), 85.0),
+		"70 + 15 = 85"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 0.0, 12.0, 15.0), 43.0),
+		"70 - 12 - 15 = 43"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, 100.0, 0.0, 0.0), 100.0),
+		"nach oben auf 100 geklemmt"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.compute_happiness(70.0, -50.0, 30.0, 30.0), 0.0),
+		"nach unten auf 0 geklemmt"
+	)
+
+
+## Der Zufriedenheits-Faktor auf den Zuzug: Stagnation unten, Faktor 1.0 beim
+## Referenzwert, Bonus darüber.
+func _test_happiness_growth_factor() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.happiness_growth_factor(PopulationRegister.HAPPINESS_STAGNATION_THRESHOLD), 0.0),
+		"an der Stagnationsschwelle -> Faktor 0"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.happiness_growth_factor(10.0), 0.0),
+		"sehr niedrige Happiness -> Bevoelkerung stagniert"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.happiness_growth_factor(PopulationRegister.HAPPINESS_GROWTH_REFERENCE), 1.0),
+		"Referenzwert -> Faktor 1.0"
+	)
+	_check(
+		is_equal_approx(
+			PopulationRegister.happiness_growth_factor(GameState.MAX_HAPPINESS),
+			PopulationRegister.HAPPINESS_GROWTH_FACTOR_MAX
+		),
+		"maximale Happiness -> maximaler Faktor"
+	)
+	_check(
+		PopulationRegister.happiness_growth_factor(30.0) < PopulationRegister.happiness_growth_factor(50.0)
+		and PopulationRegister.happiness_growth_factor(50.0) < PopulationRegister.happiness_growth_factor(90.0),
+		"Faktor steigt monoton mit der Happiness"
 	)

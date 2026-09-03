@@ -10,9 +10,14 @@ class_name PopulationRegister
 ##  - Steuer-Bremse (HT-E8): ein hoher `GameManager.tax_rate` senkt die
 ##    Zuzugsrate, ein niedriger erhöht sie – über `tax_growth_factor()` in
 ##    `get_growth_rate_per_minute()`, nicht am Tick selbst.
+##  - Zufriedenheit (HT-E9): rechnet `GameManager.happiness` aus einem Sockel
+##    plus Gebäudebeiträgen minus Steuer- und Wohnraummangel-Malus und ist ihr
+##    einziger Schreiber. Die Happiness moduliert zusätzlich die Zuzugsrate
+##    (`happiness_growth_factor()`), bis hin zur Stagnation bei sehr niedrigen
+##    Werten. Damit greift die Kette Gebäude → Happiness → Bevölkerung → Steuern.
 ##  - Dieser Manager ist der einzige Schreiber von `GameManager.population`
-##    außerhalb von Debug-Werkzeugen und hält damit die Invariante
-##    `population <= housing_capacity`.
+##    (und `GameManager.happiness`) außerhalb von Debug-Werkzeugen und hält
+##    damit die Invariante `population <= housing_capacity`.
 ##
 ## Die Klasse heißt bewusst anders als der Autoload (gleiches Muster wie
 ## GameState/GameManager und EconomyLedger/EconomyManager), damit andere Systeme
@@ -43,8 +48,44 @@ const TAX_GROWTH_SENSITIVITY: float = 3.0
 const TAX_GROWTH_FACTOR_MIN: float = 0.1
 const TAX_GROWTH_FACTOR_MAX: float = 2.0
 
+# --- Zufriedenheit (HT-E9) ---------------------------------------------------
+# Die Happiness wird aus einem festen Sockel plus/minus benannten Modifikatoren
+# gerechnet und in `GameManager.happiness` geschrieben (dieser Manager ist ihr
+# einziger Schreiber, gleiches Muster wie bei `population`). Alle Zahlen sind
+# bewusst Platzhalter und hier gebündelt fürs Balancing.
+
+## Sockel der Happiness-Rechnung in Prozentpunkten. Deckt sich mit
+## `GameState.START_HAPPINESS`, damit der Wert vor der ersten Neuberechnung passt.
+const BASE_HAPPINESS: float = 70.0
+
+## Steuer-Malus auf die Happiness (HT-E9): bis `TAX_HAPPINESS_REFERENCE_RATE`
+## kein Malus, darüber linear `TAX_HAPPINESS_MALUS_PER_RATE` Punkte pro vollem
+## Steuersatz-Punkt (1.0 = 100 %). Bei 25 % also 0.15 * 80 = 12 Punkte Abzug.
+const TAX_HAPPINESS_REFERENCE_RATE: float = 0.10
+const TAX_HAPPINESS_MALUS_PER_RATE: float = 80.0
+
+## Wohnraummangel-Malus (HT-E9): greift ab `HOUSING_SHORTAGE_THRESHOLD`
+## Auslastung (Bevölkerung / Kapazität) und rampt linear bis
+## `HOUSING_SHORTAGE_MAX_MALUS` Punkte bei voller Auslastung. Da der Zuzug exakt
+## an der Kapazität stoppt, erzeugt "voll" bewusst leichten Unzufriedenheits-Druck.
+const HOUSING_SHORTAGE_THRESHOLD: float = 0.85
+const HOUSING_SHORTAGE_MAX_MALUS: float = 15.0
+
+## Happiness-Modulator auf die Zuzugsrate (HT-E9): bei
+## `HAPPINESS_GROWTH_REFERENCE` ist der Faktor 1.0, bei `GameState.MAX_HAPPINESS`
+## steigt er auf `HAPPINESS_GROWTH_FACTOR_MAX`. Ab `HAPPINESS_STAGNATION_THRESHOLD`
+## abwärts fällt er auf 0 – die Bevölkerung stagniert dann.
+const HAPPINESS_GROWTH_REFERENCE: float = 70.0
+const HAPPINESS_STAGNATION_THRESHOLD: float = 20.0
+const HAPPINESS_GROWTH_FACTOR_MAX: float = 1.5
+
 ## Feuert, wenn sich die Wohnkapazität ändert (Bau / Abriss von Wohngebäuden).
 signal housing_capacity_changed(value: int)
+
+## Feuert, wenn sich die effektive Zuzugsrate ändert (Steuersatz, Zufriedenheit).
+## Wert ist Einwohner pro Minute – Andockpunkt fürs Overlay, damit die Kette
+## Gebäude → Happiness → Zuzug sichtbar wird (HT-E9).
+signal growth_rate_per_minute_changed(value: float)
 
 ## Gesamte Wohnkapazität aus allen platzierten Gebäuden. Wird nur intern
 ## geschrieben; Außenstehende lesen den Wert oder hören auf
@@ -63,18 +104,29 @@ var housing_capacity: int = 0
 # geschrieben, damit die Bevölkerung schrittweise statt sprunghaft steigt.
 var _population_exact: float = 0.0
 
+# Summe der `BuildingData.happiness`-Werte aller platzierten Gebäude (HT-E9).
+# Wie `housing_capacity` bei jeder Grid-Änderung frisch abgeleitet, statt sie bei
+# jedem Zuzugs-Tick neu über alle Gebäude zu iterieren.
+var _building_happiness_sum: float = 0.0
+
 var _growth_timer: Timer
 
 
 func _ready() -> void:
 	_population_exact = float(_game_state.population)
 
-	# Bei jeder Belegung / Freigabe die Wohnkapazität neu aus dem Grid ableiten.
+	# Bei jeder Belegung / Freigabe Wohnkapazität und Gebäude-Happiness neu
+	# aus dem Grid ableiten.
 	_grid.cell_changed.connect(_on_cell_changed)
 	_recompute_housing_capacity()
+	_recompute_building_happiness()
 
-	# Der Zuzug wird später über die Zufriedenheit moduliert (HT-E9).
+	# Die Zufriedenheit hängt an Gebäuden, Steuersatz und Auslastung; der Zuzug
+	# wiederum an der Zufriedenheit (HT-E9).
 	_game_state.happiness_changed.connect(_on_happiness_changed)
+	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
+	_game_state.population_changed.connect(_on_population_changed)
+	_recompute_happiness()
 
 	_growth_timer = Timer.new()
 	_growth_timer.name = "GrowthTick"
@@ -87,23 +139,45 @@ func _ready() -> void:
 # --- Zuzugsrate --------------------------------------------------------------
 
 ## Aktuelle Zuzugsrate in Einwohnern pro Minute: Grundrate mal Steuer-Faktor
-## (HT-E8). Spätere Säulen (Zufriedenheit HT-E9, Wissen HT-E11) hängen hier
-## weitere Modifikatoren ein, statt den Tick selbst anzufassen. Der Tick liest
-## den Wert bei jedem Schritt frisch, daher wirkt eine Steuersatz-Änderung sofort.
+## (HT-E8) mal Zufriedenheits-Faktor (HT-E9). Modifikatoren greifen hier an,
+## nicht am Tick selbst. Der Tick liest den Wert bei jedem Schritt frisch, daher
+## wirken Steuersatz- und Zufriedenheits-Änderungen sofort.
 func get_growth_rate_per_minute() -> float:
-	return BASE_GROWTH_PER_MINUTE * tax_growth_factor(_game_state.tax_rate)
+	return (
+		BASE_GROWTH_PER_MINUTE
+		* tax_growth_factor(_game_state.tax_rate)
+		* happiness_growth_factor(_game_state.happiness)
+	)
 
 
 func _on_happiness_changed(_value: float) -> void:
-	# TODO(HT-E9): Zuzugsrate anhand der Zufriedenheit anpassen
-	# (Modifikator in `get_growth_rate_per_minute()`).
-	pass
+	# Die Rate selbst liest der Tick frisch; hier nur das Overlay nachziehen.
+	_broadcast_growth_rate()
+
+
+func _on_tax_rate_changed(_value: float) -> void:
+	# Steuersatz senkt die Zufriedenheit (Malus) und bremst zusätzlich direkt
+	# den Zuzug (HT-E8) – beide Wege hier anstoßen.
+	_recompute_happiness()
+	_broadcast_growth_rate()
+
+
+func _on_population_changed(_value: int) -> void:
+	# Auslastung (Bevölkerung / Kapazität) verändert den Wohnraummangel-Malus.
+	_recompute_happiness()
+
+
+## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9).
+func _broadcast_growth_rate() -> void:
+	growth_rate_per_minute_changed.emit(get_growth_rate_per_minute())
 
 
 # --- Wohnkapazität ---------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	_recompute_housing_capacity()
+	_recompute_building_happiness()
+	_recompute_happiness()
 
 
 ## Leitet `housing_capacity` frisch aus allen belegten Zellen ab. Neuberechnung
@@ -118,6 +192,27 @@ func _recompute_housing_capacity() -> void:
 	# Invariante halten: nach einem Abriss darf die Bevölkerung die neue,
 	# kleinere Kapazität nicht überschreiten.
 	_clamp_population_to_capacity()
+
+
+# --- Zufriedenheit (HT-E9) -------------------------------------------------
+
+## Leitet die Gebäude-Happiness frisch aus allen belegten Zellen ab (Muster wie
+## `_recompute_housing_capacity`). Getrennt gehalten, damit der Zuzugs-Tick nicht
+## bei jedem Schritt über alle Gebäude iterieren muss.
+func _recompute_building_happiness() -> void:
+	_building_happiness_sum = sum_building_happiness(_grid.get_all_buildings())
+
+
+## Schreibt die aus Sockel und Modifikatoren berechnete Happiness nach
+## `GameManager`. Der Setter dort klemmt auf 0–100 und feuert `happiness_changed`
+## nur bei echter Änderung.
+func _recompute_happiness() -> void:
+	_game_state.happiness = compute_happiness(
+		BASE_HAPPINESS,
+		_building_happiness_sum,
+		tax_happiness_malus(_game_state.tax_rate),
+		housing_shortage_malus(_game_state.population, housing_capacity)
+	)
 
 
 # --- Zuzug ----------------------------------------------------------------
@@ -177,3 +272,64 @@ static func grow_toward(
 static func tax_growth_factor(tax_rate: float) -> float:
 	var raw: float = 1.0 - TAX_GROWTH_SENSITIVITY * (tax_rate - TAX_GROWTH_REFERENCE_RATE)
 	return clampf(raw, TAX_GROWTH_FACTOR_MIN, TAX_GROWTH_FACTOR_MAX)
+
+
+# --- Reine Helfer: Zufriedenheit (HT-E9) ------------------------------------
+
+## Summe der `BuildingData.happiness`-Werte einer Gebäudeliste – positive wie
+## negative Beiträge (z. B. Fabrik). Knoten ohne `Building`/`BuildingData`
+## zählen als 0. Muster wie `sum_population_capacity`.
+static func sum_building_happiness(buildings: Array) -> float:
+	var total: float = 0.0
+	for node in buildings:
+		var building := node as Building
+		if building != null and building.data != null:
+			total += building.data.happiness
+	return total
+
+
+## Happiness-Abzug durch den Steuersatz (HT-E9): 0 bis
+## `TAX_HAPPINESS_REFERENCE_RATE`, darüber linear mit
+## `TAX_HAPPINESS_MALUS_PER_RATE`. Nie negativ – niedrige Steuern geben keinen
+## Happiness-Bonus, sie beschleunigen nur den Zuzug (`tax_growth_factor`).
+static func tax_happiness_malus(tax_rate: float) -> float:
+	return maxf(0.0, tax_rate - TAX_HAPPINESS_REFERENCE_RATE) * TAX_HAPPINESS_MALUS_PER_RATE
+
+
+## Happiness-Abzug durch Wohnraummangel (HT-E9): 0 unterhalb von
+## `HOUSING_SHORTAGE_THRESHOLD` Auslastung, dann linear bis
+## `HOUSING_SHORTAGE_MAX_MALUS` bei voller Auslastung. Ohne Wohnraum
+## (`capacity <= 0`) gibt es niemanden, der unter Enge leidet -> 0.
+static func housing_shortage_malus(population: int, capacity: int) -> float:
+	if capacity <= 0:
+		return 0.0
+	var occupancy: float = float(population) / float(capacity)
+	var span: float = 1.0 - HOUSING_SHORTAGE_THRESHOLD
+	var ramp: float = clampf((occupancy - HOUSING_SHORTAGE_THRESHOLD) / span, 0.0, 1.0)
+	return ramp * HOUSING_SHORTAGE_MAX_MALUS
+
+
+## Setzt die Happiness aus Sockel und Modifikatoren zusammen und klemmt sie auf
+## `[GameState.MIN_HAPPINESS, GameState.MAX_HAPPINESS]`. Rein rechnerisch, damit
+## das Zusammenspiel ohne Autoload testbar ist.
+static func compute_happiness(
+	base: float, building_sum: float, tax_malus: float, shortage_malus: float
+) -> float:
+	var raw: float = base + building_sum - tax_malus - shortage_malus
+	return clampf(raw, GameState.MIN_HAPPINESS, GameState.MAX_HAPPINESS)
+
+
+## Multiplikator auf die Zuzugsrate abhängig von der Zufriedenheit (HT-E9),
+## stückweise linear:
+##  - <= `HAPPINESS_STAGNATION_THRESHOLD` -> 0.0 (die Bevölkerung stagniert)
+##  - dort bis `HAPPINESS_GROWTH_REFERENCE` -> Rampe 0.0 .. 1.0
+##  - darüber bis `GameState.MAX_HAPPINESS` -> Rampe 1.0 .. `HAPPINESS_GROWTH_FACTOR_MAX`
+static func happiness_growth_factor(happiness: float) -> float:
+	if happiness <= HAPPINESS_STAGNATION_THRESHOLD:
+		return 0.0
+	if happiness < HAPPINESS_GROWTH_REFERENCE:
+		var low_span: float = HAPPINESS_GROWTH_REFERENCE - HAPPINESS_STAGNATION_THRESHOLD
+		return (happiness - HAPPINESS_STAGNATION_THRESHOLD) / low_span
+	var high_span: float = GameState.MAX_HAPPINESS - HAPPINESS_GROWTH_REFERENCE
+	var t: float = clampf((happiness - HAPPINESS_GROWTH_REFERENCE) / high_span, 0.0, 1.0)
+	return lerpf(1.0, HAPPINESS_GROWTH_FACTOR_MAX, t)

@@ -17,7 +17,9 @@ class_name GameState
 # nicht über den Code verstreut sind.
 const START_MONEY: float = 1000.0
 const START_POPULATION: int = 0
-const START_HAPPINESS: float = 50.0
+# Startwert der Zufriedenheit (HT-E9). Deckt sich mit `PopulationRegister.BASE_HAPPINESS`,
+# damit das Overlay schon vor der ersten Neuberechnung im PopulationManager 70 zeigt.
+const START_HAPPINESS: float = 70.0
 const START_KNOWLEDGE: float = 0.0
 const START_STATE_LEVEL: int = 1
 const START_STATE_CAPACITY_USED: int = 0

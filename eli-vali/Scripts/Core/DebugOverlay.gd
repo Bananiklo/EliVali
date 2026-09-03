@@ -20,6 +20,7 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "income", "label": "Einkommen/min"},
 	{"key": "tax_income", "label": "Steuern/min"},
 	{"key": "population", "label": "Bevölkerung"},
+	{"key": "growth_rate", "label": "Zuzug/min"},
 	{"key": "happiness", "label": "Zufriedenheit"},
 	{"key": "knowledge", "label": "Wissen"},
 	{"key": "state_level", "label": "Staatslevel"},
@@ -61,6 +62,7 @@ func _ready() -> void:
 	_economy.income_per_minute_changed.connect(_on_income_changed)
 	_economy.tax_income_per_minute_changed.connect(_on_tax_income_changed)
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
+	_population.growth_rate_per_minute_changed.connect(_on_growth_rate_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_update_population()
 	_on_income_changed(_economy.income_per_minute)
 	_on_tax_income_changed(_economy.tax_income_per_minute)
+	_on_growth_rate_changed(_population.get_growth_rate_per_minute())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -159,6 +162,10 @@ func _update_population() -> void:
 		"population",
 		"%d / %d" % [_game_state.population, _population.housing_capacity]
 	)
+
+
+func _on_growth_rate_changed(value: float) -> void:
+	_set_value("growth_rate", "%.1f" % value)
 
 
 func _on_happiness_changed(value: float) -> void:

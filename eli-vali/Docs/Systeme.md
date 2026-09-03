@@ -226,6 +226,65 @@ Nur Haus (`population_capacity = 8`) liefert derzeit Wohnraum. `jobs` der andere
 Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewertet
 (HT-E10).
 
+### Zufriedenheit (HT-E9)
+
+Die Zufriedenheit schließt die Kette `Gebäude → Happiness → Bevölkerung →
+Steuern`: Krankenhaus und Schule heben sie, hohe Steuern und ein voller Staat
+senken sie, und niedrige Zufriedenheit bremst bzw. stoppt den Zuzug. Damit lohnt
+es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
+
+- **`PopulationManager`** ist der **einzige Schreiber** von
+  `GameManager.happiness` (außerhalb von Debug-Werkzeugen), analog zu
+  `population`. Der Wert wird bei jeder relevanten Änderung frisch gerechnet
+  (Neuberechnung statt Delta-Buchhaltung):
+
+  `happiness = clamp(BASE_HAPPINESS + Σ Gebäude-Happiness − Steuer-Malus −
+  Wohnraummangel-Malus, 0, 100)`
+
+  - **`BASE_HAPPINESS = 70`** – Sockel; deckt sich mit
+    `GameState.START_HAPPINESS` (von 50 auf 70 angehoben), damit das Overlay auch
+    vor der ersten Neuberechnung stimmt.
+  - **Gebäudebeiträge** – Summe aller `BuildingData.happiness`-Werte, positiv wie
+    negativ. Platzhalter: Haus +1, Krankenhaus +10, Schule +5, Fabrik −4.
+    Abgeleitet aus `GridManager.get_all_buildings()` bei jedem `cell_changed` und
+    zwischengespeichert (`_building_happiness_sum`), damit der Zuzugs-Tick nicht
+    über alle Gebäude iterieren muss.
+  - **Steuer-Malus** (`tax_happiness_malus`) – 0 bis
+    `TAX_HAPPINESS_REFERENCE_RATE` (10 %), darüber linear
+    `TAX_HAPPINESS_MALUS_PER_RATE` (80) Punkte pro vollem Steuersatz-Punkt →
+    bei 25 % also −12. Nie negativ (niedrige Steuern geben keinen Bonus, sie
+    beschleunigen nur den Zuzug).
+  - **Wohnraummangel-Malus** (`housing_shortage_malus`) – 0 unterhalb von
+    `HOUSING_SHORTAGE_THRESHOLD` (85 %) Auslastung, dann linear bis
+    `HOUSING_SHORTAGE_MAX_MALUS` (15) bei voller Auslastung. `capacity <= 0` → 0.
+    Da der Zuzug exakt an der Kapazität stoppt, sitzt ein voll gebauter Staat
+    bewusst im vollen Malus – der Anreiz, Wohnraum auf Vorrat zu bauen.
+  - Neuberechnung wird angestoßen von `GridManager.cell_changed` (Gebäude),
+    `GameManager.tax_rate_changed` (Steuer-Malus) und
+    `GameManager.population_changed` (Auslastung).
+- **Happiness → Zuzug** – `get_growth_rate_per_minute()` bekommt neben dem
+  Steuer-Faktor (HT-E8) einen dritten Multiplikator
+  `happiness_growth_factor(happiness)`, stückweise linear:
+  - `≤ HAPPINESS_STAGNATION_THRESHOLD` (20) → **0.0**, die Bevölkerung stagniert
+  - 20 → `HAPPINESS_GROWTH_REFERENCE` (70): Rampe 0.0 → 1.0
+  - 70 → 100: Rampe 1.0 → `HAPPINESS_GROWTH_FACTOR_MAX` (1.5)
+
+  Der Tick liest die Rate jeden Schritt frisch, daher wirkt eine
+  Happiness-Änderung sofort.
+- **`growth_rate_per_minute_changed(value)`** – neues Signal, gefeuert bei
+  Steuersatz- und Zufriedenheits-Änderung; speist die Overlay-Zeile „Zuzug/min",
+  damit die Kette Gebäude → Happiness → Zuzugsrate live sichtbar ist.
+- Reine, seiteneffektfreie Helfer (in `PopulationManagerTest` getestet):
+  `sum_building_happiness(buildings)`, `tax_happiness_malus(tax_rate)`,
+  `housing_shortage_malus(population, capacity)`, `compute_happiness(base,
+  building_sum, tax_malus, shortage_malus)`, `happiness_growth_factor(happiness)`.
+- **`.tres`** – Krankenhaus `happiness` 6 → 10, Schule 3 → 5 (Ticket-Vorgabe).
+- **`DebugOverlay`** – neue Zeile „Zuzug/min" zwischen „Bevölkerung" und
+  „Zufriedenheit".
+
+Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
+(Block „Zufriedenheit (HT-E9)" im `PopulationManager`).
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
@@ -235,13 +294,13 @@ Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewert
 - **Wirtschaft (HT-E6 / HT-E8):** umgesetzt – siehe Abschnitt „Säule
   Wirtschaft" inkl. Steuereinnahmen und einstellbarem Steuersatz. Offen bleibt
   die Modulation des Gebäude-Einkommens über Bevölkerung/Zufriedenheit.
-- **Bevölkerung (HT-E7 / HT-E8):** umgesetzt – siehe Abschnitt „Säule
-  Bevölkerung" inkl. Steuer-Bremse auf den Zuzug. Offen bleiben
-  Arbeitskräfte/Jobs (HT-E10) und die Modulation der Zuzugsrate über
-  Zufriedenheit/Wissen (`get_growth_rate_per_minute()`).
-- **Zufriedenheit / Wissen:** `BuildingData` trägt die Felder (`jobs`,
-  `happiness`, `knowledge`); die Fach-Manager können über `BuildingRegistry` bzw.
-  `Building.data_assigned` daran andocken.
+- **Bevölkerung (HT-E7 / HT-E8 / HT-E9):** umgesetzt – siehe Abschnitt „Säule
+  Bevölkerung" inkl. Steuer-Bremse und Zufriedenheits-Modulator auf den Zuzug.
+  Offen bleiben Arbeitskräfte/Jobs (HT-E10) und der Wissens-Modulator auf
+  `get_growth_rate_per_minute()` (HT-E11).
+- **Zufriedenheit (HT-E9):** umgesetzt – siehe Abschnitt „Zufriedenheit (HT-E9)".
+- **Wissen:** `BuildingData.knowledge` ist gepflegt (Schule 5); die Progression
+  kann über `BuildingRegistry` bzw. `Building.data_assigned` andocken.
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet.
 
@@ -249,7 +308,8 @@ Gebäude sind schon in `BuildingData` gepflegt, werden aber noch nicht ausgewert
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
 Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
-„Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed` und
+„Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
+„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9) und
 „Bebaut: n / 144" aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
@@ -267,7 +327,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und krummen Ausgangswerten.
 - `Tests/PopulationManagerTest.gd` – Wohnkapazitätssumme
   (`sum_population_capacity`) inkl. Sonderfälle, anteiliges Zuzugswachstum
-  (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze und der Steuer-Faktor auf
-  die Zuzugsrate (`tax_growth_factor`).
+  (`grow_toward`) inkl. Stopp an der Kapazitätsgrenze, der Steuer-Faktor auf
+  die Zuzugsrate (`tax_growth_factor`) und die Zufriedenheit (HT-E9):
+  Gebäude-Happiness-Summe (`sum_building_happiness`), Steuer-Malus
+  (`tax_happiness_malus`), Wohnraummangel-Malus (`housing_shortage_malus`), das
+  geklemmte Zusammenspiel (`compute_happiness`) und der Zufriedenheits-Faktor auf
+  den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
