@@ -24,6 +24,7 @@ class_name GameUi
 @onready var _placement_bar: PlacementBar = $PlacementBar
 @onready var _building_panel: BuildingPanel = $BuildingPanel
 @onready var _tax_panel: TaxPanel = $TaxPanel
+@onready var _context_menu: BuildContextMenu = $ContextMenu
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -43,9 +44,13 @@ func _ready() -> void:
 	_controller.placement_changed.connect(_on_placement_changed)
 	_controller.placement_status_changed.connect(_placement_bar.set_status)
 	_controller.selection_changed.connect(_on_selection_changed)
+	_controller.context_requested.connect(_on_context_requested)
 
 	_placement_bar.confirmed.connect(_on_placement_confirmed)
 	_placement_bar.cancelled.connect(_controller.cancel_placement)
+
+	_context_menu.upgrade_requested.connect(_on_context_upgrade)
+	_context_menu.demolish_requested.connect(_on_context_demolish)
 
 	_building_panel.set_refund_ratio(_controller.refund_ratio)
 	_building_panel.upgrade_requested.connect(_on_upgrade_requested)
@@ -78,9 +83,44 @@ func _on_selection_changed(building: Building) -> void:
 		return
 
 	_building_panel.close()
+	_context_menu.close()
 	# Nach dem Abwählen kommt die Bau-Leiste zurück – außer der Spieler ist
 	# gerade dabei, ein neues Gebäude zu setzen.
 	_build_menu.visible = _controller.get_placement_data() == null
+
+
+# --- Kontextmenü am Finger (HT-83) ----------------------------------------
+# Long-Press wählt das Gebäude (öffnet also über `_on_selection_changed` das
+# Gebäude-Panel) und bittet dann hier um das Kontextmenü. Solange das Menü
+# offen ist, tritt es an die Stelle des Panels; danach wird der passende
+# Zustand des unteren Randes wiederhergestellt.
+
+func _on_context_requested(building: Building, screen_position: Vector2) -> void:
+	if building == null or building.data == null:
+		return
+	_building_panel.close()
+	_build_menu.visible = false
+	_context_menu.open_for(building.data, screen_position)
+
+
+func _on_context_upgrade() -> void:
+	_controller.upgrade_selected()
+	_restore_after_context()
+
+
+func _on_context_demolish() -> void:
+	_controller.demolish_selected()
+	_restore_after_context()
+
+
+## Nach einer Kontextmenü-Aktion: Ist noch ein Gebäude ausgewählt (Ausbauen),
+## kommt sein Panel zurück; sonst (Abriss hebt die Auswahl auf) die Bau-Leiste.
+func _restore_after_context() -> void:
+	var selected := _controller.get_selected_building()
+	if selected != null:
+		_building_panel.show_for(selected)
+	else:
+		_build_menu.visible = _controller.get_placement_data() == null
 
 
 # --- Weitergereichte Wünsche ------------------------------------------------

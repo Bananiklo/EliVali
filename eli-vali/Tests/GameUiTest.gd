@@ -26,6 +26,7 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/BuildCard.tscn",
 	"res://Scenes/UI/PlacementBar.tscn",
 	"res://Scenes/UI/BuildingPanel.tscn",
+	"res://Scenes/UI/ContextMenu.tscn",
 	"res://Scenes/UI/TaxPanel.tscn",
 	"res://Scenes/UI/SkillTree.tscn",
 	"res://Scenes/UI/SkillCard.tscn",
@@ -45,6 +46,7 @@ var _hud: GameHud
 var _build_menu: BuildMenu
 var _placement_bar: PlacementBar
 var _building_panel: BuildingPanel
+var _context_menu: BuildContextMenu
 var _tax_panel: TaxPanel
 
 var _game_state: GameState
@@ -77,6 +79,7 @@ func _process(_delta: float) -> bool:
 	_test_build_menu()
 	_test_placement_flow()
 	_test_building_panel()
+	_test_context_menu()
 	_test_tax_panel()
 	_test_skill_tree()
 	_test_toasts()
@@ -208,6 +211,7 @@ func _collect_nodes() -> void:
 	_build_menu = ui.get_node("BuildMenu") as BuildMenu
 	_placement_bar = ui.get_node("PlacementBar") as PlacementBar
 	_building_panel = ui.get_node("BuildingPanel") as BuildingPanel
+	_context_menu = ui.get_node("ContextMenu") as BuildContextMenu
 	_tax_panel = ui.get_node("TaxPanel") as TaxPanel
 
 	_check(_controller != null, "BuildController in der Welt")
@@ -464,6 +468,43 @@ func _test_building_panel() -> void:
 	_controller.deselect()
 	_check(not _building_panel.visible, "Abwaehlen schliesst das Panel")
 	_check(_build_menu.visible, "die Bau-Leiste ist zurueck")
+
+
+## Das Kontextmenü am Finger (HT-83): Long-Press meldet sich über
+## `context_requested`, die GameUi öffnet das Menü und reicht Ausbauen/Abreißen
+## denselben Controller-Weg entlang wie Panel und Tastatur.
+func _test_context_menu() -> void:
+	_controller.select_building_at(FREE_CELL)
+	var building := _controller.get_selected_building()
+	_check(building != null, "Gebaeude fuer das Kontextmenue vorhanden")
+	if building == null:
+		return
+
+	_check(not _context_menu.visible, "das Kontextmenue startet geschlossen")
+	_controller.context_requested.emit(building, Vector2(200, 200))
+	_check(_context_menu.visible, "Long-Press oeffnet das Kontextmenue")
+	_check(not _building_panel.visible, "das Kontextmenue verdraengt das Gebaeude-Panel")
+
+	var upgrade := _context_menu.find_child("UpgradeButton", true, false) as Button
+	var demolish := _context_menu.find_child("DemolishButton", true, false) as Button
+	_check(upgrade != null and demolish != null, "Kontextmenue hat Ausbau- und Abriss-Aktion")
+	if upgrade == null or demolish == null:
+		return
+	_check(demolish.visible, "abreissbares Gebaeude zeigt Abreissen im Kontextmenue")
+
+	_game_state.money = 100000.0
+	var level_before: int = building.data.level
+	upgrade.pressed.emit()
+	_check(building.data.level == level_before + 1, "Kontextmenue baut das Gebaeude aus")
+	_check(not _context_menu.visible, "das Kontextmenue schliesst nach der Aktion")
+	_check(_building_panel.visible, "danach ist das Gebaeude-Panel zurueck")
+
+	_controller.context_requested.emit(building, Vector2(200, 200))
+	demolish.pressed.emit()
+	_check(_grid.is_free(FREE_CELL), "Kontextmenue reisst das Gebaeude ab")
+	_check(not _context_menu.visible, "das Kontextmenue schliesst nach dem Abriss")
+	_check(_build_menu.visible, "danach ist die Bau-Leiste zurueck")
+	_controller.deselect()
 
 
 ## Die Beschriftungen der aktuell gezeigten Stat-Zeilen.

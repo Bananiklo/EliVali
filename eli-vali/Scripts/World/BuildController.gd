@@ -28,6 +28,10 @@ signal placement_status_changed(status: StringName)
 ## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
 signal selection_changed(building: Building)
 
+## Long-Press auf ein Gebäude (HT-83, Touch-Äquivalent zum Rechtsklick-Menü):
+## die `GameUi` öffnet an `screen_position` das Kontextmenü (Ausbauen/Abreißen).
+signal context_requested(building: Building, screen_position: Vector2)
+
 # --- Platzier-Zustände -----------------------------------------------------
 # Reine Schlüssel ohne Text: der Controller kennt die Regel, die UI die
 # Formulierung (`PlacementBar`).
@@ -58,6 +62,14 @@ const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 
 ## Physik-Maske für den Boden-Raycast (der Boden liegt auf Layer 1).
 @export_flags_3d_physics var ground_mask: int = 1
+
+## Touch (HT-83): So lange muss ein Finger ruhig liegen bleiben, damit aus dem
+## Tipp ein Long-Press (Kontextmenü) wird.
+@export var long_press_seconds: float = 0.45
+
+## Touch (HT-83): Bewegt sich der Finger weiter als das, ist die Geste ein
+## Kamera-Pan – kein Tipp, kein Long-Press.
+@export var tap_slop_px: float = 12.0
 
 ## Farben der Kachel-Markierungen. Voreinstellung aus den UI-Tokens (HT-E18),
 ## damit Welt und Oberfläche dieselbe Sprache sprechen: grün = frei,
@@ -108,6 +120,21 @@ var _hover_material: StandardMaterial3D
 var _target_marker: MeshInstance3D
 var _selection_marker: MeshInstance3D
 
+# --- Touch-Gesten (HT-83) ------------------------------------------------
+# Der Zeiger ist gerade ein Finger, keine Maus: dann kein Hover-Highlight
+# (auf Touch gibt es kein Hover, das Platzier-Overlay trägt die Bestätigung).
+var _pointer_is_touch: bool = false
+# Läuft gerade eine Ein-Finger-Geste, die noch Tipp oder Long-Press werden kann?
+var _touch_active: bool = false
+# Index des verfolgten Fingers (der erste; ein zweiter macht daraus einen Pinch).
+var _touch_index: int = -1
+var _touch_start_position: Vector2 = Vector2.ZERO
+# Finger hat den Slop überschritten → die Geste gehört der Kamera.
+var _touch_moved: bool = false
+# Long-Press-Timer hat schon gefeuert → das Loslassen ist kein Tipp mehr.
+var _long_press_fired: bool = false
+var _long_press_timer: Timer
+
 
 func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
@@ -118,6 +145,11 @@ func _ready() -> void:
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_build_markers()
+
+	_long_press_timer = Timer.new()
+	_long_press_timer.one_shot = true
+	_long_press_timer.timeout.connect(_on_long_press_timeout)
+	add_child(_long_press_timer)
 
 	var build_menu := get_node_or_null(build_menu_path) as BuildMenu
 	if build_menu != null:
@@ -293,6 +325,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		upgrade_selected()
 		return
 
+	var touch := event as InputEventScreenTouch
+	if touch != null:
+		_handle_touch(touch)
+		return
+
+	var drag := event as InputEventScreenDrag
+	if drag != null:
+		_handle_touch_drag(drag)
+		return
+
+	if event is InputEventMouseMotion or event is InputEventMouseButton:
+		# Zurück an der Maus (Editor/Desktop): Hover wieder erlauben.
+		_pointer_is_touch = false
+
 	var click := event as InputEventMouseButton
 	if click != null and click.pressed:
 		if click.button_index == MOUSE_BUTTON_LEFT:
@@ -300,6 +346,86 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif click.button_index == MOUSE_BUTTON_RIGHT:
 			_on_secondary_click()
+
+
+# --- Touch-Gesten (HT-83) ------------------------------------------------
+# Maus-Emulation aus Touch ist projektweit abgeschaltet (`project.godot`),
+# darum behandelt der Controller Finger explizit: kurzer Tipp = wählen /
+# bestätigen (derselbe Pfad wie ein Linksklick), langer Druck = Kontextmenü,
+# Bewegung über den Slop = die Geste gehört der Kamera (Pan/Pinch).
+
+func _handle_touch(touch: InputEventScreenTouch) -> void:
+	_pointer_is_touch = true
+
+	if touch.pressed:
+		if _touch_active:
+			# Zweiter Finger: das wird ein Kamera-Pinch, kein Tipp.
+			_cancel_touch_gesture()
+			return
+		_touch_active = true
+		_touch_index = touch.index
+		_touch_start_position = touch.position
+		_touch_moved = false
+		_long_press_fired = false
+		_long_press_timer.start(long_press_seconds)
+		return
+
+	# Losgelassen.
+	if not _touch_active or touch.index != _touch_index:
+		return
+	_long_press_timer.stop()
+	var was_moved := _touch_moved
+	var long_fired := _long_press_fired
+	_touch_active = false
+	_touch_index = -1
+	if not was_moved and not long_fired:
+		_on_primary_click(_touch_start_position)
+
+
+func _handle_touch_drag(drag: InputEventScreenDrag) -> void:
+	if not _touch_active or drag.index != _touch_index:
+		return
+	if is_tap(_touch_start_position.distance_to(drag.position), tap_slop_px):
+		return
+	# Der Finger ist gewandert – die Kamera pannt, der Controller hält still.
+	_touch_moved = true
+	_long_press_timer.stop()
+
+
+func _cancel_touch_gesture() -> void:
+	_touch_active = false
+	_touch_index = -1
+	_long_press_fired = false
+	_long_press_timer.stop()
+
+
+func _on_long_press_timeout() -> void:
+	if not _touch_active or _touch_moved:
+		return
+	_long_press_fired = true
+	_on_long_press(_touch_start_position)
+
+
+## Langer Druck auf ein gebautes Gebäude: es auswählen und die `GameUi` bitten,
+## das Kontextmenü am Finger zu öffnen. Im Platzier-Modus und auf freiem Boden
+## bleibt der Long-Press ohne Wirkung.
+func _on_long_press(screen_position: Vector2) -> void:
+	if _placement_data != null:
+		return
+	var cell := _cell_at(screen_position)
+	if cell == GridState.INVALID_CELL:
+		return
+	var building := _grid.get_building(cell) as Building
+	if building == null:
+		return
+	select_building_at(cell)
+	context_requested.emit(building, screen_position)
+
+
+## Ob eine Berührung als Tipp zählt: der Finger ist unter `slop_px` geblieben
+## (sonst ist es ein Kamera-Pan). Rein, seiteneffektfrei (getestet).
+static func is_tap(travel_px: float, slop_px: float) -> bool:
+	return travel_px <= slop_px
 
 
 ## Aktuell unter der Maus liegende Zelle (`INVALID_CELL`, wenn keine).
@@ -312,6 +438,12 @@ func get_hover_cell() -> Vector2i:
 ## Das Hover-Highlight zeigt frei/belegt und ist nur im Platzier-Modus sinnvoll –
 ## außerhalb wäre es Rauschen (und auf Touch gibt es ohnehin kein Hover).
 func _update_hover() -> void:
+	# Auf Touch gibt es kein Hover – der Zeiger ist ein Finger, die Maus-Position
+	# steht still. Das Platzier-Overlay (HT-65) trägt dort die Bestätigung.
+	if _pointer_is_touch:
+		_hover_marker.visible = false
+		return
+
 	_hover_cell = _cell_at(get_viewport().get_mouse_position())
 
 	if _placement_data == null or _hover_cell == GridState.INVALID_CELL:

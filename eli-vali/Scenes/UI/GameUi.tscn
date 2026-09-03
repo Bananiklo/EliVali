@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://Scripts/UI/GameUi.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/Hud.tscn" id="2_hud"]
@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://Scenes/UI/PlacementBar.tscn" id="4_place"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/BuildingPanel.tscn" id="5_building"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/TaxPanel.tscn" id="6_tax"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/ContextMenu.tscn" id="7_context"]
 
 [node name="GameUi" type="Node"]
 script = ExtResource("1_ui")
@@ -19,3 +20,5 @@ script = ExtResource("1_ui")
 [node name="BuildingPanel" parent="." instance=ExtResource("5_building")]
 
 [node name="TaxPanel" parent="." instance=ExtResource("6_tax")]
+
+[node name="ContextMenu" parent="." instance=ExtResource("7_context")]

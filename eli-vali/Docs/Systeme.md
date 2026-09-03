@@ -26,6 +26,7 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   `camera_pan_*` (WASD/Pfeile) und Bildschirmrand, Zoom per Mausrad und
   Magnify-Gesture. Pan wird auf die Gebietsgrenze geclampt (Extent vom
   `StateGround`), Zoom auf `min_zoom`/`max_zoom`. Alle Kennwerte `@export`.
+  Touch (HT-E21): siehe „Touch-Steuerung" weiter unten.
 
 ### Grid- & Bausystem (HT-E4)
 
@@ -350,6 +351,73 @@ Stufe eingetragen.
 
 Kein Balancing-Anspruch: alle Tabellenwerte sind die übertragenen
 Platzhalter-Formelwerte, jetzt pro Stufe direkt editierbar.
+
+### Touch-Steuerung (HT-E21)
+
+Kamera und Bau-Interaktion sind fingertauglich: Ein-Finger-Pan,
+Zwei-Finger-Pinch-Zoom und Tap / Long-Press statt Maus und Hover. Die
+Maus-Emulation aus Touch ist projektweit **aus**
+(`project.godot`, `input_devices/pointing/emulate_mouse_from_touch=false`),
+darum behandeln `CameraRig` und `BuildController` Finger explizit; der Maus-Pfad
+bleibt für Editor und Desktop erhalten.
+
+- **`CameraRig`** (HT-81 / HT-82) – führt in `_touch_points` Buch über die
+  aktiven Finger:
+  - **Ein-Finger-Drag** pannt (`InputEventScreenDrag`, genau ein Finger):
+    ground-locked über `_ground_point()` (Kamerastrahl ∩ Ebene y = 0) – der
+    Weltpunkt unter dem Finger bleibt unter dem Finger, damit stimmt die
+    Empfindlichkeit bei jedem Zoom. `touch_pan_sensitivity` (`@export`) skaliert
+    zusätzlich. Der Clamp auf `StateGround.get_area_extent()` bleibt. WASD /
+    Edge-Scroll (`_update_pan`) unverändert.
+  - **Zwei-Finger-Pinch** zoomt (`_pinch_from_touch`): Verhältnis der
+    Fingerabstände (`pinch_zoom_ratio`, rein/getestet) auf `_target_zoom`,
+    direkt angewandt (umgeht die Zoom-Glättung, damit der Pinch am Finger
+    klebt). Zoom-zu-Punkt: das Rig wird um die Verschiebung des Bodenpunkts
+    unter dem Pinch-Mittelpunkt nachgezogen. `touch_zoom_sensitivity` (`@export`,
+    Exponent auf das Verhältnis). Mausrad und Magnify-Gesture bleiben parallel.
+  - Drag über UI pannt nicht: Panels (`mouse_filter = STOP`) fangen den Touch
+    vor `_unhandled_input` ab, der transparente `overlay_root` lässt ihn durch.
+- **`BuildController`** (HT-83) – Touch-Zustandsautomat in `_unhandled_input`:
+  - **Tap** (Finger unter `tap_slop_px` bewegt, vor Ablauf von
+    `long_press_seconds` losgelassen) = derselbe Pfad wie ein Linksklick
+    (`_on_primary_click`): wählen / Zielzelle setzen / abwählen. „Tap ins Leere"
+    hebt die Auswahl auf.
+  - **Long-Press** (Finger ruhig, `long_press_seconds` überschritten) auf ein
+    Gebäude → `select_building_at` + Signal `context_requested(building,
+    screen_position)`.
+  - **Drag** über `tap_slop_px` verwirft Tap und Long-Press – die Geste gehört
+    der Kamera. Ein zweiter Finger (Pinch) verwirft sie ebenfalls.
+  - Helfer `is_tap(travel_px, slop_px)` (rein/getestet).
+  - Hover-Highlight nur bei Maus: `_pointer_is_touch` kippt bei Touch-Events auf
+    `true` (bei Maus-Motion/-Button zurück); auf Touch trägt das Platzier-Overlay
+    (HT-65) die Bestätigung.
+- **`ContextMenu`** (`Scenes/UI/ContextMenu.tscn` + `Scripts/UI/ContextMenu.gd`,
+  `class_name BuildContextMenu`, `extends CanvasLayer`) – kleines Overlay am
+  Finger als Touch-Äquivalent zum Rechtsklick-Menü. Bietet **Ausbauen** und
+  **Abreißen** (Abriss-Button aus bei `demolishable == false`, Ausbauen-Button
+  gesperrt/„Höchste Stufe" nach `can_upgrade()`), kennt aber keine Bau-Regeln –
+  es meldet per Signal `upgrade_requested` / `demolish_requested`. Ganzflächige
+  fangende Ebene dahinter: ein Tipp daneben schließt. Ebene 15 (über HUD/Panels,
+  unter Modals).
+- **`GameUi`** verdrahtet das Menü wie die anderen Bau-Panels: auf
+  `context_requested` blendet es das Gebäude-Panel aus und öffnet das
+  Kontextmenü; nach einer Aktion stellt `_restore_after_context()` den
+  passenden Zustand des unteren Rands wieder her (Panel bei bestehender
+  Auswahl, sonst Bau-Leiste).
+- **Nebenkorrektur** durch die abgeschaltete Emulation: `RateStrip`,
+  `SkillTree`, `TaxPanel` reagierten bisher nur auf `InputEventMouseButton` –
+  jetzt über den neuen Helfer `UiBuild.is_primary_press(event)` (Linksklick
+  **oder** Finger-Tipp) auch auf Touch.
+- Tests: `TouchInputTest` (reine Helfer `pinch_zoom_ratio` / `is_tap`; in der
+  echten `World.tscn` synthetische `InputEventScreenTouch`/`Drag` → Pinch rückt
+  die Kamera näher, ein Drag wählt nichts aus – der Boden-Raycast des Taps ist
+  headless nicht prüfbar). `GameUiTest._test_context_menu` prüft die
+  Menü-Verdrahtung (öffnen, Ausbauen/Abreißen denselben Controller-Weg,
+  Zustandswechsel des unteren Rands).
+
+Kein Balancing-Anspruch: `touch_pan_sensitivity`, `touch_zoom_sensitivity`,
+`long_press_seconds` (0,45 s) und `tap_slop_px` (12 px) sind Platzhalter als
+`@export`.
 
 ## Säule „Wirtschaft"
 
@@ -1272,5 +1340,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Akzentfarbe), die Instanziierbarkeit jeder Kit-Szene inkl. Touch-Mindesthöhe
   der Buttons, `KitStatChip.set_value` / `icon_texture` und die Vollzähligkeit
   plus Ladbarkeit des Icon-Satzes.
+- `Tests/TouchInputTest.gd` – Touch-Steuerung (HT-E21 / HT-81–HT-83): die reinen
+  Helfer `CameraRig.pinch_zoom_ratio` und `BuildController.is_tap`; in der echten
+  `World.tscn` synthetische `InputEventScreenTouch`/`Drag` durch den Viewport –
+  ein Zwei-Finger-Spreizen rückt die Kamera näher, ein Ein-Finger-Drag über den
+  Slop wählt nichts aus. Der Boden-Raycast des Taps ist headless nicht prüfbar
+  und wird mit Hinweis übersprungen.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
