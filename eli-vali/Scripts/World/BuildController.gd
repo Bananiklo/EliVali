@@ -1,12 +1,16 @@
 extends Node3D
 class_name BuildController
-## Maus-Interaktion fürs Bauen – Hover-Highlight und Platzieren.
+## Maus-Interaktion fürs Bauen: Hover-Highlight, Platzieren, Auswählen, Abreißen.
 ##
 ## Der Controller schießt jeden Frame einen Raycast von der Kamera durch die
-## Maus auf den Boden-Collider, bestimmt daraus die Grid-Zelle und markiert sie
-## mit einem Highlight-Mesh (grün = frei, rot = belegt). Linksklick auf eine
-## freie Zelle setzt ein Platzhalter-Gebäude und meldet die Zelle im
-## GridManager als belegt.
+## Maus auf den Boden-Collider und bestimmt daraus die Grid-Zelle:
+##  - markiert sie mit einem Highlight (grün = frei, rot = belegt),
+##  - Linksklick auf eine freie Zelle setzt ein Platzhalter-Gebäude,
+##  - Linksklick auf eine belegte Zelle wählt das Gebäude aus (gelbe Markierung),
+##  - Rechtsklick hebt die Auswahl auf,
+##  - Aktion `build_demolish` reißt das ausgewählte Gebäude ab und gibt die
+##    Zelle wieder frei; ein Anteil der Baukosten (`refund_ratio`) wird
+##    erstattet.
 ##
 ## Alle Grid-Daten liegen im GridManager; dieser Controller ändert nur die
 ## Szene und ruft die GridManager-API auf.
@@ -14,32 +18,54 @@ class_name BuildController
 ## Platzhalter-Szene, die auf eine freie Zelle gesetzt wird.
 @export var building_scene: PackedScene
 
+## Anteil der Baukosten, der beim Abreißen erstattet wird (0 = keine Erstattung).
+@export_range(0.0, 1.0, 0.01) var refund_ratio: float = 0.0
+
 ## Physik-Maske für den Boden-Raycast (der Boden liegt auf Layer 1).
 @export_flags_3d_physics var ground_mask: int = 1
 
-## Farbe des Highlights über einer freien bzw. belegten Zelle.
+## Farbe des Highlights über einer freien bzw. belegten Zelle und der Auswahl.
 @export var color_free: Color = Color(0.3, 0.9, 0.4, 0.4)
 @export var color_occupied: Color = Color(0.95, 0.35, 0.3, 0.4)
+@export var color_selection: Color = Color(0.98, 0.82, 0.2, 0.85)
 
-# Kleiner Höhenversatz, damit die Marker nicht mit dem Boden z-fighten.
+# Höhenversatz der Marker über dem Boden gegen Z-Fighting. Die Auswahl liegt
+# minimal höher als das Hover-Highlight.
 const HOVER_LIFT: float = 0.02
+const SELECTION_LIFT: float = 0.03
+
+# Die Auswahl-Markierung ist etwas größer als eine Zelle, damit sie als
+# gelber Rand um das ausgewählte Gebäude sichtbar bleibt.
+const SELECTION_SIZE: float = 1.25
 
 @onready var _buildings_root: Node3D = %Buildings
 
 var _grid: GridState
+var _game_state: GameState
 var _hover_cell: Vector2i = GridState.INVALID_CELL
+
+var _selected_building: Node3D = null
+var _selected_cell: Vector2i = GridState.INVALID_CELL
 
 var _hover_marker: MeshInstance3D
 var _hover_material: StandardMaterial3D
+var _selection_marker: MeshInstance3D
 
 
 func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
+	_game_state = get_node("/root/GameManager") as GameState
+
 	_hover_material = _make_marker_material(color_free)
 	_hover_marker = _make_marker_mesh(_hover_material)
 	_hover_marker.name = "HoverMarker"
 	_hover_marker.visible = false
 	add_child(_hover_marker)
+
+	_selection_marker = _make_marker_mesh(_make_marker_material(color_selection), SELECTION_SIZE)
+	_selection_marker.name = "SelectionMarker"
+	_selection_marker.visible = false
+	add_child(_selection_marker)
 
 
 func _process(_delta: float) -> void:
@@ -47,9 +73,16 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_on_primary_click()
-		get_viewport().set_input_as_handled()
+	if event.is_action_pressed("build_demolish"):
+		_demolish_selected()
+		return
+
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_on_primary_click()
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_deselect()
 
 
 ## Aktuell unter der Maus liegende Zelle (`INVALID_CELL`, wenn keine).
@@ -88,13 +121,15 @@ func _raycast_cell() -> Vector2i:
 	return GridState.world_to_cell(hit["position"])
 
 
-# --- Platzieren --------------------------------------------------------
+# --- Platzieren / Auswählen -------------------------------------------
 
 func _on_primary_click() -> void:
 	if _hover_cell == GridState.INVALID_CELL:
 		return
 	if _grid.is_free(_hover_cell):
 		_place_building(_hover_cell)
+	else:
+		_select_building(_hover_cell)
 
 
 func _place_building(cell: Vector2i) -> void:
@@ -110,11 +145,50 @@ func _place_building(cell: Vector2i) -> void:
 	_grid.occupy(cell, building)
 
 
+func _select_building(cell: Vector2i) -> void:
+	var building := _grid.get_building(cell) as Node3D
+	if building == null:
+		return
+	_selected_building = building
+	_selected_cell = cell
+	_selection_marker.visible = true
+	_selection_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * SELECTION_LIFT
+
+
+func _deselect() -> void:
+	_selected_building = null
+	_selected_cell = GridState.INVALID_CELL
+	_selection_marker.visible = false
+
+
+# --- Abreißen ---------------------------------------------------------
+
+func _demolish_selected() -> void:
+	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
+		return
+
+	var refund := _building_cost(_selected_building) * refund_ratio
+	if refund > 0.0:
+		_game_state.money += refund
+
+	_grid.free_cell(_selected_cell)
+	_selected_building.queue_free()
+	_deselect()
+
+
+## Baukosten eines Gebäudes. Platzhalter kennen noch keine Kosten – das kommt
+## mit `BuildingData` in HT-E5.
+func _building_cost(building: Node) -> float:
+	if "cost" in building:
+		return float(building.cost)
+	return 0.0
+
+
 # --- Marker-Aufbau ----------------------------------------------------
 
-func _make_marker_mesh(material: StandardMaterial3D) -> MeshInstance3D:
+func _make_marker_mesh(material: StandardMaterial3D, size: float = GridState.CELL_SIZE) -> MeshInstance3D:
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(GridState.CELL_SIZE, GridState.CELL_SIZE)
+	mesh.size = Vector2(size, size)
 	mesh.material = material
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh

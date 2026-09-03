@@ -59,6 +59,12 @@ camera_pan_back={
 , Object(InputEventKey,"physical_keycode":4194322)
 ]
 }
+build_demolish={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194312)
+, Object(InputEventKey,"physical_keycode":88)
+]
+}
 
 [physics]
 
