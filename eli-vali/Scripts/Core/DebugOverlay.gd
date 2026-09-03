@@ -1,0 +1,121 @@
+extends CanvasLayer
+## Live-Anzeige des kompletten GameManager-States.
+##
+## Werkzeug fürs Balancing und Testing: zeigt alle State-Felder als Labels und
+## aktualisiert jeweils nur das betroffene Label per Signal. Mit einer Taste
+## ein-/ausblendbar. Als Autoload registriert, damit es nicht fest in
+## Gameplay-Szenen verdrahtet werden muss.
+
+## Taste zum Ein-/Ausblenden des Overlays.
+const TOGGLE_KEY: Key = KEY_F3
+
+# Reihenfolge und Beschriftung der angezeigten Zeilen. Der Schlüssel dient nur
+# zur internen Zuordnung, der Text ist die sichtbare Beschriftung.
+const _ROWS: Array[Dictionary] = [
+	{"key": "money", "label": "Geld"},
+	{"key": "population", "label": "Bevölkerung"},
+	{"key": "happiness", "label": "Zufriedenheit"},
+	{"key": "knowledge", "label": "Wissen"},
+	{"key": "state_level", "label": "Staatslevel"},
+	{"key": "state_capacity", "label": "Kapazität"},
+	{"key": "tax_rate", "label": "Steuersatz"},
+]
+
+# key -> Value-Label
+var _value_labels: Dictionary = {}
+
+
+func _ready() -> void:
+	layer = 128
+	_build_ui()
+
+	GameManager.money_changed.connect(_on_money_changed)
+	GameManager.population_changed.connect(_on_population_changed)
+	GameManager.happiness_changed.connect(_on_happiness_changed)
+	GameManager.knowledge_changed.connect(_on_knowledge_changed)
+	GameManager.state_level_changed.connect(_on_state_level_changed)
+	GameManager.state_capacity_used_changed.connect(_on_state_capacity_changed)
+	GameManager.state_capacity_max_changed.connect(_on_state_capacity_changed)
+	GameManager.tax_rate_changed.connect(_on_tax_rate_changed)
+
+	# Aktuellen Stand einmalig abgreifen.
+	GameManager.broadcast_state()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == TOGGLE_KEY:
+			visible = not visible
+			get_viewport().set_input_as_handled()
+
+
+func _build_ui() -> void:
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.position = Vector2(8, 8)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+
+	var margin := MarginContainer.new()
+	for side in ["left", "top", "right", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 8)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	margin.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "GameState (%s zum Ein-/Ausblenden)" % OS.get_keycode_string(TOGGLE_KEY)
+	vbox.add_child(title)
+
+	for row in _ROWS:
+		var line := HBoxContainer.new()
+		vbox.add_child(line)
+
+		var name_label := Label.new()
+		name_label.text = "%s:" % row["label"]
+		name_label.custom_minimum_size = Vector2(120, 0)
+		line.add_child(name_label)
+
+		var value_label := Label.new()
+		value_label.text = "-"
+		line.add_child(value_label)
+
+		_value_labels[row["key"]] = value_label
+
+
+func _set_value(key: String, text: String) -> void:
+	var label: Label = _value_labels.get(key)
+	if label != null:
+		label.text = text
+
+
+func _on_money_changed(value: float) -> void:
+	_set_value("money", "%.0f" % value)
+
+
+func _on_population_changed(value: int) -> void:
+	_set_value("population", str(value))
+
+
+func _on_happiness_changed(value: float) -> void:
+	_set_value("happiness", "%.1f" % value)
+
+
+func _on_knowledge_changed(value: float) -> void:
+	_set_value("knowledge", "%.1f" % value)
+
+
+func _on_state_level_changed(value: int) -> void:
+	_set_value("state_level", str(value))
+
+
+func _on_state_capacity_changed(_value: int) -> void:
+	_set_value(
+		"state_capacity",
+		"%d / %d" % [GameManager.state_capacity_used, GameManager.state_capacity_max]
+	)
+
+
+func _on_tax_rate_changed(value: float) -> void:
+	_set_value("tax_rate", "%.0f %%" % (value * 100.0))
