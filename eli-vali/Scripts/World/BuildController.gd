@@ -136,6 +136,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_demolish_selected()
 		return
 
+	if event.is_action_pressed("build_upgrade"):
+		_upgrade_selected()
+		return
+
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_on_primary_click()
@@ -255,6 +259,23 @@ func _select_building(cell: Vector2i) -> void:
 	_selected_cell = cell
 	_selection_marker.visible = true
 	_selection_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * SELECTION_LIFT
+	_notify_selected(building as Building)
+
+
+## Kurzer Hinweis, was mit dem ausgewählten Gebäude möglich ist: aktuelle Stufe
+## und – falls ausbaubar – der Preis fürs nächste Upgrade (HT-E16).
+func _notify_selected(building: Building) -> void:
+	if _toast == null or building == null or building.data == null:
+		return
+	var data := building.data
+	if data.can_upgrade():
+		_toast.show_message("%s – Stufe %d/%d · Ausbau: %.0f (U)" % [
+			data.display_name, data.level, data.max_level, data.get_next_upgrade_cost()
+		])
+	else:
+		_toast.show_message("%s – Stufe %d/%d (höchste Stufe)" % [
+			data.display_name, data.level, data.max_level
+		])
 
 
 func _deselect() -> void:
@@ -270,7 +291,7 @@ func _demolish_selected() -> void:
 		return
 
 	# Einzigartige Gebäude (Rathaus, HT-E17) lassen sich nicht abreißen, nur
-	# upgraden – TODO(HT-E16).
+	# ausbauen (HT-E16).
 	var building := _selected_building as Building
 	if building != null and building.data != null and not building.data.demolishable:
 		if _toast != null:
@@ -283,6 +304,48 @@ func _demolish_selected() -> void:
 	_grid.free_cell(_selected_cell)
 	_selected_building.queue_free()
 	_deselect()
+
+
+# --- Ausbauen (HT-E16) ----------------------------------------------------
+
+## Baut das ausgewählte Gebäude eine Stufe aus (Aktion `build_upgrade`, Taste U):
+## prüft die höchste Stufe, das Geld (`get_next_upgrade_cost`) und den
+## zusätzlichen Staatskapazitäts-Bedarf, bucht dann ab und stößt über
+## `GridManager.notify_building_changed()` die Neuberechnung aller Fach-Manager
+## an. Das Rathaus (nicht abreißbar) ist ausdrücklich ausbaubar – so wächst der
+## Staatslevel-Sockel (HT-E15).
+func _upgrade_selected() -> void:
+	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
+		return
+
+	var building := _selected_building as Building
+	if building == null or building.data == null:
+		return
+
+	var data := building.data
+	if not data.can_upgrade():
+		if _toast != null:
+			_toast.show_message("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.max_level])
+		return
+
+	var price := data.get_next_upgrade_cost()
+	if not _economy.can_afford(price):
+		if _toast != null:
+			_toast.show_message("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
+		return
+
+	var extra_capacity := data.capacity_cost_delta_for_next_level()
+	if extra_capacity > 0 and not _progression.has_capacity_for(extra_capacity):
+		if _toast != null:
+			_toast.show_message("Nicht genug Staatskapazität für den Ausbau von %s (+%d)" % [data.display_name, extra_capacity])
+		return
+
+	_economy.spend(price)
+	building.upgrade()
+	_grid.notify_building_changed(_selected_cell)
+
+	if _toast != null:
+		_toast.show_message("%s auf Stufe %d ausgebaut" % [data.display_name, data.level])
 
 
 ## Baukosten eines Gebäudes (aus seiner `BuildingData`). Grundlage für die

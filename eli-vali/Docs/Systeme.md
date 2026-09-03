@@ -211,6 +211,68 @@ wächst – nicht abreißbar, nicht neu platzierbar.
 Kein Balancing-Anspruch: `model_scale`, Kosten und Kapazitäts-Level sind
 Platzhalter in der `.tres`.
 
+### Gebäude-Upgrades (HT-E16)
+
+Ein platziertes Gebäude lässt sich ausbauen: `upgrade_cost` bezahlen → `level++`
+→ die laufenden Kennwerte skalieren nach einer datengetriebenen Kurve, und der
+Ausbau ist am Gebäude sichtbar. Der Ausbau ist der Schlüssel für den
+Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1.
+
+- **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`) – neue Felder, alle
+  `@export` und damit pro Gebäudetyp konfigurierbar:
+  - `max_level` (Default 3) – `can_upgrade()` sperrt den Ausbau darüber.
+  - `level_stat_growth` (Default 0.5) – lineare Kurve
+    `Basiswert · (1 + (level-1) · growth)`. Skaliert `income`,
+    `population_capacity`, `jobs`, `knowledge` und `state_capacity_cost`.
+    `happiness` bleibt **bewusst unskaliert**, damit die Nachbarschafts-Synergien
+    (HT-E14) lesbar bleiben.
+  - `upgrade_cost_growth` (Default 0.6) – der Preis fürs nächste Upgrade ist
+    `upgrade_cost · (1 + (level-1) · upgrade_cost_growth)`.
+  - `model_scene_per_level: Array[PackedScene]` – Modell je Ausbaustufe (Index 0
+    = Level 1). Fehlt ein Eintrag, greift `model_scene`, dann der Platzhalter.
+  - `level_visual_scale_step` (Default 0.1, Rathaus 0.05) – zusätzlicher
+    Größenzuwachs je Stufe, damit ein Upgrade auch bei Platzhalter- und
+    Ein-Modell-Gebäuden sichtbar ist.
+  - Die Fach-Systeme lesen die Kennwerte über die neuen Getter (`get_income()`,
+    `get_jobs()`, `get_population_capacity()`, `get_knowledge()`,
+    `get_state_capacity_cost()`, `get_happiness()`), nicht mehr direkt aus den
+    Rohfeldern – so wirkt `level` überall, ohne die Katalog-Basiswerte zu
+    verändern.
+  - Reine, seiteneffektfreie Helfer (in `BuildingUpgradeTest` getestet):
+    `scaled_by_level(base, level, growth)`, `get_next_upgrade_cost()`,
+    `capacity_cost_delta_for_next_level()`, `can_upgrade()`,
+    `model_scene_for_level()`, `level_visual_scale()`.
+- **`GridManager`** – neues Signal `building_changed(cell)` und
+  `notify_building_changed(cell)`. Ein Upgrade ändert keine Zellbelegung, stößt
+  aber über dieses Signal dieselbe Neuberechnung an wie `cell_changed`. Die drei
+  Fach-Manager (`EconomyManager`, `PopulationManager`, `ProgressionManager`)
+  hängen `building_changed` an ihren bestehenden Grid-Refresh; ein
+  Rathaus-Upgrade hebt so `state_capacity_max` **und** den Staatslevel-Sockel.
+- **`Building`** (`Scripts/Buildings/Building.gd`) – `upgrade()` erhöht das Level,
+  baut die Darstellung neu auf und spielt einen kurzen „Pop"-Effekt (Tween).
+  Signal `upgraded(level)`. Das Level-Modell hängt in einem Halter-Knoten im
+  Building-Ursprung; das GLB darin wird über seine zusammengefasste Bounding-Box
+  ausgerichtet (horizontal mittig, Unterkante y = 0). Damit bleibt ein Gebäude
+  beim Modell-Tausch an derselben Stelle, auch wenn die Level-Modelle
+  unterschiedliche Pivots mitbringen (wichtig für das 2×2-Rathaus).
+- **`BuildController`** – Aktion `build_upgrade` (Taste **U**) baut das
+  ausgewählte Gebäude aus: prüft `can_upgrade()`, das Geld
+  (`get_next_upgrade_cost()`) und den zusätzlichen Staatskapazitäts-Bedarf
+  (`capacity_cost_delta_for_next_level()`), bucht über `EconomyManager.spend()`
+  ab und ruft `Building.upgrade()` + `GridManager.notify_building_changed()`.
+  Toast bei Erfolg / zu teuer / zu wenig Kapazität / höchste Stufe. Beim
+  Auswählen zeigt ein Toast Stufe und Ausbau-Preis. Das Rathaus
+  (`demolishable = false`) ist wählbar und damit ausbaubar.
+- **`Data/Buildings/*.tres`** – Haus (`max_level = 6`, `HausLvl1..6`), Büro
+  (`max_level = 4`, `Bürolvl1..4`), Rathaus (`max_level = 6`,
+  `VerwaltungsgebaeudeLvl1..6`, `state_capacity_per_level` auf 6 Einträge
+  erweitert). Fabrik, Krankenhaus und Schule bleiben bei `max_level = 3` ohne
+  Level-Modell (sichtbar über die Skalierung).
+- **`project.godot`** – neue Input-Action `build_upgrade` (U).
+
+Kein Balancing-Anspruch: alle Wachstumsraten, `max_level`-Werte und die
+Rathaus-Kapazitäten `[100, 250, 500, 850, 1300, 1900]` sind Platzhalter.
+
 ## Säule „Wirtschaft"
 
 ### Geld & Einnahmen (HT-E6)
@@ -656,14 +718,14 @@ Platzhalter in den `.tres`.
   der Wissens-Modulator auf `PopulationManager.get_growth_rate_per_minute()`
   und der Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute` (beide als
   TODO markiert).
-- **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
-  `level` / `upgrade_cost` sind vorbereitet. Das Rathaus (HT-E17) ist als erstes
-  „nur upgradebar" markiert (`demolishable = false`), die Upgrade-Aktion selbst
-  fehlt noch. Sie ist jetzt der Schlüssel für den Staatslevel-Sockel (HT-E15):
-  ohne Rathaus-Upgrade bleibt das Level ohne `LevelData`-Aufstiege bei 1.
+- **Upgrades (HT-E16):** umgesetzt – siehe Abschnitt „Gebäude-Upgrades (HT-E16)"
+  unter der Säule „Bauen". Upgrade-Aktion (Taste U), datengetriebene
+  Stat-Skalierung über die `get_*`-Getter, sichtbarer Modell-/Größenwechsel und
+  das Anstoß-Signal `GridManager.building_changed` stehen. Das Rathaus-Upgrade
+  hebt jetzt `state_capacity_max` und den Staatslevel-Sockel (HT-E15).
 - **Rathaus (HT-E17):** umgesetzt – siehe Abschnitt „Rathaus (HT-E17)" unter der
   Säule „Bauen". Einzigartiges 2×2-Startgebäude mit Modell, liefert die
-  Staatskapazität. Offen: die Upgrade-Aktion (HT-E16).
+  Staatskapazität, ausbaubar über HT-E16.
 - **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
   Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
   vorbereitete `requires`-Feld.
@@ -698,8 +760,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte (inkl.
   Staatskapazität HT-E13: Rathaus liefert je Level, alle anderen verbrauchen,
   Fabrik am meisten; Rathaus-Flags `player_buildable` / `demolishable` = false,
-  HT-E17; Freischalt-Stufen `unlock_level`, HT-E15), Verhalten bei unbekannter
-  `id`.
+  HT-E17; Freischalt-Stufen `unlock_level`, HT-E15; Upgrade-Aufbau HT-E16:
+  `max_level >= 2`, jedes Gebäude ausbaubar, Level-Modelle passen zu `max_level`,
+  Rathaus-Kapazität je Stufe, skalierte Getter steigen mit dem Level), Verhalten
+  bei unbekannter `id`.
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
@@ -744,5 +808,14 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`
   sowie die reine Voraussetzungs-Prüfung (`prerequisites_met`) inkl.
   Skill-Ketten (HT-E12).
+- `Tests/BuildingUpgradeTest.gd` – Gebäude-Upgrades (HT-E16): die lineare
+  Level-Kurve (`scaled_by_level`) inkl. Rändern, der wachsende Upgrade-Preis
+  (`get_next_upgrade_cost`), die Ausbau-Sperre (`can_upgrade`) bei fehlendem
+  Preis und ab `max_level`, die skalierten Getter (Einkommen, Jobs, Wohnraum,
+  Wissen, Kapazitätsverbrauch), das bewusst unskalierte `get_happiness`, der
+  Kapazitäts-Mehrbedarf des nächsten Levels (`capacity_cost_delta_for_next_level`),
+  der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
+  (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
+  (Level + `upgraded`-Signal).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

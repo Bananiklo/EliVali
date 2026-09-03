@@ -98,8 +98,10 @@ var _tick_timer: Timer
 
 func _ready() -> void:
 	# Bei jeder Belegung / Freigabe Jobbedarf, Deckungsgrad und daraus die
-	# Einkommensrate neu aus dem Grid ableiten (HT-E10).
+	# Einkommensrate neu aus dem Grid ableiten (HT-E10). Ein Gebäude-Upgrade
+	# (HT-E16) ändert dieselben Summen, ohne die Belegung zu ändern.
 	_grid.cell_changed.connect(_on_cell_changed)
+	_grid.building_changed.connect(_on_building_changed)
 
 	# Der Job-Deckungsgrad hängt zusätzlich an den Arbeitskräften (HT-E10).
 	_population.workforce_changed.connect(_on_workforce_changed)
@@ -169,6 +171,12 @@ func set_income_multiplier(value: float) -> void:
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	# Bau / Abriss ändert Jobbedarf und Deckungsgrad; die Einkommens-
 	# Neuberechnung hängt hinten dran (HT-E10).
+	_recompute_jobs_and_coverage()
+
+
+func _on_building_changed(_cell: Vector2i) -> void:
+	# Ein Upgrade skaliert `jobs` und `income` des Gebäudes (HT-E16) – gleiche
+	# Neuberechnung wie bei Bau / Abriss.
 	_recompute_jobs_and_coverage()
 
 
@@ -247,7 +255,7 @@ static func sum_jobs(buildings: Array) -> int:
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.jobs
+			total += building.data.get_jobs()
 	return total
 
 
@@ -270,11 +278,12 @@ static func productivity_factor(coverage: float) -> float:
 
 
 ## Einkommen eines einzelnen Gebäudes bei gegebenem Job-Deckungsgrad (HT-E10).
-## Gebäude ohne Jobs sind passiv und bleiben unskaliert.
+## Gebäude ohne Jobs sind passiv und bleiben von der Job-Deckung unberührt.
+## `get_income()` / `get_jobs()` berücksichtigen die Ausbaustufe (HT-E16).
 static func building_income(data: BuildingData, coverage: float) -> float:
-	if data.jobs <= 0:
-		return data.income
-	return data.income * productivity_factor(coverage)
+	if data.get_jobs() <= 0:
+		return data.get_income()
+	return data.get_income() * productivity_factor(coverage)
 
 
 ## Summe der um den Deckungsgrad skalierten `income`-Werte einer Gebäudeliste

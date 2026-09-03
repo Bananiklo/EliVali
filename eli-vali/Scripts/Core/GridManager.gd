@@ -59,6 +59,11 @@ class Neighbour extends RefCounted:
 ## Feuert bei jeder Zustandsänderung einer Zelle (Belegen oder Freigeben).
 signal cell_changed(cell: Vector2i, state: CellState)
 
+## Feuert, wenn ein bereits platziertes Gebäude seine Kennwerte ändert (Upgrade,
+## HT-E16), ohne dass sich die Belegung ändert. Die Fach-Manager rechnen
+## daraufhin ihre Summen neu, genau wie bei `cell_changed`.
+signal building_changed(cell: Vector2i)
+
 # cell (Vector2i) -> platziertes Gebäude (Node). Fehlt der Schlüssel, ist die
 # Zelle frei. Der Zellzustand ist damit immer aus den Daten ableitbar.
 var _occupants: Dictionary = {}
@@ -187,6 +192,15 @@ func occupy_area(origin: Vector2i, size: Vector2i, building: Node) -> bool:
 func free_area(origin: Vector2i, size: Vector2i) -> void:
 	for cell in cells_in_area(origin, size):
 		free_cell(cell)
+
+
+## Meldet, dass das Gebäude in `cell` seine Kennwerte geändert hat (Upgrade,
+## HT-E16). Ändert den Zellzustand NICHT – es ist nur ein Anstoß für die
+## Fach-Manager, ihre Summen neu abzuleiten. Unbelegte Zellen werden ignoriert.
+func notify_building_changed(cell: Vector2i) -> void:
+	if not _occupants.has(cell):
+		return
+	building_changed.emit(cell)
 
 
 ## Das in einer Zelle platzierte Gebäude oder `null`.

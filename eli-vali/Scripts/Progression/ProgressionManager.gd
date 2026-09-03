@@ -100,7 +100,10 @@ func _ready() -> void:
 
 	# Bei jeder Belegung / Freigabe die Wissensrate (HT-E11), die Staatskapazität
 	# (HT-E13) und die Level-Voraussetzungen (HT-E15) neu aus dem Grid ableiten.
+	# Ein Gebäude-Upgrade (HT-E16) ändert dieselben Größen – vor allem hebt ein
+	# Rathaus-Upgrade das Kapazitäts-Angebot und den Staatslevel-Sockel.
 	_grid.cell_changed.connect(_on_cell_changed)
+	_grid.building_changed.connect(_on_building_changed)
 	_recompute_knowledge_per_minute()
 	_recompute_state_capacity()
 	_recompute_building_snapshot()
@@ -164,6 +167,19 @@ func set_knowledge_multiplier(value: float) -> void:
 # --- Wissensrate ---------------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
+	_refresh_from_grid()
+
+
+## Ein Gebäude-Upgrade (HT-E16) skaliert `knowledge` und `state_capacity_cost`
+## und hebt – beim Rathaus – Kapazitäts-Angebot und Staatslevel-Sockel.
+## Dieselbe Neuableitung wie bei Bau / Abriss.
+func _on_building_changed(_cell: Vector2i) -> void:
+	_refresh_from_grid()
+
+
+## Leitet Wissensrate, Staatskapazität, den Gebäude-Snapshot und daraus das
+## Staatslevel frisch aus dem Grid ab.
+func _refresh_from_grid() -> void:
 	_recompute_knowledge_per_minute()
 	_recompute_state_capacity()
 	_recompute_building_snapshot()
@@ -297,7 +313,7 @@ static func sum_knowledge(buildings: Array) -> float:
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.knowledge
+			total += building.data.get_knowledge()
 	return total
 
 
@@ -314,7 +330,7 @@ static func sum_capacity_cost(buildings: Array) -> int:
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.state_capacity_cost
+			total += building.data.get_state_capacity_cost()
 	return total
 
 

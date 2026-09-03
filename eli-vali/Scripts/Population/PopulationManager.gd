@@ -157,8 +157,10 @@ func _ready() -> void:
 	_population_exact = float(_game_state.population)
 
 	# Bei jeder Belegung / Freigabe Wohnkapazität und Gebäude-Happiness neu
-	# aus dem Grid ableiten.
+	# aus dem Grid ableiten. Ein Gebäude-Upgrade (HT-E16) skaliert die
+	# Wohnkapazität mit, ohne die Belegung zu ändern.
 	_grid.cell_changed.connect(_on_cell_changed)
+	_grid.building_changed.connect(_on_building_changed)
 	_recompute_housing_capacity()
 	_recompute_building_happiness()
 	_recompute_synergy_happiness()
@@ -234,6 +236,18 @@ func _broadcast_growth_rate() -> void:
 # --- Wohnkapazität ---------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
+	_refresh_from_buildings()
+
+
+## Ein Gebäude-Upgrade (HT-E16) skaliert `population_capacity` – dieselbe
+## Neuableitung wie bei Bau / Abriss.
+func _on_building_changed(_cell: Vector2i) -> void:
+	_refresh_from_buildings()
+
+
+## Leitet Wohnkapazität, Gebäude-Happiness und Nachbarschafts-Synergien frisch
+## aus dem Grid ab und rechnet die Zufriedenheit neu.
+func _refresh_from_buildings() -> void:
 	_recompute_housing_capacity()
 	_recompute_building_happiness()
 	_recompute_synergy_happiness()
@@ -339,7 +353,7 @@ static func sum_population_capacity(buildings: Array) -> int:
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.population_capacity
+			total += building.data.get_population_capacity()
 	return total
 
 
@@ -382,7 +396,7 @@ static func sum_building_happiness(buildings: Array) -> float:
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.happiness
+			total += building.data.get_happiness()
 	return total
 
 

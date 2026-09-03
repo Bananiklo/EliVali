@@ -38,8 +38,26 @@ class_name BuildingData
 ## Aktuelle Ausbaustufe. Startet bei 1, wird durch Upgrades (HT-E16) erhöht.
 @export var level: int = 1
 
-## Kosten für den nächsten Upgrade-Schritt.
+## Höchste erreichbare Ausbaustufe (HT-E16). `can_upgrade()` sperrt den Ausbau
+## darüber. Die Versorgungs- und Modell-Listen (`state_capacity_per_level`,
+## `model_scene_per_level`) sollten so viele Einträge haben wie es Level gibt.
+@export var max_level: int = 3
+
+## Kosten für den nächsten Upgrade-Schritt (Level 1 → 2). Für höhere Stufen
+## wächst der Preis über `upgrade_cost_growth` – siehe `get_next_upgrade_cost()`.
 @export var upgrade_cost: float = 0.0
+
+## Wachstum der laufenden Kennwerte je Ausbaustufe (HT-E16): Level 2 liefert das
+## `1 + level_stat_growth`-fache, Level 3 das `1 + 2·level_stat_growth`-fache der
+## Level-1-Basiswerte. Betrifft `income`, `population_capacity`, `jobs`,
+## `knowledge` und `state_capacity_cost` (siehe die `get_*`-Getter). `happiness`
+## bleibt bewusst unskaliert – die Nachbarschafts-Synergien (HT-E14) sollen
+## lesbar bleiben.
+@export var level_stat_growth: float = 0.5
+
+## Wachstum der Upgrade-Kosten je bereits erreichter Stufe (HT-E16): der Preis
+## fürs nächste Upgrade ist `upgrade_cost · (1 + (level-1)·upgrade_cost_growth)`.
+@export var upgrade_cost_growth: float = 0.6
 
 ## Laufendes Einkommen pro Wirtschafts-Tick.
 @export var income: float = 0.0
@@ -89,9 +107,22 @@ class_name BuildingData
 ## ignoriert `mesh`/`mesh_color` komplett.
 @export var model_scene: PackedScene = null
 
+## Optionale Modell-Szenen je Ausbaustufe (HT-E16): Index 0 = Level 1, Index 1 =
+## Level 2 usw. Bringt die Liste für das aktuelle Level einen Eintrag mit, nutzt
+## `Building` ihn (kleines → größeres Haus); sonst fällt es auf `model_scene`
+## und dann den Platzhalter-Würfel zurück. Level über der Listenlänge nutzen den
+## letzten Eintrag.
+@export var model_scene_per_level: Array[PackedScene] = []
+
 ## Einheitliche Skalierung von `model_scene` auf die Grid-Zelle. Modelle sind
 ## meist in realen Metern modelliert und damit größer als eine 1×1-Zelle.
 @export_range(0.01, 5.0, 0.01) var model_scale: float = 1.0
+
+## Sichtbarer Größenzuwachs je Ausbaustufe (HT-E16): jede Stufe über Level 1
+## vergrößert die Darstellung um diesen Anteil. Wirkt auch auf Gebäude ohne
+## eigenes Level-Modell (Platzhalter-Würfel), damit ein Upgrade immer erkennbar
+## ist.
+@export_range(0.0, 1.0, 0.01) var level_visual_scale_step: float = 0.1
 
 ## Optionales Mesh. Fehlt es (und ist kein `model_scene` gesetzt), nutzt die
 ## Building-Szene einen Platzhalter-Würfel.
@@ -99,3 +130,81 @@ class_name BuildingData
 
 ## Einfärbung des Platzhalter-Meshes, damit die Gebäudetypen unterscheidbar sind.
 @export var mesh_color: Color = Color(0.62, 0.62, 0.66)
+
+
+# --- Upgrades (HT-E16) -------------------------------------------------------
+# Die Fach-Systeme lesen die laufenden Kennwerte über diese Getter statt direkt
+# aus den Rohfeldern, damit die Ausbaustufe (`level`) die Werte skaliert, ohne
+# dass die Katalog-Basiswerte verändert werden.
+
+## Lineare Level-Kurve: `base · (1 + (level-1) · growth)`. Seiteneffektfrei und
+## damit ohne Autoload testbar; `level < 1` zählt wie Level 1.
+static func scaled_by_level(base: float, building_level: int, growth: float) -> float:
+	return base * (1.0 + float(maxi(building_level, 1) - 1) * growth)
+
+
+## Laufendes Einkommen auf der aktuellen Ausbaustufe.
+func get_income() -> float:
+	return scaled_by_level(income, level, level_stat_growth)
+
+
+## Arbeitsplätze auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
+func get_jobs() -> int:
+	return int(round(scaled_by_level(jobs, level, level_stat_growth)))
+
+
+## Wohnkapazität auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
+func get_population_capacity() -> int:
+	return int(round(scaled_by_level(population_capacity, level, level_stat_growth)))
+
+
+## Wissensproduktion auf der aktuellen Ausbaustufe.
+func get_knowledge() -> float:
+	return scaled_by_level(knowledge, level, level_stat_growth)
+
+
+## Verbrauch an Staatskapazität auf der aktuellen Ausbaustufe (kaufmännisch
+## gerundet). Ein Upgrade macht ein Gebäude also nicht nur stärker, sondern auch
+## „hungriger" – bewusst ein Teil des Puzzles.
+func get_state_capacity_cost() -> int:
+	return int(round(scaled_by_level(state_capacity_cost, level, level_stat_growth)))
+
+
+## Beitrag zur Zufriedenheit. Bewusst NICHT level-skaliert (siehe
+## `level_stat_growth`).
+func get_happiness() -> float:
+	return happiness
+
+
+## Kosten fürs nächste Upgrade (von `level` auf `level + 1`).
+func get_next_upgrade_cost() -> float:
+	return scaled_by_level(upgrade_cost, level, upgrade_cost_growth)
+
+
+## Zusätzlicher Staatskapazitäts-Verbrauch, den das nächste Upgrade auslöst
+## (>= 0). Der BuildController prüft damit die freie Kapazität vor dem Ausbau.
+func capacity_cost_delta_for_next_level() -> int:
+	var next: int = int(round(scaled_by_level(state_capacity_cost, level + 1, level_stat_growth)))
+	return maxi(0, next - get_state_capacity_cost())
+
+
+## Lässt sich dieses Gebäude noch ausbauen? Nur bis `max_level` und nur, wenn
+## überhaupt ein Upgrade-Preis hinterlegt ist.
+func can_upgrade() -> bool:
+	return level < max_level and upgrade_cost > 0.0
+
+
+## Modell-Szene für die aktuelle Ausbaustufe: Eintrag aus `model_scene_per_level`
+## (auf die Listenlänge geklemmt), sonst `model_scene`, sonst `null` (Platzhalter).
+func model_scene_for_level() -> PackedScene:
+	if not model_scene_per_level.is_empty():
+		var index: int = clampi(level - 1, 0, model_scene_per_level.size() - 1)
+		var scene: PackedScene = model_scene_per_level[index]
+		if scene != null:
+			return scene
+	return model_scene
+
+
+## Sichtbarer Skalierungsfaktor der aktuellen Ausbaustufe (Level 1 = 1.0).
+func level_visual_scale() -> float:
+	return 1.0 + float(maxi(level, 1) - 1) * level_visual_scale_step

@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_test_all_six_present(catalog)
 	_test_menu_order(catalog)
 	_test_values_fit_roles(catalog)
+	_test_upgrade_setup(catalog)
 	_test_unknown_id(catalog)
 
 	catalog.free()
@@ -99,6 +100,37 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 		factory.unlock_level > 1 or school.unlock_level > 1 or hospital.unlock_level > 1,
 		"mindestens ein Gebaeude ist erst ab einem hoeheren Staatslevel baubar"
 	)
+
+
+## Upgrade-Aufbau (HT-E16): jedes Gebäude ist ausbaubar, und wo Level-Modelle
+## hinterlegt sind, passen sie zu `max_level`.
+func _test_upgrade_setup(catalog: BuildingCatalog) -> void:
+	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"town_hall"]:
+		var data := catalog.get_data(id)
+		_check(data.max_level >= 2, "'%s' hat mindestens 2 Ausbaustufen" % id)
+		_check(data.can_upgrade(), "'%s' ist ab Level 1 ausbaubar" % id)
+		_check(
+			data.get_next_upgrade_cost() >= data.upgrade_cost,
+			"'%s' Upgrade-Preis waechst mit der Stufe" % id
+		)
+		if not data.model_scene_per_level.is_empty():
+			_check(
+				data.model_scene_per_level.size() == data.max_level,
+				"'%s' hat ein Level-Modell je Ausbaustufe" % id
+			)
+
+	# Das Rathaus liefert Kapazität je Stufe – ein Eintrag pro Level (HT-E13/E16).
+	var town_hall := catalog.get_data(&"town_hall")
+	_check(
+		town_hall.state_capacity_per_level.size() == town_hall.max_level,
+		"Rathaus: ein Kapazitaets-Eintrag je Ausbaustufe"
+	)
+
+	# Die skalierten Getter steigen mit dem Level (HT-E16).
+	var house := catalog.get_data(&"house").duplicate() as BuildingData
+	var base_cap := house.get_population_capacity()
+	house.level = 2
+	_check(house.get_population_capacity() > base_cap, "Haus: Wohnraum steigt mit dem Level")
 
 
 ## Eine unbekannte id liefert null.
