@@ -46,7 +46,8 @@ const SELECTION_SIZE: float = 1.25
 @onready var _buildings_root: Node3D = %Buildings
 
 var _grid: GridState
-var _game_state: GameState
+var _economy: EconomyLedger
+var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
 var _selected_building: Node3D = null
@@ -63,7 +64,8 @@ var _selection_marker: MeshInstance3D
 
 func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
-	_game_state = get_node("/root/GameManager") as GameState
+	_economy = get_node("/root/EconomyManager") as EconomyLedger
+	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_hover_material = _make_marker_material(color_free)
 	_hover_marker = _make_marker_mesh(_hover_material)
@@ -156,6 +158,9 @@ func _place_building(cell: Vector2i) -> void:
 		return
 	if _active_data == null:
 		return
+	if not _economy.can_afford(_active_data.cost):
+		_notify_too_expensive(_active_data)
+		return
 
 	var building := building_scene.instantiate() as Building
 	# Jede Instanz bekommt eine eigene Kopie, damit spätere Pro-Gebäude-Zustände
@@ -163,7 +168,18 @@ func _place_building(cell: Vector2i) -> void:
 	building.data = _active_data.duplicate()
 	_buildings_root.add_child(building)
 	building.global_position = GridState.cell_to_world(cell)
-	_grid.occupy(cell, building)
+	if not _grid.occupy(cell, building):
+		building.queue_free()
+		return
+	# Erst nach erfolgreicher Belegung abbuchen; die Prüfung oben stellt sicher,
+	# dass das Geld reicht.
+	_economy.spend(_active_data.cost)
+
+
+## Zeigt dem Spieler, dass der aktive Gebäudetyp gerade nicht bezahlbar ist.
+func _notify_too_expensive(data: BuildingData) -> void:
+	if _toast != null:
+		_toast.show_message("Nicht genug Geld für %s (%.0f)" % [data.display_name, data.cost])
 
 
 func _on_building_selected(data: BuildingData) -> void:
@@ -193,16 +209,15 @@ func _demolish_selected() -> void:
 		return
 
 	var refund := _building_cost(_selected_building) * refund_ratio
-	if refund > 0.0:
-		_game_state.money += refund
+	_economy.earn(refund)
 
 	_grid.free_cell(_selected_cell)
 	_selected_building.queue_free()
 	_deselect()
 
 
-## Baukosten eines Gebäudes (aus seiner `BuildingData`). Das eigentliche
-## Abrechnen/Erstatten von Geld greift erst mit dem Wirtschaftssystem (HT-E6).
+## Baukosten eines Gebäudes (aus seiner `BuildingData`). Grundlage für die
+## Abriss-Erstattung über den `EconomyManager` (HT-E6).
 func _building_cost(building: Node) -> float:
 	if building is Building:
 		return (building as Building).get_cost()

@@ -28,6 +28,7 @@ EconomyManager="*res://Scripts/Economy/EconomyManager.gd"
 PopulationManager="*res://Scripts/Population/PopulationManager.gd"
 ProgressionManager="*res://Scripts/Progression/ProgressionManager.gd"
 DebugOverlay="*res://Scenes/UI/DebugOverlay.tscn"
+Toast="*res://Scenes/UI/Toast.tscn"
 
 [display]
 
