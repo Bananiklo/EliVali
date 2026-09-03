@@ -330,6 +330,48 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
 Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
 (Block „Zufriedenheit (HT-E9)" im `PopulationManager`).
 
+## Säule „Wissen"
+
+### Wissens-Ressource & Schul-Produktion (HT-E11)
+
+Die Ressource, die Eli-Vali klar von einem klassischen City-Builder abhebt:
+Schulen produzieren Wissen pro Minute, das später in den Skill-Tree (HT-E12)
+investiert wird.
+
+- **`GameManager.knowledge: float`** – zentraler Leaderboard-Stat (Start 0,
+  Signal `knowledge_changed`), geklemmt auf `>= 0` (gleiches Muster wie
+  `population`/`state_capacity_*`), damit ein künftiger Abzug nie ins Negative
+  rutscht.
+- **`ProgressionManager`** (Autoload, `Scripts/Progression/ProgressionManager.gd`,
+  `class_name ProgressionCore`) – Fach-Manager des Wissens. Klassenname bewusst
+  abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`,
+  `EconomyLedger`/`EconomyManager`).
+  - **Abzugs-API** – der einzige Schreiber von `GameManager.knowledge` außerhalb
+    von Debug-Werkzeugen (Muster wie `EconomyLedger` bei `money`):
+    - `can_afford_knowledge(amount) -> bool`
+    - `spend_knowledge(amount) -> bool` – bucht ab, wenn das Wissen reicht; gibt
+      sonst `false` zurück, ohne etwas zu ändern (auch bei negativem Betrag).
+    - `earn_knowledge(amount)` – schreibt gut (Wissens-Tick); Beträge <= 0 werden
+      ignoriert.
+  - **`knowledge_per_minute: float`** – Summe der `BuildingData.knowledge`-Werte
+    aller platzierten Gebäude, bei jedem `GridManager.cell_changed` (Bau/Abriss)
+    frisch aus `GridManager.get_all_buildings()` abgeleitet (Neuberechnung statt
+    Delta-Buchhaltung, gleiches Muster wie `income_per_minute`). Signal
+    `knowledge_per_minute_changed(value)`.
+  - **Wissens-Tick** – ein `Timer` (Intervall `TICK_INTERVAL_SECONDS = 1.0`)
+    schreibt pro Tick `knowledge_per_minute * (Intervall / 60)` per
+    `earn_knowledge()` gut. Zeitbasiert und damit unabhängig von der Framerate
+    (gleiches Muster wie der Einnahmen-Tick im `EconomyManager`).
+  - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
+    `sum_knowledge(buildings)`, `tick_knowledge(rate_per_minute,
+    interval_seconds)`.
+  - TODO (Folgeticket): optionaler Bevölkerungs-/Bildungsfaktor auf die Rate,
+    analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
+- **`.tres`** – nur Schule liefert bislang Wissen (`knowledge = 5.0`).
+- **`DebugOverlay`** – neue Zeile „Wissen/min" direkt unter „Wissen".
+
+Kein Balancing-Anspruch: `knowledge` der Schule ist ein grober Platzhalter.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
@@ -345,8 +387,10 @@ Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
   Zuzug und der Arbeitskräfte-Ableitung (`workforce`). Offen bleibt der
   Wissens-Modulator auf `get_growth_rate_per_minute()` (HT-E11).
 - **Zufriedenheit (HT-E9):** umgesetzt – siehe Abschnitt „Zufriedenheit (HT-E9)".
-- **Wissen:** `BuildingData.knowledge` ist gepflegt (Schule 5); die Progression
-  kann über `BuildingRegistry` bzw. `Building.data_assigned` andocken.
+- **Wissen (HT-E11):** umgesetzt – siehe Abschnitt „Säule Wissen". Offen bleibt
+  der Wissens-Modulator auf `PopulationManager.get_growth_rate_per_minute()`
+  und der Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute` (beide als
+  TODO markiert).
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet.
 
@@ -357,8 +401,9 @@ Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
 „Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9), die
 Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
-`PopulationManager.workforce_changed` (HT-E10) sowie „Bebaut: n / 144" aus
-`GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+`PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
+`ProgressionManager.knowledge_per_minute_changed` (HT-E11) sowie „Bebaut: n / 144"
+aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
@@ -385,5 +430,7 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   (`tax_happiness_malus`), Wohnraummangel-Malus (`housing_shortage_malus`), das
   geklemmte Zusammenspiel (`compute_happiness`) und der Zufriedenheits-Faktor auf
   den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern.
+- `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
+  Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

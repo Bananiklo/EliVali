@@ -95,9 +95,10 @@ var knowledge: float:
 	get:
 		return _knowledge
 	set(value):
-		if is_equal_approx(value, _knowledge):
+		var clamped: float = maxf(0.0, value)
+		if is_equal_approx(clamped, _knowledge):
 			return
-		_knowledge = value
+		_knowledge = clamped
 		knowledge_changed.emit(_knowledge)
 
 var state_level: int:
