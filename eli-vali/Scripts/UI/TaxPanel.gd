@@ -169,8 +169,7 @@ func _on_segment_toggled(pressed: bool, rate: float) -> void:
 
 
 func _on_backdrop_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+	if UiBuild.is_primary_press(event):
 		close()
 
 

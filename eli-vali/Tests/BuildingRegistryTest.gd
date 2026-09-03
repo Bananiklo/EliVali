@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_menu_order(catalog)
 	_test_values_fit_roles(catalog)
 	_test_upgrade_setup(catalog)
+	_test_level_tables(catalog)
 	_test_icons(catalog)
 	_test_unknown_id(catalog)
 
@@ -77,11 +78,11 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 		_check(catalog.get_data(id).player_buildable, "'%s' ist baubar" % id)
 		_check(catalog.get_data(id).demolishable, "'%s' ist abreissbar" % id)
 
-	# Staatskapazität (HT-E13): das Rathaus liefert je Level, die anderen
-	# verbrauchen; die Fabrik zieht am meisten.
-	_check(not town_hall.state_capacity_per_level.is_empty(), "Rathaus liefert Staatskapazitaet je Level")
-	_check(town_hall.state_capacity_per_level[0] > 0, "Rathaus liefert auf Level 1 Kapazitaet")
-	_check(town_hall.state_capacity_cost == 0, "Rathaus verbraucht selbst keine Kapazitaet")
+	# Staatskapazität (HT-E13 / HT-E19): das Rathaus liefert je Level aus seiner
+	# Level-Tabelle, die anderen verbrauchen; die Fabrik zieht am meisten.
+	_check(town_hall.is_supply_building(), "Rathaus ist ein Versorgungsbau")
+	_check(town_hall.get_state_capacity_supply() > 0, "Rathaus liefert auf Level 1 Kapazitaet")
+	_check(town_hall.get_state_capacity_cost() == 0, "Rathaus verbraucht selbst keine Kapazitaet")
 	for id in [&"house", &"office", &"factory", &"hospital", &"school"]:
 		_check(catalog.get_data(id).state_capacity_cost > 0, "'%s' verbraucht Staatskapazitaet" % id)
 	_check(
@@ -132,6 +133,33 @@ func _test_upgrade_setup(catalog: BuildingCatalog) -> void:
 	var base_cap := house.get_population_capacity()
 	house.level = 2
 	_check(house.get_population_capacity() > base_cap, "Haus: Wohnraum steigt mit dem Level")
+
+
+## HT-E19: jeder Gebäudetyp trägt eine explizite `levels`-Tabelle – ein Eintrag
+## je Ausbaustufe, mit Preis und Wirkung direkt gesetzt statt aus einer Formel.
+func _test_level_tables(catalog: BuildingCatalog) -> void:
+	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"town_hall"]:
+		var data := catalog.get_data(id)
+		_check(not data.levels.is_empty(), "'%s' hat eine Level-Tabelle" % id)
+		_check(
+			data.levels.size() == data.effective_max_level(),
+			"'%s': genau ein Tabelleneintrag je Ausbaustufe" % id
+		)
+		_check(
+			is_equal_approx(data.get_cost(), data.levels[0].build_cost),
+			"'%s': Platzier-Kosten = build_cost der Level-1-Zeile" % id
+		)
+
+		# An einer Kopie jede Stufe durchspielen: die laufenden Getter dürfen je
+		# Stufe nicht kleiner werden, der Upgrade-Preis muss echt gesetzt sein.
+		var probe := data.duplicate() as BuildingData
+		var prev_capacity := 0
+		for step in probe.effective_max_level():
+			probe.level = step + 1
+			_check(probe.get_population_capacity() >= prev_capacity, "'%s': Wohnraum faellt nicht (Stufe %d)" % [id, probe.level])
+			prev_capacity = probe.get_population_capacity()
+			if probe.can_upgrade():
+				_check(probe.get_next_upgrade_cost() > 0.0, "'%s': Upgrade-Preis gesetzt (Stufe %d)" % [id, probe.level])
 
 
 ## Jeder Gebäudetyp bringt ein Menü-Icon mit (HT-64): ohne Icon bliebe die

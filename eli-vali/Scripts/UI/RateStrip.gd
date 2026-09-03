@@ -82,8 +82,7 @@ func _add_rate(icon_id: StringName, caption: String) -> Label:
 # --- Ein-/Ausklappen -------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	var click := event as InputEventMouseButton
-	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+	if UiBuild.is_primary_press(event):
 		set_collapsed(not _collapsed)
 		accept_event()
 

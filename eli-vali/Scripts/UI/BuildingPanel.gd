@@ -241,13 +241,14 @@ func refresh() -> void:
 
 
 func _refresh_level(data: BuildingData) -> void:
-	_level_label.text = "%d / %d" % [data.level, data.max_level]
+	var max_level: int = data.effective_max_level()
+	_level_label.text = "%d / %d" % [data.level, max_level]
 
 	_clear(_segment_row)
 
-	if data.max_level > MAX_SEGMENTS:
+	if max_level > MAX_SEGMENTS:
 		return
-	for step in data.max_level:
+	for step in max_level:
 		_segment_row.add_child(_make_segment(step < data.level))
 
 
@@ -298,7 +299,7 @@ func _refresh_stats(data: BuildingData) -> void:
 		)
 
 	# Versorgungsbauten (Rathaus) liefern Kapazität, alle anderen verbrauchen sie.
-	var supply: int = ProgressionCore.capacity_for_level(data.state_capacity_per_level, data.level)
+	var supply: int = data.get_state_capacity_supply()
 	if supply > 0:
 		_add_stat(&"state_capacity", "Staatskapazität", "+%d" % supply, UiTokens.COLOR_POSITIVE)
 
@@ -326,7 +327,7 @@ func _refresh_upgrade(data: BuildingData) -> void:
 	if not data.can_upgrade():
 		_upgrade_button.text = "Höchste Stufe"
 		_upgrade_button.disabled = true
-		_set_hint(_upgrade_hint, "Stufe %d von %d erreicht." % [data.level, data.max_level], UiTokens.COLOR_TEXT_MUTED)
+		_set_hint(_upgrade_hint, "Stufe %d von %d erreicht." % [data.level, data.effective_max_level()], UiTokens.COLOR_TEXT_MUTED)
 		return
 
 	var price: float = data.get_next_upgrade_cost()

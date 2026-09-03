@@ -185,6 +185,18 @@ static func stat_row_value(row: Control) -> Label:
 	return row.get_node_or_null(^"Value") as Label
 
 
+## Ein "primärer Druck" auf eine Fläche: Linksklick **oder** Finger-Tipp. Seit
+## HT-83 ist die Maus-Emulation aus Touch projektweit aus, darum reicht ein
+## reiner `InputEventMouseButton`-Test in `_gui_input`/Backdrop-Handlern nicht
+## mehr. `pressed`-Flanke, kein Loslassen.
+static func is_primary_press(event: InputEvent) -> bool:
+	var click := event as InputEventMouseButton
+	if click != null:
+		return click.pressed and click.button_index == MOUSE_BUTTON_LEFT
+	var touch := event as InputEventScreenTouch
+	return touch != null and touch.pressed
+
+
 static func _button(scene: PackedScene, text: String, icon_id: StringName) -> Button:
 	var node: Button = scene.instantiate()
 	node.text = text

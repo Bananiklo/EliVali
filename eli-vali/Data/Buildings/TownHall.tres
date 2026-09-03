@@ -1,13 +1,62 @@
 [gd_resource type="Resource" script_class="BuildingData" format=3 uid="uid://uigbvww1svuj"]
 
-[ext_resource type="Script" uid="uid://btcq5tqbb4pqu" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="PackedScene" uid="uid://cd2mqnjvg168n" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_lvl1"]
-[ext_resource type="PackedScene" uid="uid://npg156oa2o1l" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL2.glb" id="3_lvl2"]
-[ext_resource type="PackedScene" uid="uid://bhvgbrio66dn" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL3.glb" id="4_lvl3"]
-[ext_resource type="PackedScene" uid="uid://5u455fmvydx2" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL4.glb" id="5_lvl4"]
-[ext_resource type="PackedScene" uid="uid://cqminj1qlttsn" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL5.glb" id="6_lvl5"]
-[ext_resource type="PackedScene" uid="uid://b7vt16snfbyfa" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL6.glb" id="7_lvl6"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_foacu"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_lvl1"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL2.glb" id="3_lvl2"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL3.glb" id="4_lvl3"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL4.glb" id="5_lvl4"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL5.glb" id="6_lvl5"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL6.glb" id="7_lvl6"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/town_hall.svg" id="8_icon"]
+
+[sub_resource type="Resource" id="Resource_swy6e"]
+script = ExtResource("2_foacu")
+build_cost = 500.0
+jobs = 5
+happiness = 2.0
+state_capacity_supply = 100
+model_scene = ExtResource("2_lvl1")
+
+[sub_resource type="Resource" id="Resource_pkv3p"]
+script = ExtResource("2_foacu")
+upgrade_cost = 750.0
+jobs = 8
+happiness = 2.0
+state_capacity_supply = 250
+model_scene = ExtResource("3_lvl2")
+
+[sub_resource type="Resource" id="Resource_wq6hp"]
+script = ExtResource("2_foacu")
+upgrade_cost = 1200.0
+jobs = 10
+happiness = 2.0
+state_capacity_supply = 500
+model_scene = ExtResource("4_lvl3")
+
+[sub_resource type="Resource" id="Resource_67q1f"]
+script = ExtResource("2_foacu")
+upgrade_cost = 1650.0
+jobs = 13
+happiness = 2.0
+state_capacity_supply = 850
+model_scene = ExtResource("5_lvl4")
+
+[sub_resource type="Resource" id="Resource_esicx"]
+script = ExtResource("2_foacu")
+upgrade_cost = 2100.0
+jobs = 15
+happiness = 2.0
+state_capacity_supply = 1300
+model_scene = ExtResource("6_lvl5")
+
+[sub_resource type="Resource" id="Resource_5jo2c"]
+script = ExtResource("2_foacu")
+upgrade_cost = 2550.0
+jobs = 18
+happiness = 2.0
+state_capacity_supply = 1900
+model_scene = ExtResource("7_lvl6")
 
 [resource]
 script = ExtResource("1_data")
@@ -18,13 +67,14 @@ player_buildable = false
 demolishable = false
 cost = 500.0
 max_level = 6
+levels = Array[ExtResource("2_foacu")]([SubResource("Resource_swy6e"), SubResource("Resource_pkv3p"), SubResource("Resource_wq6hp"), SubResource("Resource_67q1f"), SubResource("Resource_esicx"), SubResource("Resource_5jo2c")])
 upgrade_cost = 750.0
 jobs = 5
 happiness = 2.0
 state_capacity_per_level = PackedInt32Array(100, 250, 500, 850, 1300, 1900)
+icon = ExtResource("8_icon")
 model_scene = ExtResource("2_lvl1")
 model_scene_per_level = Array[PackedScene]([ExtResource("2_lvl1"), ExtResource("3_lvl2"), ExtResource("4_lvl3"), ExtResource("5_lvl4"), ExtResource("6_lvl5"), ExtResource("7_lvl6")])
 model_scale = 0.11
 level_visual_scale_step = 0.05
-icon = ExtResource("8_icon")
 mesh_color = Color(0.3, 0.32, 0.42, 1)

@@ -1,11 +1,44 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="BuildingData" format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="PackedScene" uid="uid://dmtgrwvsb2awt" path="res://Scenes/Buildings/Bürolvl1.glb" id="2_lvl1"]
-[ext_resource type="PackedScene" uid="uid://bip2qy724m36d" path="res://Scenes/Buildings/Bürolvl2.glb" id="3_lvl2"]
-[ext_resource type="PackedScene" uid="uid://c5h0imvxbg30k" path="res://Scenes/Buildings/Bürolvl3.glb" id="4_lvl3"]
-[ext_resource type="PackedScene" uid="uid://dlpes4u5gy82t" path="res://Scenes/Buildings/Bürolvl4.glb" id="5_lvl4"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/Bürolvl1.glb" id="2_lvl1"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_wupal"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/Bürolvl2.glb" id="3_lvl2"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/Bürolvl3.glb" id="4_lvl3"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/Bürolvl4.glb" id="5_lvl4"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/office.svg" id="6_icon"]
+
+[sub_resource type="Resource" id="Resource_eooa1"]
+script = ExtResource("2_wupal")
+build_cost = 200.0
+income = 12.0
+jobs = 6
+state_capacity_cost = 5
+model_scene = ExtResource("2_lvl1")
+
+[sub_resource type="Resource" id="Resource_6tccg"]
+script = ExtResource("2_wupal")
+upgrade_cost = 280.0
+income = 18.0
+jobs = 9
+state_capacity_cost = 8
+model_scene = ExtResource("3_lvl2")
+
+[sub_resource type="Resource" id="Resource_cu5oh"]
+script = ExtResource("2_wupal")
+upgrade_cost = 448.0
+income = 24.0
+jobs = 12
+state_capacity_cost = 10
+model_scene = ExtResource("4_lvl3")
+
+[sub_resource type="Resource" id="Resource_vjvwo"]
+script = ExtResource("2_wupal")
+upgrade_cost = 616.0
+income = 30.0
+jobs = 15
+state_capacity_cost = 13
+model_scene = ExtResource("5_lvl4")
 
 [resource]
 script = ExtResource("1_data")
@@ -14,12 +47,14 @@ display_name = "Büro"
 sort_order = 2
 cost = 200.0
 max_level = 4
+levels = Array[ExtResource("2_wupal")]([SubResource("Resource_eooa1"), SubResource("Resource_6tccg"), SubResource("Resource_cu5oh"), SubResource("Resource_vjvwo")])
 upgrade_cost = 280.0
 income = 12.0
 jobs = 6
 state_capacity_cost = 5
+state_capacity_per_level = PackedInt32Array()
+icon = ExtResource("6_icon")
 model_scene = ExtResource("2_lvl1")
 model_scene_per_level = Array[PackedScene]([ExtResource("2_lvl1"), ExtResource("3_lvl2"), ExtResource("4_lvl3"), ExtResource("5_lvl4")])
 model_scale = 0.12
-icon = ExtResource("6_icon")
 mesh_color = Color(0.45, 0.55, 0.75, 1)

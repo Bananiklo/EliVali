@@ -26,6 +26,7 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   `camera_pan_*` (WASD/Pfeile) und Bildschirmrand, Zoom per Mausrad und
   Magnify-Gesture. Pan wird auf die Gebietsgrenze geclampt (Extent vom
   `StateGround`), Zoom auf `min_zoom`/`max_zoom`. Alle Kennwerte `@export`.
+  Touch (HT-E21): siehe „Touch-Steuerung" weiter unten.
 
 ### Grid- & Bausystem (HT-E4)
 
@@ -122,6 +123,10 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
   - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung),
     `icon` (monochromes Menü-Icon aus `Assets/Icons/` für Bau-Karte und
     Gebäude-Panel, HT-64).
+  - Ausbaustufen (HT-E19): `levels: Array[BuildingLevelData]` – Preis und Wirkung
+    je Stufe explizit; die `get_*`-Getter lesen daraus. Siehe „Datengetriebene
+    Gebäude-Level-Tabellen (HT-E19)". Die Rohfelder oben bleiben als
+    Formel-Fallback.
 - **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
   `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
   `res://Data/Buildings/` (inkl. `.remap` für Exporte). API: `get_data(id)`
@@ -292,6 +297,127 @@ Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1
 
 Kein Balancing-Anspruch: alle Wachstumsraten, `max_level`-Werte und die
 Rathaus-Kapazitäten `[100, 250, 500, 850, 1300, 1900]` sind Platzhalter.
+
+> **Seit HT-E19** kommen die Stufenwerte primär aus einer expliziten Tabelle
+> (`BuildingData.levels`); die hier beschriebene Wachstumsformel
+> (`level_stat_growth`, `upgrade_cost_growth`) ist nur noch der Fallback für
+> Gebäude ohne Tabelle. Siehe „Datengetriebene Gebäude-Level-Tabellen (HT-E19)".
+
+### Datengetriebene Gebäude-Level-Tabellen (HT-E19)
+
+Statt die Stufenwerte aus einer Wachstumsformel abzuleiten, bekommt jeder
+Gebäudetyp eine explizite Tabelle: Preis **und** Wirkung jeder Ausbaustufe stehen
+direkt im Godot-Inspector und sind ohne Code anpassbar. Kein Balancing-Anspruch –
+nur die Datenstruktur; die Werte sind das bisherige Formel-Ergebnis, Stufe für
+Stufe eingetragen.
+
+- **`BuildingLevelData`** (`Scripts/Buildings/BuildingLevelData.gd`,
+  `extends Resource`) – Kennwerte **einer** Ausbaustufe, keine Logik (Muster wie
+  `BuildingData`). Alle Felder `@export`: `build_cost` (Platzier-Kosten, nur
+  Level 1 zählt), `upgrade_cost` (Kosten für den Sprung **auf** diese Stufe),
+  `income`, `population_capacity`, `jobs`, `knowledge`, `happiness`,
+  `state_capacity_cost`, `state_capacity_supply` (löst
+  `BuildingData.state_capacity_per_level` ab), optional `model_scene`.
+- **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`) – neues Feld
+  `@export var levels: Array[BuildingLevelData]` (Index 0 = Level 1). Ist die
+  Liste gefüllt, lesen die `get_*`-Getter (`get_income`, `get_jobs`,
+  `get_population_capacity`, `get_knowledge`, `get_happiness`,
+  `get_state_capacity_cost`) den zum `level` passenden Eintrag (Index geklemmt);
+  sonst rechnet die HT-E16-Formel weiter (Rückwärtskompatibilität, mit einmaliger
+  `push_warning`).
+  - `get_cost()` – Platzier-Kosten aus `levels[0].build_cost` (sonst `cost`).
+  - `get_next_upgrade_cost()` – `levels[level].upgrade_cost` (Preis für die
+    nächste Stufe).
+  - `get_state_capacity_supply()` / `is_supply_building()` – gelieferte Kapazität
+    bzw. Versorgungsbau-Erkennung aus der Tabelle (Fallback: die Alt-Liste
+    `state_capacity_per_level`).
+  - `effective_max_level()` – `levels.size()`, sonst das `max_level`-Feld;
+    `can_upgrade()` und die Panel-Anzeige richten sich danach.
+  - `level_data(level)` – geklemmter Tabelleneintrag oder `null` (dann Formel).
+- **Konsumenten auf die Getter umgestellt:** `Building.get_cost()`,
+  `BuildController` (Platzier-Kosten & -Kapazität, „höchste Stufe"-Meldung),
+  `BuildCard`, `BuildMenu`, `PlacementBar`, `BuildingPanel` (Stufenanzeige,
+  Staatskapazität), `ProgressionManager` (`sum_capacity_supply`,
+  `town_hall_level`).
+- **`Data/Buildings/*.tres`** – alle 6 Gebäude tragen jetzt eine `levels`-Tabelle
+  mit einem Eintrag je `max_level`. Werte = bisheriges Formel-Ergebnis
+  (Upgrade-Preise auf ganze Beträge gerundet). Das Rathaus führt seine
+  Kapazität je Stufe in `state_capacity_supply`. Die Roh-Basisfelder (`income`,
+  `jobs`, …) bleiben als Formel-Fallback-Saat erhalten.
+- Reine Helfer / Tests: `BuildingUpgradeTest` (Tabellen-Lookup, Index-Klemmung,
+  Upgrade-Preise, Kapazitäts-Delta, Versorgung, Formel-Fallback bei leerer
+  Tabelle), `BuildingRegistryTest` (`_test_level_tables`: Tabellenlänge je
+  Gebäude, `get_cost` = Level-1-`build_cost`, nicht fallende Getter je Stufe).
+
+Kein Balancing-Anspruch: alle Tabellenwerte sind die übertragenen
+Platzhalter-Formelwerte, jetzt pro Stufe direkt editierbar.
+
+### Touch-Steuerung (HT-E21)
+
+Kamera und Bau-Interaktion sind fingertauglich: Ein-Finger-Pan,
+Zwei-Finger-Pinch-Zoom und Tap / Long-Press statt Maus und Hover. Die
+Maus-Emulation aus Touch ist projektweit **aus**
+(`project.godot`, `input_devices/pointing/emulate_mouse_from_touch=false`),
+darum behandeln `CameraRig` und `BuildController` Finger explizit; der Maus-Pfad
+bleibt für Editor und Desktop erhalten.
+
+- **`CameraRig`** (HT-81 / HT-82) – führt in `_touch_points` Buch über die
+  aktiven Finger:
+  - **Ein-Finger-Drag** pannt (`InputEventScreenDrag`, genau ein Finger):
+    ground-locked über `_ground_point()` (Kamerastrahl ∩ Ebene y = 0) – der
+    Weltpunkt unter dem Finger bleibt unter dem Finger, damit stimmt die
+    Empfindlichkeit bei jedem Zoom. `touch_pan_sensitivity` (`@export`) skaliert
+    zusätzlich. Der Clamp auf `StateGround.get_area_extent()` bleibt. WASD /
+    Edge-Scroll (`_update_pan`) unverändert.
+  - **Zwei-Finger-Pinch** zoomt (`_pinch_from_touch`): Verhältnis der
+    Fingerabstände (`pinch_zoom_ratio`, rein/getestet) auf `_target_zoom`,
+    direkt angewandt (umgeht die Zoom-Glättung, damit der Pinch am Finger
+    klebt). Zoom-zu-Punkt: das Rig wird um die Verschiebung des Bodenpunkts
+    unter dem Pinch-Mittelpunkt nachgezogen. `touch_zoom_sensitivity` (`@export`,
+    Exponent auf das Verhältnis). Mausrad und Magnify-Gesture bleiben parallel.
+  - Drag über UI pannt nicht: Panels (`mouse_filter = STOP`) fangen den Touch
+    vor `_unhandled_input` ab, der transparente `overlay_root` lässt ihn durch.
+- **`BuildController`** (HT-83) – Touch-Zustandsautomat in `_unhandled_input`:
+  - **Tap** (Finger unter `tap_slop_px` bewegt, vor Ablauf von
+    `long_press_seconds` losgelassen) = derselbe Pfad wie ein Linksklick
+    (`_on_primary_click`): wählen / Zielzelle setzen / abwählen. „Tap ins Leere"
+    hebt die Auswahl auf.
+  - **Long-Press** (Finger ruhig, `long_press_seconds` überschritten) auf ein
+    Gebäude → `select_building_at` + Signal `context_requested(building,
+    screen_position)`.
+  - **Drag** über `tap_slop_px` verwirft Tap und Long-Press – die Geste gehört
+    der Kamera. Ein zweiter Finger (Pinch) verwirft sie ebenfalls.
+  - Helfer `is_tap(travel_px, slop_px)` (rein/getestet).
+  - Hover-Highlight nur bei Maus: `_pointer_is_touch` kippt bei Touch-Events auf
+    `true` (bei Maus-Motion/-Button zurück); auf Touch trägt das Platzier-Overlay
+    (HT-65) die Bestätigung.
+- **`ContextMenu`** (`Scenes/UI/ContextMenu.tscn` + `Scripts/UI/ContextMenu.gd`,
+  `class_name BuildContextMenu`, `extends CanvasLayer`) – kleines Overlay am
+  Finger als Touch-Äquivalent zum Rechtsklick-Menü. Bietet **Ausbauen** und
+  **Abreißen** (Abriss-Button aus bei `demolishable == false`, Ausbauen-Button
+  gesperrt/„Höchste Stufe" nach `can_upgrade()`), kennt aber keine Bau-Regeln –
+  es meldet per Signal `upgrade_requested` / `demolish_requested`. Ganzflächige
+  fangende Ebene dahinter: ein Tipp daneben schließt. Ebene 15 (über HUD/Panels,
+  unter Modals).
+- **`GameUi`** verdrahtet das Menü wie die anderen Bau-Panels: auf
+  `context_requested` blendet es das Gebäude-Panel aus und öffnet das
+  Kontextmenü; nach einer Aktion stellt `_restore_after_context()` den
+  passenden Zustand des unteren Rands wieder her (Panel bei bestehender
+  Auswahl, sonst Bau-Leiste).
+- **Nebenkorrektur** durch die abgeschaltete Emulation: `RateStrip`,
+  `SkillTree`, `TaxPanel` reagierten bisher nur auf `InputEventMouseButton` –
+  jetzt über den neuen Helfer `UiBuild.is_primary_press(event)` (Linksklick
+  **oder** Finger-Tipp) auch auf Touch.
+- Tests: `TouchInputTest` (reine Helfer `pinch_zoom_ratio` / `is_tap`; in der
+  echten `World.tscn` synthetische `InputEventScreenTouch`/`Drag` → Pinch rückt
+  die Kamera näher, ein Drag wählt nichts aus – der Boden-Raycast des Taps ist
+  headless nicht prüfbar). `GameUiTest._test_context_menu` prüft die
+  Menü-Verdrahtung (öffnen, Ausbauen/Abreißen denselben Controller-Weg,
+  Zustandswechsel des unteren Rands).
+
+Kein Balancing-Anspruch: `touch_pan_sensitivity`, `touch_zoom_sensitivity`,
+`long_press_seconds` (0,45 s) und `tap_slop_px` (12 px) sind Platzhalter als
+`@export`.
 
 ## Säule „Wirtschaft"
 
@@ -751,6 +877,17 @@ Platzhalter in den `.tres`.
 - **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
   Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
   vorbereitete `requires`-Feld.
+- **Datengetriebene Gebäude-Level-Tabellen (HT-E19):** umgesetzt – siehe
+  Abschnitt „Datengetriebene Gebäude-Level-Tabellen (HT-E19)" unter der Säule
+  „Bauen". `BuildingLevelData` + `BuildingData.levels` lösen die
+  Wachstumsformel ab (die bleibt Fallback). Offen: die Roh-Basisfelder auf
+  `BuildingData` ließen sich langfristig entfernen, sobald der Fallback nicht
+  mehr gebraucht wird.
+- **Spielstand & Pause (HT-E20):** umgesetzt – siehe Abschnitt „Spielstand &
+  Pause (HT-E20)". Escape-Menü, JSON-Spielstand (`GameState` + Gebäude + Skills)
+  und Auto-Load beim Start stehen. Offen: Auto-Speichern beim Fenster-Schließen,
+  ein „Neues Spiel"-Weg (aktuell `SaveManager.delete_save()`), mehrere
+  Speicherplätze.
 
 ## Spiel-UI
 
@@ -1008,6 +1145,80 @@ Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
 Spiel-UI, unter dem DebugOverlay.
 
+## Spielstand & Pause (HT-E20)
+
+Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, **Jetzt speichern**,
+**Speichern & Beenden** und **Neues Spiel**. Der Spielstand liegt als lesbares
+JSON, wird in festem Takt automatisch geschrieben und beim nächsten Start
+automatisch geladen – das Spiel läuft dann echt weiter.
+
+- **`SaveManager`** (Autoload, `Scripts/Core/SaveManager.gd`,
+  `class_name SaveLedger`) – Serialisierung, kennt die Szene nicht.
+  - Ablage: `user://savegame.json` (bewusst kein Binärformat – Werte lassen sich
+    zur Not von Hand nachschauen). `SAVE_VERSION` als Migrations-Anker.
+  - **Atomares Schreiben:** erst vollständig nach `user://savegame.json.tmp`, dann
+    per `DirAccess.rename` an die eigentliche Stelle. Ein Absturz mitten im
+    Speichern trifft nur die Zwischendatei, der letzte gültige Stand bleibt heil.
+  - Gespeichert: die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung,
+    Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
+    Ursprungszelle, Ausbaustufe), die gekauften Skill-ids. Alles Abgeleitete
+    (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
+    Laden über `GridManager.cell_changed` von selbst wieder ab.
+  - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
+    `delete_save()`, `register_world(world)`.
+  - **Auto-Save:** `_ready()` startet einen `Timer`
+    (`AUTOSAVE_INTERVAL_SECONDS`, Standard 60 s); zusätzlich speichert
+    `_notification()` bei `NOTIFICATION_WM_CLOSE_REQUEST` (Fenster zu),
+    `NOTIFICATION_APPLICATION_PAUSED` (Mobile-Hintergrund) und
+    `NOTIFICATION_WM_GO_BACK_REQUEST` (Android-Zurück). `process_mode = ALWAYS`,
+    damit der Takt im Pause-Menü weiterläuft. Ein `_loading`-Flag verhindert, dass
+    Auto-Save oder Beenden-Signal mitten im Laden/Neustart schreiben; ohne
+    registrierte Welt (`_world == null`) passiert ohnehin nichts.
+  - Lade-Reihenfolge: erst die Ressourcen (`_apply_game_state`), dann die Skills
+    (`_apply_skills`), dann der Gebäude-Aufbau, zuletzt `state_level` hart gesetzt
+    (der Aufbau kann es über die Rathaus-Stufe nur anheben, HT-51).
+  - **`new_game()`** (HT-80) – `delete_save()` + `GameState.reset_state()` +
+    `_apply_skills([])` (Multiplikatoren zurück auf 1.0) +
+    `BuildController.reset_to_new_game()`. Danach ist der Zustand identisch zu
+    einem echten Erststart ohne Spielstand.
+  - Reine, seiteneffektfreie Helfer (in `SaveManagerTest`): `build_payload`,
+    `encode_payload` / `decode_payload` (JSON, verträgt kaputte Eingaben),
+    `building_entry`, `entry_origin`.
+- **`BuildController`** – meldet sich über `register_world(self)` an. Im `_ready`:
+  gibt es einen Spielstand, ruft es `SaveManager.load_game()`, sonst
+  `_place_initial_town_hall()`. Neue Methoden für den SaveManager:
+  - `capture_buildings()` – serialisierbare Liste aller Gebäude
+    (`_origin_cell_of()` liefert die kleinste belegte Zelle).
+  - `rebuild_from_save(entries)` – über `_clear_all_buildings()` (räumt
+    Auswahl/Platzier-Modus und alle Gebäude ab, `reset_grid`) und baut sie neu
+    auf; Rathaus als 2×2 (`_footprint_for`), Level vor dem `add_child` gesetzt.
+  - `reset_to_new_game()` – `_clear_all_buildings()` + `_place_initial_town_hall()`.
+- **`SkillManager.restore_purchased(ids)`** – setzt die gekauften Skills ohne
+  Ressourcenabzug/Voraussetzungsprüfung und baut `_effect_totals` samt der
+  Ziel-Multiplikatoren komplett neu auf (kein Doppeln bei erneutem Laden). Eine
+  leere Liste setzt alles auf „nichts gekauft, Multiplikatoren 1.0".
+- **`PauseMenu`** (Autoload, `Scenes/UI/PauseMenu.tscn` +
+  `Scripts/UI/PauseMenu.gd`, `class_name PauseMenuUI`, `extends CanvasLayer`) –
+  Vollbild-Overlay, code-gebaut aus `UiBuild`/`UiTokens` (Style-Guide gilt
+  automatisch). `process_mode = ALWAYS`, damit Escape und die Buttons im
+  pausierten Baum weiter reagieren. `open()` setzt `get_tree().paused = true`,
+  `resume()` hebt beides auf. Escape auf ein offenes Skill-Tree hat Vorrang.
+  Ebene 80 (über Skill-Tree, unter Toasts).
+  - Aktionen: **Weiter** (`resume`), **Jetzt speichern** (`SaveManager.save_game()`,
+    Menü bleibt offen, Toast als Rückmeldung), **Speichern & Beenden**
+    (`save_game()` + `get_tree().quit()`), **Neues Spiel** (`danger_button`).
+  - **Neues Spiel** ist zweistufig: der erste Klick zeigt in derselben Fläche
+    einen Warnhinweis mit **Abbrechen** / **Spielstand löschen & neu starten**;
+    erst dieser zweite Klick ruft `SaveManager.new_game()`. Escape wirkt in der
+    Bestätigung wie „Abbrechen".
+- **`project.godot`** – Autoloads `SaveManager`, `PauseMenu`.
+
+Tests: `SaveManagerTest` (reine Serialisierung) und `SaveRoundTripTest`
+(speichern → Zustand verändern → laden gegen die echte `World.tscn`: Grid,
+Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart).
+
+Kein Balancing-Anspruch – reines Infrastruktur-Feature.
+
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
@@ -1042,8 +1253,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Fabrik am meisten; Rathaus-Flags `player_buildable` / `demolishable` = false,
   HT-E17; Freischalt-Stufen `unlock_level`, HT-E15; Upgrade-Aufbau HT-E16:
   `max_level >= 2`, jedes Gebäude ausbaubar, Level-Modelle passen zu `max_level`,
-  Rathaus-Kapazität je Stufe, skalierte Getter steigen mit dem Level), Verhalten
-  bei unbekannter `id`.
+  Rathaus-Kapazität je Stufe, skalierte Getter steigen mit dem Level; HT-E19:
+  jede der 6 `.tres` hat eine `levels`-Tabelle mit einem Eintrag je Ausbaustufe,
+  `get_cost` = Level-1-`build_cost`, Getter fallen über die Stufen nicht),
+  Verhalten bei unbekannter `id`.
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
@@ -1096,7 +1309,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Kapazitäts-Mehrbedarf des nächsten Levels (`capacity_cost_delta_for_next_level`),
   der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
   (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
-  (Level + `upgraded`-Signal).
+  (Level + `upgraded`-Signal). HT-E19: der Tabellen-Lookup (`levels`), die
+  Index-Klemmung an den Rändern, die Upgrade-Preise je Stufe, der
+  Kapazitäts-Delta und die Versorgung aus der Tabelle sowie der Formel-Fallback
+  bei leerer `levels`-Liste.
 - `Tests/GameUiTest.gd` – die Spiel-UI (HT-E18 / HT-62–HT-71). Zwei Teile:
   reine Helfer ohne Szenenbaum (`UiFormat` in allen Grenzfällen, das Einrasten
   der Steuersatz-Stufen `snap_tax_rate`, die neuen Theme-Variationen, jede neue
@@ -1110,6 +1326,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Abriss-Button) sowie Steuer-Panel, Skill-Tree und die Toast-Stapelung.
   Braucht einen verarbeiteten Frame, weil `_ready` in einem `SceneTree`-Skript
   erst nach `_initialize` läuft – deshalb prüft der Test in `_process`.
+- `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der
+  JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude bleiben
+  erhalten), abweisende Behandlung von kaputtem/leerem Text und JSON-Arrays, die
+  vier Payload-Schlüssel, der Gebäude-Eintrag hin und zurück
+  (`building_entry` / `entry_origin`) und `entry_origin` an fehlenden/zu kurzen
+  Zell-Werten.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße
@@ -1118,5 +1340,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Akzentfarbe), die Instanziierbarkeit jeder Kit-Szene inkl. Touch-Mindesthöhe
   der Buttons, `KitStatChip.set_value` / `icon_texture` und die Vollzähligkeit
   plus Ladbarkeit des Icon-Satzes.
+- `Tests/TouchInputTest.gd` – Touch-Steuerung (HT-E21 / HT-81–HT-83): die reinen
+  Helfer `CameraRig.pinch_zoom_ratio` und `BuildController.is_tap`; in der echten
+  `World.tscn` synthetische `InputEventScreenTouch`/`Drag` durch den Viewport –
+  ein Zwei-Finger-Spreizen rückt die Kamera näher, ein Ein-Finger-Drag über den
+  Slop wählt nichts aus. Der Boden-Raycast des Taps ist headless nicht prüfbar
+  und wird mit Hinweis übersprungen.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

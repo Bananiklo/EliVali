@@ -1,13 +1,62 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=9 format=3]
+[gd_resource type="Resource" script_class="BuildingData" format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="PackedScene" uid="uid://bfky8jcvnnapw" path="res://Scenes/Buildings/HausLvl1.glb" id="2_lvl1"]
-[ext_resource type="PackedScene" uid="uid://dslkuwdyffvw1" path="res://Scenes/Buildings/hauslvl2.glb" id="3_lvl2"]
-[ext_resource type="PackedScene" uid="uid://dwttf8ag80mtb" path="res://Scenes/Buildings/hauslvl3.glb" id="4_lvl3"]
-[ext_resource type="PackedScene" uid="uid://b6p4dspbd1mvi" path="res://Scenes/Buildings/hauslvl4.glb" id="5_lvl4"]
-[ext_resource type="PackedScene" uid="uid://drhfght12ke4c" path="res://Scenes/Buildings/hauslvl5.glb" id="6_lvl5"]
-[ext_resource type="PackedScene" uid="uid://ncw7tkhnfu7i" path="res://Scenes/Buildings/hauslvl6.glb" id="7_lvl6"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_83ah8"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/HausLvl1.glb" id="2_lvl1"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl2.glb" id="3_lvl2"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl3.glb" id="4_lvl3"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl4.glb" id="5_lvl4"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl5.glb" id="6_lvl5"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl6.glb" id="7_lvl6"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/house.svg" id="8_icon"]
+
+[sub_resource type="Resource" id="Resource_8h040"]
+script = ExtResource("2_83ah8")
+build_cost = 100.0
+population_capacity = 8
+happiness = 1.0
+state_capacity_cost = 3
+model_scene = ExtResource("2_lvl1")
+
+[sub_resource type="Resource" id="Resource_i05q0"]
+script = ExtResource("2_83ah8")
+upgrade_cost = 150.0
+population_capacity = 12
+happiness = 1.0
+state_capacity_cost = 5
+model_scene = ExtResource("3_lvl2")
+
+[sub_resource type="Resource" id="Resource_5uh1j"]
+script = ExtResource("2_83ah8")
+upgrade_cost = 240.0
+population_capacity = 16
+happiness = 1.0
+state_capacity_cost = 6
+model_scene = ExtResource("4_lvl3")
+
+[sub_resource type="Resource" id="Resource_hgf88"]
+script = ExtResource("2_83ah8")
+upgrade_cost = 330.0
+population_capacity = 20
+happiness = 1.0
+state_capacity_cost = 8
+model_scene = ExtResource("5_lvl4")
+
+[sub_resource type="Resource" id="Resource_fkewg"]
+script = ExtResource("2_83ah8")
+upgrade_cost = 420.0
+population_capacity = 24
+happiness = 1.0
+state_capacity_cost = 9
+model_scene = ExtResource("6_lvl5")
+
+[sub_resource type="Resource" id="Resource_a1rf0"]
+script = ExtResource("2_83ah8")
+upgrade_cost = 510.0
+population_capacity = 28
+happiness = 1.0
+state_capacity_cost = 11
+model_scene = ExtResource("7_lvl6")
 
 [resource]
 script = ExtResource("1_data")
@@ -16,12 +65,14 @@ display_name = "Haus"
 sort_order = 1
 cost = 100.0
 max_level = 6
+levels = Array[ExtResource("2_83ah8")]([SubResource("Resource_8h040"), SubResource("Resource_i05q0"), SubResource("Resource_5uh1j"), SubResource("Resource_hgf88"), SubResource("Resource_fkewg"), SubResource("Resource_a1rf0")])
 upgrade_cost = 150.0
 population_capacity = 8
 happiness = 1.0
 state_capacity_cost = 3
+state_capacity_per_level = PackedInt32Array()
+icon = ExtResource("8_icon")
 model_scene = ExtResource("2_lvl1")
 model_scene_per_level = Array[PackedScene]([ExtResource("2_lvl1"), ExtResource("3_lvl2"), ExtResource("4_lvl3"), ExtResource("5_lvl4"), ExtResource("6_lvl5"), ExtResource("7_lvl6")])
 model_scale = 0.18
-icon = ExtResource("8_icon")
 mesh_color = Color(0.55, 0.78, 0.85, 1)

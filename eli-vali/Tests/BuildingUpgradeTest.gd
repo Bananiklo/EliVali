@@ -1,6 +1,8 @@
 extends SceneTree
-## Selbsttest der Gebäude-Upgrades (HT-E16): Level-Kurve, Upgrade-Kosten,
-## skalierte Kennwert-Getter und die reine Zustandsänderung in `Building.upgrade()`.
+## Selbsttest der Gebäude-Upgrades (HT-E16 / HT-E19): explizite Level-Tabellen
+## (`BuildingData.levels`), Index-Klemmung, Upgrade-Kosten je Stufe, der
+## Formel-Fallback bei leerer Tabelle und die reine Zustandsänderung in
+## `Building.upgrade()`.
 ##
 ## Ausführen:
 ##   Godot --headless --script res://Tests/BuildingUpgradeTest.gd
@@ -24,6 +26,13 @@ func _initialize() -> void:
 	_test_model_scene_fallback()
 	_test_level_visual_scale()
 	_test_building_upgrade()
+	# HT-E19 – explizite Level-Tabellen.
+	_test_levels_table_lookup()
+	_test_levels_index_clamp()
+	_test_levels_upgrade_cost()
+	_test_levels_capacity_delta()
+	_test_levels_supply()
+	_test_formula_fallback_on_empty_table()
 
 	if _failures == 0:
 		print("BuildingUpgradeTest: alle Checks bestanden.")
@@ -134,6 +143,104 @@ func _test_level_visual_scale() -> void:
 	_check(is_equal_approx(data.level_visual_scale(), 1.0), "Level 1 -> 1.0")
 	data.level = 3
 	_check(is_equal_approx(data.level_visual_scale(), 1.2), "Level 3 -> 1.2")
+
+
+## --- HT-E19: explizite Level-Tabellen ----------------------------------------
+
+## BuildingData mit einer expliziten 3-Stufen-Tabelle (Preis UND Wirkung je
+## Stufe direkt gesetzt, keine Formel).
+func _make_table_data() -> BuildingData:
+	var data := BuildingData.new()
+
+	var l1 := BuildingLevelData.new()
+	l1.build_cost = 100.0
+	l1.income = 10.0
+	l1.jobs = 4
+	l1.population_capacity = 8
+	l1.state_capacity_cost = 3
+
+	var l2 := BuildingLevelData.new()
+	l2.upgrade_cost = 150.0
+	l2.income = 16.0
+	l2.jobs = 6
+	l2.population_capacity = 12
+	l2.state_capacity_cost = 5
+
+	var l3 := BuildingLevelData.new()
+	l3.upgrade_cost = 240.0
+	l3.income = 22.0
+	l3.jobs = 8
+	l3.population_capacity = 16
+	l3.state_capacity_cost = 6
+
+	data.levels = [l1, l2, l3]
+	return data
+
+
+## Die Getter lesen Preis und Wirkung aus dem zum Level passenden Tabelleneintrag.
+func _test_levels_table_lookup() -> void:
+	var data := _make_table_data()
+	data.level = 1
+	_check(is_equal_approx(data.get_cost(), 100.0), "get_cost = build_cost der Level-1-Zeile")
+	_check(is_equal_approx(data.get_income(), 10.0), "Einkommen aus der Tabelle (Level 1)")
+	_check(data.get_jobs() == 4, "Jobs aus der Tabelle (Level 1)")
+	_check(data.effective_max_level() == 3, "effective_max_level = Tabellenlaenge")
+	data.level = 2
+	_check(is_equal_approx(data.get_income(), 16.0), "Einkommen aus der Tabelle (Level 2)")
+	_check(data.get_population_capacity() == 12, "Wohnraum aus der Tabelle (Level 2)")
+	_check(data.get_state_capacity_cost() == 5, "Kapazitaetsbedarf aus der Tabelle (Level 2)")
+
+
+## Levels außerhalb der Tabelle werden auf den ersten bzw. letzten Eintrag geklemmt.
+func _test_levels_index_clamp() -> void:
+	var data := _make_table_data()
+	data.level = 99
+	_check(is_equal_approx(data.get_income(), 22.0), "Level ueber Tabellenende -> letzter Eintrag")
+	data.level = 0
+	_check(is_equal_approx(data.get_income(), 10.0), "Level unter 1 -> erster Eintrag")
+
+
+## `get_next_upgrade_cost()` ist der `upgrade_cost` der jeweils nächsten Zeile;
+## `can_upgrade()` endet an der Tabellenlänge.
+func _test_levels_upgrade_cost() -> void:
+	var data := _make_table_data()
+	data.level = 1
+	_check(is_equal_approx(data.get_next_upgrade_cost(), 150.0), "Upgrade 1->2 = levels[1].upgrade_cost")
+	_check(data.can_upgrade(), "Level 1 von 3 -> ausbaubar")
+	data.level = 2
+	_check(is_equal_approx(data.get_next_upgrade_cost(), 240.0), "Upgrade 2->3 = levels[2].upgrade_cost")
+	data.level = 3
+	_check(not data.can_upgrade(), "auf Tabellen-Maximum -> nicht ausbaubar")
+
+
+## Der Kapazitäts-Mehrbedarf des nächsten Levels kommt ebenfalls aus der Tabelle.
+func _test_levels_capacity_delta() -> void:
+	var data := _make_table_data()
+	data.level = 1
+	_check(data.capacity_cost_delta_for_next_level() == 2, "3 -> 5 aus der Tabelle, Delta 2")
+
+
+## Versorgung je Stufe (`state_capacity_supply`) und Versorgungsbau-Erkennung.
+func _test_levels_supply() -> void:
+	var data := _make_table_data()
+	_check(not data.is_supply_building(), "ohne supply -> kein Versorgungsbau")
+	data.levels[0].state_capacity_supply = 100
+	data.levels[1].state_capacity_supply = 250
+	data.levels[2].state_capacity_supply = 500
+	_check(data.is_supply_building(), "supply > 0 -> Versorgungsbau")
+	data.level = 2
+	_check(data.get_state_capacity_supply() == 250, "Versorgung aus der Tabelle (Level 2)")
+
+
+## Ohne Tabelle rechnet weiterhin die HT-E16-Wachstumsformel (Rückwärtskompatibilität).
+func _test_formula_fallback_on_empty_table() -> void:
+	var data := _make_data()
+	data.income = 30.0
+	data.upgrade_cost = 100.0
+	data.level = 2
+	_check(data.levels.is_empty(), "keine Tabelle gesetzt")
+	_check(is_equal_approx(data.get_income(), 45.0), "Fallback-Formel: Einkommen Level 2 (+50 %)")
+	_check(is_equal_approx(data.get_next_upgrade_cost(), 160.0), "Fallback-Formel: Upgrade-Preis Level 2")
 
 
 ## `Building.upgrade()` erhöht das Level und meldet die neue Stufe per Signal.
