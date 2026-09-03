@@ -327,9 +327,9 @@ func get_placement_status() -> StringName:
 		return PLACEMENT_OCCUPIED
 	if _placement_data.unlock_level > _game_state.state_level:
 		return PLACEMENT_LOCKED
-	if not _economy.can_afford(_placement_data.cost):
+	if not _economy.can_afford(_placement_data.get_cost()):
 		return PLACEMENT_NO_MONEY
-	if not _progression.has_capacity_for(_placement_data.state_capacity_cost):
+	if not _progression.has_capacity_for(_placement_data.get_state_capacity_cost()):
 		return PLACEMENT_NO_CAPACITY
 	return PLACEMENT_OK
 
@@ -362,7 +362,7 @@ func confirm_placement() -> bool:
 
 	# Erst nach erfolgreicher Belegung abbuchen; die Prüfung oben stellt sicher,
 	# dass das Geld reicht.
-	_economy.spend(_placement_data.cost)
+	_economy.spend(_placement_data.get_cost())
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
 	return true
@@ -406,11 +406,11 @@ func _notify_placement_blocked(status: StringName) -> void:
 		PLACEMENT_LOCKED:
 			_toast.show_message("%s braucht Staatslevel %d" % [name_text, _placement_data.unlock_level])
 		PLACEMENT_NO_MONEY:
-			_toast.show_message("Nicht genug Geld für %s (%.0f)" % [name_text, _placement_data.cost])
+			_toast.show_message("Nicht genug Geld für %s (%.0f)" % [name_text, _placement_data.get_cost()])
 		PLACEMENT_NO_CAPACITY:
 			_toast.show_message(
 				"Nicht genug Staatskapazität für %s (%d)"
-				% [name_text, _placement_data.state_capacity_cost]
+				% [name_text, _placement_data.get_state_capacity_cost()]
 			)
 		_:
 			_toast.show_message("Zuerst ein freies Feld antippen")
@@ -488,7 +488,7 @@ func upgrade_selected() -> bool:
 
 	var data := building.data
 	if not data.can_upgrade():
-		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.max_level])
+		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.effective_max_level()])
 		return false
 
 	var price := data.get_next_upgrade_cost()

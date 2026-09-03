@@ -57,7 +57,7 @@ func _ready() -> void:
 ## Baukosten dieses Gebäudes (0, wenn keine Daten gesetzt sind). Der
 ## BuildController nutzt den Wert für die Abriss-Erstattung.
 func get_cost() -> float:
-	return _data.cost if _data != null else 0.0
+	return _data.get_cost() if _data != null else 0.0
 
 
 ## Baut das Gebäude eine Stufe aus (HT-E16): erhöht `data.level`, baut die

@@ -333,14 +333,15 @@ static func sum_capacity_cost(buildings: Array) -> int:
 
 
 ## Summe der gelieferten Staatskapazität einer Gebäudeliste (HT-46/#62): pro
-## Gebäude der zum `level` passende Eintrag aus `state_capacity_per_level`.
-## Gebäude ohne Einträge (Nicht-Versorgungsbauten) liefern 0.
+## Gebäude der zur aktuellen Stufe passende Wert (`BuildingData.get_state_capacity_supply()`
+## – aus der Level-Tabelle HT-E19 oder der Alt-Liste `state_capacity_per_level`).
+## Gebäude ohne Versorgung (Nicht-Versorgungsbauten) liefern 0.
 static func sum_capacity_supply(buildings: Array) -> int:
 	var total: int = 0
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += capacity_for_level(building.data.state_capacity_per_level, building.data.level)
+			total += building.data.get_state_capacity_supply()
 	return total
 
 
@@ -363,14 +364,14 @@ static func can_place(used: int, max_capacity: int, additional_cost: int) -> boo
 # --- Reine Helfer: Staatslevel (HT-E15) ----------------------------------
 
 ## `level` des Regierungssitzes in einer Gebäudeliste, sonst 0. Regierungssitz =
-## Versorgungsbau (nicht-leeres `state_capacity_per_level`, gleiches Kriterium
-## wie bei der Staatskapazität). Mehrere -> das höchste Level zählt.
+## Versorgungsbau (`BuildingData.is_supply_building()`, gleiches Kriterium wie bei
+## der Staatskapazität). Mehrere -> das höchste Level zählt.
 static func town_hall_level(buildings: Array) -> int:
 	var best: int = 0
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null \
-				and not building.data.state_capacity_per_level.is_empty():
+				and building.data.is_supply_building():
 			best = maxi(best, building.data.level)
 	return best
 

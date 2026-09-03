@@ -41,7 +41,16 @@ class_name BuildingData
 ## Höchste erreichbare Ausbaustufe (HT-E16). `can_upgrade()` sperrt den Ausbau
 ## darüber. Die Versorgungs- und Modell-Listen (`state_capacity_per_level`,
 ## `model_scene_per_level`) sollten so viele Einträge haben wie es Level gibt.
+## Ist `levels` (HT-E19) gefüllt, zählt dessen Länge – siehe `effective_max_level()`.
 @export var max_level: int = 3
+
+## Explizite Kennwert-Tabelle je Ausbaustufe (HT-E19). Index 0 = Level 1. Ist die
+## Liste gefüllt, lesen die `get_*`-Getter Preis UND Wirkung direkt aus dem zum
+## `level` passenden Eintrag – die Wachstumsformel (`level_stat_growth`,
+## `upgrade_cost_growth`) wird dann NICHT mehr genutzt. So stehen alle Stufenwerte
+## klar im Inspector, statt aus einer Formel zu folgen. Bleibt die Liste leer,
+## greift als Rückwärtskompatibilität die Formel (mit einmaliger Warnung).
+@export var levels: Array[BuildingLevelData] = []
 
 ## Kosten für den nächsten Upgrade-Schritt (Level 1 → 2). Für höhere Stufen
 ## wächst der Preis über `upgrade_cost_growth` – siehe `get_next_upgrade_cost()`.
@@ -138,10 +147,17 @@ class_name BuildingData
 @export var mesh_color: Color = Color(0.62, 0.62, 0.66)
 
 
-# --- Upgrades (HT-E16) -------------------------------------------------------
+# --- Upgrades (HT-E16 / HT-E19) --------------------------------------------
 # Die Fach-Systeme lesen die laufenden Kennwerte über diese Getter statt direkt
-# aus den Rohfeldern, damit die Ausbaustufe (`level`) die Werte skaliert, ohne
-# dass die Katalog-Basiswerte verändert werden.
+# aus den Rohfeldern. Ist `levels` (HT-E19) gefüllt, kommt jeder Wert aus dem zum
+# `level` passenden Tabelleneintrag; sonst skaliert die Wachstumsformel aus HT-E16
+# die Katalog-Basiswerte (Rückwärtskompatibilität).
+
+## Einmalige Warnung, sobald ein Getter mangels `levels`-Tabelle auf die
+## Wachstumsformel zurückfällt (HT-E19). Wird pro Resource-Instanz nur einmal
+## ausgegeben, damit die Konsole nicht bei jedem Tick zuläuft.
+var _formula_fallback_warned: bool = false
+
 
 ## Lineare Level-Kurve: `base · (1 + (level-1) · growth)`. Seiteneffektfrei und
 ## damit ohne Autoload testbar; `level < 1` zählt wie Level 1.
@@ -149,23 +165,71 @@ static func scaled_by_level(base: float, building_level: int, growth: float) -> 
 	return base * (1.0 + float(maxi(building_level, 1) - 1) * growth)
 
 
+## Höchste erreichbare Stufe: die Länge der `levels`-Tabelle, sonst das
+## gepflegte `max_level`-Feld (HT-E19).
+func effective_max_level() -> int:
+	return levels.size() if not levels.is_empty() else max_level
+
+
+## Tabelleneintrag für ein 1-basiertes Level, auf die Tabellenlänge geklemmt.
+## `null`, wenn keine Tabelle hinterlegt ist – dann greift die Formel.
+func level_data(building_level: int) -> BuildingLevelData:
+	if levels.is_empty():
+		return null
+	return levels[clampi(building_level - 1, 0, levels.size() - 1)]
+
+
+func _warn_formula_fallback() -> void:
+	if _formula_fallback_warned:
+		return
+	_formula_fallback_warned = true
+	push_warning(
+		"BuildingData '%s': keine levels-Tabelle (HT-E19) – nutze die Wachstumsformel als Fallback."
+		% id
+	)
+
+
+## Einmalige Baukosten auf Level 1: aus der Tabelle (`levels[0].build_cost`),
+## sonst aus dem `cost`-Feld. Der BuildController zieht den Wert beim Platzieren
+## ab und erstattet einen Anteil beim Abriss.
+func get_cost() -> float:
+	var first := level_data(1)
+	return first.build_cost if first != null else cost
+
+
 ## Laufendes Einkommen auf der aktuellen Ausbaustufe.
 func get_income() -> float:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.income
+	_warn_formula_fallback()
 	return scaled_by_level(income, level, level_stat_growth)
 
 
 ## Arbeitsplätze auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
 func get_jobs() -> int:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.jobs
+	_warn_formula_fallback()
 	return int(round(scaled_by_level(jobs, level, level_stat_growth)))
 
 
 ## Wohnkapazität auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
 func get_population_capacity() -> int:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.population_capacity
+	_warn_formula_fallback()
 	return int(round(scaled_by_level(population_capacity, level, level_stat_growth)))
 
 
 ## Wissensproduktion auf der aktuellen Ausbaustufe.
 func get_knowledge() -> float:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.knowledge
+	_warn_formula_fallback()
 	return scaled_by_level(knowledge, level, level_stat_growth)
 
 
@@ -173,36 +237,84 @@ func get_knowledge() -> float:
 ## gerundet). Ein Upgrade macht ein Gebäude also nicht nur stärker, sondern auch
 ## „hungriger" – bewusst ein Teil des Puzzles.
 func get_state_capacity_cost() -> int:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.state_capacity_cost
+	_warn_formula_fallback()
 	return int(round(scaled_by_level(state_capacity_cost, level, level_stat_growth)))
 
 
-## Beitrag zur Zufriedenheit. Bewusst NICHT level-skaliert (siehe
-## `level_stat_growth`).
+## Gelieferte Staatskapazität auf der aktuellen Ausbaustufe (HT-E19): aus der
+## Tabelle (`levels[level-1].state_capacity_supply`), sonst aus der Alt-Liste
+## `state_capacity_per_level` (HT-E13). 0 bei Nicht-Versorgungsbauten.
+func get_state_capacity_supply() -> int:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.state_capacity_supply
+	if state_capacity_per_level.is_empty():
+		return 0
+	return state_capacity_per_level[clampi(level - 1, 0, state_capacity_per_level.size() - 1)]
+
+
+## Ist dieses Gebäude ein Versorgungsbau (liefert also überhaupt
+## Staatskapazität)? Kriterium für die Regierungssitz-Erkennung (HT-E15).
+func is_supply_building() -> bool:
+	if not levels.is_empty():
+		for lvl in levels:
+			if lvl.state_capacity_supply > 0:
+				return true
+		return false
+	return not state_capacity_per_level.is_empty()
+
+
+## Beitrag zur Zufriedenheit auf der aktuellen Stufe. Wächst bewusst NICHT
+## automatisch je Stufe – die Nachbarschafts-Synergien (HT-E14) sollen lesbar
+## bleiben; in der Tabelle lässt sich pro Stufe trotzdem ein eigener Wert setzen.
 func get_happiness() -> float:
+	var lvl := level_data(level)
+	if lvl != null:
+		return lvl.happiness
+	_warn_formula_fallback()
 	return happiness
 
 
-## Kosten fürs nächste Upgrade (von `level` auf `level + 1`).
+## Kosten fürs nächste Upgrade (von `level` auf `level + 1`). Aus der Tabelle
+## (`levels[level].upgrade_cost` = Preis, um AUF die nächste Stufe zu kommen),
+## sonst aus der Formel.
 func get_next_upgrade_cost() -> float:
+	var next := level_data(level + 1)
+	if next != null:
+		return next.upgrade_cost
+	_warn_formula_fallback()
 	return scaled_by_level(upgrade_cost, level, upgrade_cost_growth)
 
 
 ## Zusätzlicher Staatskapazitäts-Verbrauch, den das nächste Upgrade auslöst
 ## (>= 0). Der BuildController prüft damit die freie Kapazität vor dem Ausbau.
 func capacity_cost_delta_for_next_level() -> int:
+	var next_level_data := level_data(level + 1)
+	if next_level_data != null:
+		return maxi(0, next_level_data.state_capacity_cost - get_state_capacity_cost())
+	_warn_formula_fallback()
 	var next: int = int(round(scaled_by_level(state_capacity_cost, level + 1, level_stat_growth)))
 	return maxi(0, next - get_state_capacity_cost())
 
 
-## Lässt sich dieses Gebäude noch ausbauen? Nur bis `max_level` und nur, wenn
-## überhaupt ein Upgrade-Preis hinterlegt ist.
+## Lässt sich dieses Gebäude noch ausbauen? Nur bis `effective_max_level()` und
+## nur, wenn für die nächste Stufe überhaupt ein Upgrade-Preis hinterlegt ist.
 func can_upgrade() -> bool:
-	return level < max_level and upgrade_cost > 0.0
+	if level >= effective_max_level():
+		return false
+	return get_next_upgrade_cost() > 0.0
 
 
-## Modell-Szene für die aktuelle Ausbaustufe: Eintrag aus `model_scene_per_level`
-## (auf die Listenlänge geklemmt), sonst `model_scene`, sonst `null` (Platzhalter).
+## Modell-Szene für die aktuelle Ausbaustufe: bevorzugt der stufeneigene Eintrag
+## aus der `levels`-Tabelle, dann `model_scene_per_level` (auf die Listenlänge
+## geklemmt), dann `model_scene`, sonst `null` (Platzhalter).
 func model_scene_for_level() -> PackedScene:
+	var lvl := level_data(level)
+	if lvl != null and lvl.model_scene != null:
+		return lvl.model_scene
 	if not model_scene_per_level.is_empty():
 		var index: int = clampi(level - 1, 0, model_scene_per_level.size() - 1)
 		var scene: PackedScene = model_scene_per_level[index]

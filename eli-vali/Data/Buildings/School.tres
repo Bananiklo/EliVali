@@ -1,7 +1,32 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="BuildingData" format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/school.svg" id="2_icon"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_tes5r"]
+
+[sub_resource type="Resource" id="Resource_owf3y"]
+script = ExtResource("2_tes5r")
+build_cost = 260.0
+jobs = 3
+knowledge = 5.0
+happiness = 5.0
+state_capacity_cost = 6
+
+[sub_resource type="Resource" id="Resource_t13ec"]
+script = ExtResource("2_tes5r")
+upgrade_cost = 360.0
+jobs = 5
+knowledge = 7.5
+happiness = 5.0
+state_capacity_cost = 9
+
+[sub_resource type="Resource" id="Resource_65jk0"]
+script = ExtResource("2_tes5r")
+upgrade_cost = 576.0
+jobs = 6
+knowledge = 10.0
+happiness = 5.0
+state_capacity_cost = 12
 
 [resource]
 script = ExtResource("1_data")
@@ -9,11 +34,13 @@ id = &"school"
 display_name = "Schule"
 sort_order = 5
 cost = 260.0
+levels = Array[ExtResource("2_tes5r")]([SubResource("Resource_owf3y"), SubResource("Resource_t13ec"), SubResource("Resource_65jk0")])
 upgrade_cost = 360.0
 jobs = 3
 happiness = 5.0
 knowledge = 5.0
 state_capacity_cost = 6
+state_capacity_per_level = PackedInt32Array()
 unlock_level = 2
 icon = ExtResource("2_icon")
 mesh_color = Color(0.9, 0.78, 0.3, 1)

@@ -387,7 +387,7 @@ func _test_placement_flow() -> void:
 	_check(_controller.confirm_placement(), "Bestaetigen baut das Gebaeude")
 	_check(not _grid.is_free(FREE_CELL), "die Zelle ist jetzt belegt")
 	_check(
-		is_equal_approx(_game_state.money, 5000.0 - house_card.get_data().cost),
+		is_equal_approx(_game_state.money, 5000.0 - house_card.get_data().get_cost()),
 		"die Baukosten wurden abgebucht"
 	)
 	_check(_controller.get_placement_data() != null, "der Platzier-Modus bleibt fuer den naechsten Bau aktiv")

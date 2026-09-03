@@ -171,4 +171,4 @@ func _refresh_locks() -> void:
 
 func _refresh_affordability() -> void:
 	for card in _cards:
-		card.set_affordable(_economy.can_afford(card.get_data().cost))
+		card.set_affordable(_economy.can_afford(card.get_data().get_cost()))

@@ -122,6 +122,10 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
   - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung),
     `icon` (monochromes Menü-Icon aus `Assets/Icons/` für Bau-Karte und
     Gebäude-Panel, HT-64).
+  - Ausbaustufen (HT-E19): `levels: Array[BuildingLevelData]` – Preis und Wirkung
+    je Stufe explizit; die `get_*`-Getter lesen daraus. Siehe „Datengetriebene
+    Gebäude-Level-Tabellen (HT-E19)". Die Rohfelder oben bleiben als
+    Formel-Fallback.
 - **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
   `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
   `res://Data/Buildings/` (inkl. `.remap` für Exporte). API: `get_data(id)`
@@ -292,6 +296,60 @@ Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1
 
 Kein Balancing-Anspruch: alle Wachstumsraten, `max_level`-Werte und die
 Rathaus-Kapazitäten `[100, 250, 500, 850, 1300, 1900]` sind Platzhalter.
+
+> **Seit HT-E19** kommen die Stufenwerte primär aus einer expliziten Tabelle
+> (`BuildingData.levels`); die hier beschriebene Wachstumsformel
+> (`level_stat_growth`, `upgrade_cost_growth`) ist nur noch der Fallback für
+> Gebäude ohne Tabelle. Siehe „Datengetriebene Gebäude-Level-Tabellen (HT-E19)".
+
+### Datengetriebene Gebäude-Level-Tabellen (HT-E19)
+
+Statt die Stufenwerte aus einer Wachstumsformel abzuleiten, bekommt jeder
+Gebäudetyp eine explizite Tabelle: Preis **und** Wirkung jeder Ausbaustufe stehen
+direkt im Godot-Inspector und sind ohne Code anpassbar. Kein Balancing-Anspruch –
+nur die Datenstruktur; die Werte sind das bisherige Formel-Ergebnis, Stufe für
+Stufe eingetragen.
+
+- **`BuildingLevelData`** (`Scripts/Buildings/BuildingLevelData.gd`,
+  `extends Resource`) – Kennwerte **einer** Ausbaustufe, keine Logik (Muster wie
+  `BuildingData`). Alle Felder `@export`: `build_cost` (Platzier-Kosten, nur
+  Level 1 zählt), `upgrade_cost` (Kosten für den Sprung **auf** diese Stufe),
+  `income`, `population_capacity`, `jobs`, `knowledge`, `happiness`,
+  `state_capacity_cost`, `state_capacity_supply` (löst
+  `BuildingData.state_capacity_per_level` ab), optional `model_scene`.
+- **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`) – neues Feld
+  `@export var levels: Array[BuildingLevelData]` (Index 0 = Level 1). Ist die
+  Liste gefüllt, lesen die `get_*`-Getter (`get_income`, `get_jobs`,
+  `get_population_capacity`, `get_knowledge`, `get_happiness`,
+  `get_state_capacity_cost`) den zum `level` passenden Eintrag (Index geklemmt);
+  sonst rechnet die HT-E16-Formel weiter (Rückwärtskompatibilität, mit einmaliger
+  `push_warning`).
+  - `get_cost()` – Platzier-Kosten aus `levels[0].build_cost` (sonst `cost`).
+  - `get_next_upgrade_cost()` – `levels[level].upgrade_cost` (Preis für die
+    nächste Stufe).
+  - `get_state_capacity_supply()` / `is_supply_building()` – gelieferte Kapazität
+    bzw. Versorgungsbau-Erkennung aus der Tabelle (Fallback: die Alt-Liste
+    `state_capacity_per_level`).
+  - `effective_max_level()` – `levels.size()`, sonst das `max_level`-Feld;
+    `can_upgrade()` und die Panel-Anzeige richten sich danach.
+  - `level_data(level)` – geklemmter Tabelleneintrag oder `null` (dann Formel).
+- **Konsumenten auf die Getter umgestellt:** `Building.get_cost()`,
+  `BuildController` (Platzier-Kosten & -Kapazität, „höchste Stufe"-Meldung),
+  `BuildCard`, `BuildMenu`, `PlacementBar`, `BuildingPanel` (Stufenanzeige,
+  Staatskapazität), `ProgressionManager` (`sum_capacity_supply`,
+  `town_hall_level`).
+- **`Data/Buildings/*.tres`** – alle 6 Gebäude tragen jetzt eine `levels`-Tabelle
+  mit einem Eintrag je `max_level`. Werte = bisheriges Formel-Ergebnis
+  (Upgrade-Preise auf ganze Beträge gerundet). Das Rathaus führt seine
+  Kapazität je Stufe in `state_capacity_supply`. Die Roh-Basisfelder (`income`,
+  `jobs`, …) bleiben als Formel-Fallback-Saat erhalten.
+- Reine Helfer / Tests: `BuildingUpgradeTest` (Tabellen-Lookup, Index-Klemmung,
+  Upgrade-Preise, Kapazitäts-Delta, Versorgung, Formel-Fallback bei leerer
+  Tabelle), `BuildingRegistryTest` (`_test_level_tables`: Tabellenlänge je
+  Gebäude, `get_cost` = Level-1-`build_cost`, nicht fallende Getter je Stufe).
+
+Kein Balancing-Anspruch: alle Tabellenwerte sind die übertragenen
+Platzhalter-Formelwerte, jetzt pro Stufe direkt editierbar.
 
 ## Säule „Wirtschaft"
 
@@ -751,6 +809,12 @@ Platzhalter in den `.tres`.
 - **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
   Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
   vorbereitete `requires`-Feld.
+- **Datengetriebene Gebäude-Level-Tabellen (HT-E19):** umgesetzt – siehe
+  Abschnitt „Datengetriebene Gebäude-Level-Tabellen (HT-E19)" unter der Säule
+  „Bauen". `BuildingLevelData` + `BuildingData.levels` lösen die
+  Wachstumsformel ab (die bleibt Fallback). Offen: die Roh-Basisfelder auf
+  `BuildingData` ließen sich langfristig entfernen, sobald der Fallback nicht
+  mehr gebraucht wird.
 
 ## Spiel-UI
 
@@ -1042,8 +1106,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Fabrik am meisten; Rathaus-Flags `player_buildable` / `demolishable` = false,
   HT-E17; Freischalt-Stufen `unlock_level`, HT-E15; Upgrade-Aufbau HT-E16:
   `max_level >= 2`, jedes Gebäude ausbaubar, Level-Modelle passen zu `max_level`,
-  Rathaus-Kapazität je Stufe, skalierte Getter steigen mit dem Level), Verhalten
-  bei unbekannter `id`.
+  Rathaus-Kapazität je Stufe, skalierte Getter steigen mit dem Level; HT-E19:
+  jede der 6 `.tres` hat eine `levels`-Tabelle mit einem Eintrag je Ausbaustufe,
+  `get_cost` = Level-1-`build_cost`, Getter fallen über die Stufen nicht),
+  Verhalten bei unbekannter `id`.
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
@@ -1096,7 +1162,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Kapazitäts-Mehrbedarf des nächsten Levels (`capacity_cost_delta_for_next_level`),
   der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
   (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
-  (Level + `upgraded`-Signal).
+  (Level + `upgraded`-Signal). HT-E19: der Tabellen-Lookup (`levels`), die
+  Index-Klemmung an den Rändern, die Upgrade-Preise je Stufe, der
+  Kapazitäts-Delta und die Versorgung aus der Tabelle sowie der Formel-Fallback
+  bei leerer `levels`-Liste.
 - `Tests/GameUiTest.gd` – die Spiel-UI (HT-E18 / HT-62–HT-71). Zwei Teile:
   reine Helfer ohne Szenenbaum (`UiFormat` in allen Grenzfällen, das Einrasten
   der Steuersatz-Stufen `snap_tax_rate`, die neuen Theme-Variationen, jede neue
