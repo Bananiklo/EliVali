@@ -54,6 +54,11 @@ func _ready() -> void:
 	_events = _make_stack(false)
 	root.add_child(_events)
 
+	# Kein MarginContainer wie beim Rest der UI (HT-84) – die Stapel hängen an
+	# festen Offsets, darum hier direkt an der Safe-Area nachziehen.
+	get_window().size_changed.connect(_on_window_resized)
+	_apply_safe_area()
+
 
 ## Zeigt `text` für `DISPLAY_SECONDS` Sekunden unten mittig an. Mehrere Aufrufe
 ## stapeln sich.
@@ -112,17 +117,32 @@ func _make_stack(at_bottom: bool) -> VBoxContainer:
 	if at_bottom:
 		stack.anchor_top = 1.0
 		stack.anchor_bottom = 1.0
-		stack.offset_top = -BOTTOM_OFFSET
-		stack.offset_bottom = -BOTTOM_OFFSET
 		stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		stack.alignment = BoxContainer.ALIGNMENT_END
 	else:
-		stack.offset_top = TOP_OFFSET
-		stack.offset_bottom = TOP_OFFSET
 		stack.grow_vertical = Control.GROW_DIRECTION_END
 		stack.alignment = BoxContainer.ALIGNMENT_BEGIN
 
 	return stack
+
+
+func _on_window_resized() -> void:
+	_apply_safe_area()
+
+
+## Zieht die festen Abstände (`BOTTOM_OFFSET` / `TOP_OFFSET`) um das nach, was
+## die Safe-Area des Geräts zusätzlich verlangt (HT-84) – ohne Safe-Area-Info
+## (Desktop) bleibt es bei den festen Werten.
+func _apply_safe_area() -> void:
+	var insets := SafeAreaContainer.get_insets(get_window())
+
+	var bottom: float = BOTTOM_OFFSET + insets.w
+	_messages.offset_top = -bottom
+	_messages.offset_bottom = -bottom
+
+	var top: float = TOP_OFFSET + insets.y
+	_events.offset_top = top
+	_events.offset_bottom = top
 
 
 ## Meldungsfläche: dunkle Pille mit feinem Rahmen. Der Stil steht hier im Code,

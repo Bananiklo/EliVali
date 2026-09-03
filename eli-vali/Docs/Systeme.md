@@ -990,6 +990,34 @@ Gebäude-Panel 11, Steuer-Panel 20, Skill-Tree 50, Meldungen 100, DebugOverlay
 128. Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis
 zum `BuildController` durch, nur die tatsächlichen Flächen fangen sie ab.
 
+### Safe-Area-Handling (HT-84, Epic HT-E22)
+
+**`Scripts/UI/SafeAreaContainer.gd`** (`class_name SafeAreaContainer`) – ein
+`MarginContainer`, dessen vier Ränder sich aus dem festen `base_margin` (dem
+üblichen Sicherheitsabstand aus den `UiTokens`) plus dem zusammensetzen, was
+die Safe-Area des Geräts zusätzlich verlangt (Notch, Kamera-Ausschnitt,
+abgerundete Ecken). `UiBuild.screen_margin()` baut seither diesen Container
+statt eines einfachen `MarginContainer` – HUD, Bau-Leiste, Platzier-Leiste,
+Gebäude-Panel und Skill-Tree bekommen ihn dadurch automatisch, ohne selbst
+etwas zu wissen. `Toast` hat keinen `MarginContainer` (seine Stapel hängen an
+festen Offsets) und zieht `SafeAreaContainer.get_insets()` stattdessen direkt
+in `_apply_safe_area()` heran.
+
+- `DisplayServer.get_display_safe_area()` liefert echte Daten nur auf Android
+  und iOS; auf jeder anderen Plattform (auch Desktop) fällt die Engine auf
+  `screen_get_usable_rect()` zurück – Bildschirm- statt Fenster-Koordinaten,
+  auf Windows sogar fälschlich um die Taskleiste verkleinert (godot#99809).
+  `get_insets()` prüft deshalb `OS.get_name()` und liefert außerhalb von
+  Android/iOS immer `Vector4i.ZERO` – der geforderte Fallback ohne
+  zusätzlichen Rand.
+- Die Safe-Area kommt in physischen Fenster-Pixeln, unabhängig vom
+  Content-Scaling (godot#74835). `get_insets()` rechnet sie über
+  `Window.get_stretch_transform()` in dieselben Control-Koordinaten um, in
+  denen `UiBuild` baut – bleibt damit korrekt, sobald HT-85 eine
+  Referenzauflösung setzt.
+- Reagiert auf `size_changed` des Fensters (Orientierungswechsel); `base_margin`
+  lässt sich auch zur Laufzeit ändern und zieht die Ränder sofort nach.
+
 ### Zusammenbau: `GameUi` (HT-E18)
 
 **`Scenes/UI/GameUi.tscn`** + **`Scripts/UI/GameUi.gd`** (`class_name GameUi`) –
@@ -1323,9 +1351,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   „Bauen", Bestätigen bucht ab und belegt die Zelle, Modus bleibt aktiv,
   Abbrechen räumt auf), das Gebäude-Panel (nur belegte Kennwerte, Ausbau-Button
   je nach Kassenlage, Ausbau über denselben Pfad wie Taste U, Rathaus ohne
-  Abriss-Button) sowie Steuer-Panel, Skill-Tree und die Toast-Stapelung.
-  Braucht einen verarbeiteten Frame, weil `_ready` in einem `SceneTree`-Skript
-  erst nach `_initialize` läuft – deshalb prüft der Test in `_process`.
+  Abriss-Button) sowie Steuer-Panel, Skill-Tree, die Toast-Stapelung und dass
+  HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand
+  über einen `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
+  Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
+  läuft – deshalb prüft der Test in `_process`.
 - `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der
   JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude bleiben
   erhalten), abweisende Behandlung von kaputtem/leerem Text und JSON-Arrays, die
@@ -1346,5 +1376,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   ein Zwei-Finger-Spreizen rückt die Kamera näher, ein Ein-Finger-Drag über den
   Slop wählt nichts aus. Der Boden-Raycast des Taps ist headless nicht prüfbar
   und wird mit Hinweis übersprungen.
+- `Tests/SafeAreaTest.gd` – `SafeAreaContainer` (HT-84, Epic HT-E22): ohne
+  Safe-Area-Info liefert `get_insets()` `Vector4i.ZERO` (der Desktop-Fallback,
+  auch dieser Testlauf, sowie `null`), ohne zusätzliche Insets bleibt es beim
+  `base_margin` auf allen vier Seiten, eine spätere `base_margin`-Änderung
+  zieht die Ränder sofort nach und der Container hängt an `size_changed` des
+  Fensters. Dass HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree
+  ihn tatsächlich einsetzen, prüft `GameUiTest.gd` an der echten `World.tscn`.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

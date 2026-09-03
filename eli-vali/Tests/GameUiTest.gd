@@ -83,6 +83,7 @@ func _process(_delta: float) -> bool:
 	_test_tax_panel()
 	_test_skill_tree()
 	_test_toasts()
+	_test_safe_area()
 
 	if _failures == 0:
 		print("GameUiTest: alle Checks bestanden.")
@@ -634,3 +635,36 @@ func _test_toasts() -> void:
 		after_level_up.append((node as Label).text)
 	_check(after_level_up.has("Staatslevel 2"), "der Aufstieg wird eigenstaendig angezeigt")
 	_check(after_level_up.has("Aufstrebende Gemeinde"), "der Aufstieg nennt den Stufennamen")
+
+
+## HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree bauen ihren
+## Rand über `UiBuild.screen_margin()` – der muss seit HT-84 ein
+## `SafeAreaContainer` sein, kein einfacher `MarginContainer` mehr.
+func _test_safe_area() -> void:
+	var skill_tree := root.get_node("SkillTree")
+
+	var carriers := {
+		"Hud": _hud,
+		"BuildMenu": _build_menu,
+		"PlacementBar": _placement_bar,
+		"BuildingPanel": _building_panel,
+		"SkillTree": skill_tree,
+	}
+	for label in carriers:
+		var node: Node = carriers[label]
+		_check(
+			node != null and _find_safe_area_container(node) != null,
+			"%s nutzt einen SafeAreaContainer" % label
+		)
+
+
+## Erster `SafeAreaContainer` in der Kindhierarchie von `node`, `null` wenn
+## keiner drinsteckt.
+func _find_safe_area_container(node: Node) -> SafeAreaContainer:
+	if node is SafeAreaContainer:
+		return node
+	for child in node.get_children():
+		var found := _find_safe_area_container(child)
+		if found != null:
+			return found
+	return null

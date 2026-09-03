@@ -146,13 +146,12 @@ static func overlay_root() -> Control:
 
 
 ## Bildschirmfüllender `MarginContainer` mit einheitlichem Sicherheitsabstand zum
-## Bildschirmrand.
+## Bildschirmrand – auf dessen sicherer Seite, siehe `SafeAreaContainer` (HT-84).
 static func screen_margin(margin: int = UiTokens.SPACE_LG) -> MarginContainer:
-	var node := MarginContainer.new()
+	var node := SafeAreaContainer.new()
 	node.set_anchors_preset(Control.PRESET_FULL_RECT)
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side in ["left", "top", "right", "bottom"]:
-		node.add_theme_constant_override("margin_" + side, margin)
+	node.base_margin = margin
 	return node
 
 
