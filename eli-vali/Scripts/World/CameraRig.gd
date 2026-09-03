@@ -3,12 +3,17 @@ class_name CameraRig
 ## RTS-Kamera für die Staatsansicht.
 ##
 ## Das Rig (dieser Node3D) ist der Zielpunkt und wird über die Fläche bewegt –
-## per WASD/Pfeiltasten und Bildschirmrand (Edge-Scroll). Die Kamera hängt als
-## Kind in fester Neigung darüber; Zoom skaliert nur ihren lokalen Abstand.
+## per WASD/Pfeiltasten und Bildschirmrand (Edge-Scroll) auf dem Desktop, per
+## Ein-Finger-Drag auf Touch (HT-81). Die Kamera hängt als Kind in fester
+## Neigung darüber; Zoom skaliert nur ihren lokalen Abstand.
 ##
 ## Pan wird auf die Staatsgrenze geclampt, Zoom auf Min/Max – so verlässt die
 ## Ansicht das Baugebiet nie. Alle Kennwerte sind `@export`, damit sich das
 ## Kamera-Gefühl ohne Code-Änderung einstellen lässt.
+##
+## Der Touch-Pan ist ground-locked: der Weltpunkt unter dem Finger bleibt dort.
+## Dadurch stimmt die Empfindlichkeit bei jedem Zoom automatisch;
+## `touch_pan_sensitivity` skaliert nur zusätzlich.
 
 ## Pan-Geschwindigkeit in Welt-Einheiten pro Sekunde (bei Zoom-Faktor 1).
 @export var pan_speed: float = 12.0
@@ -33,6 +38,10 @@ class_name CameraRig
 ## Zoom-Änderung pro Mausrad-Tick.
 @export var zoom_step: float = 0.12
 
+## Empfindlichkeit des Ein-Finger-Pan (HT-81). 1.0 = Karte folgt dem Finger 1:1;
+## kleiner = träger, größer = flotter.
+@export var touch_pan_sensitivity: float = 1.0
+
 ## Glättung des Zooms (höher = schneller am Ziel).
 @export var zoom_smoothing: float = 12.0
 
@@ -43,6 +52,9 @@ class_name CameraRig
 var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
+
+# Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition).
+var _touch_points: Dictionary = {}
 
 
 func _ready() -> void:
@@ -72,13 +84,72 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_target_zoom(_target_zoom - zoom_step)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_set_target_zoom(_target_zoom + zoom_step)
-	elif event is InputEventMagnifyGesture:
-		# Touch-/Trackpad-Pinch: factor > 1 heißt "aufziehen" = näher heranzoomen.
+		return
+
+	if event is InputEventMagnifyGesture:
+		# Trackpad-Pinch (macOS): factor > 1 heißt "aufziehen" = näher heranzoomen.
 		_set_target_zoom(_target_zoom / event.factor)
+		return
+
+	var touch := event as InputEventScreenTouch
+	if touch != null:
+		_track_touch(touch)
+		return
+
+	var drag := event as InputEventScreenDrag
+	if drag != null:
+		_handle_touch_drag(drag)
 
 
 func _set_target_zoom(value: float) -> void:
 	_target_zoom = clampf(value, min_zoom, max_zoom)
+
+
+# --- Touch: Ein-Finger-Pan (HT-81) -------------------------------------
+
+## Führt Buch über die aktiven Finger. Ein einzelner Finger pannt (siehe
+## `_handle_touch_drag`).
+func _track_touch(touch: InputEventScreenTouch) -> void:
+	if touch.pressed:
+		_touch_points[touch.index] = touch.position
+	else:
+		_touch_points.erase(touch.index)
+
+
+func _handle_touch_drag(drag: InputEventScreenDrag) -> void:
+	_touch_points[drag.index] = drag.position
+
+	if _touch_points.size() == 1:
+		_pan_from_touch(drag)
+
+
+## Ein-Finger-Drag zieht die Karte: der Bodenpunkt unter der vorigen
+## Fingerposition wandert unter die neue. `touch_pan_sensitivity` skaliert nur
+## zusätzlich. Der Clamp auf die Staatsgrenze bleibt.
+func _pan_from_touch(drag: InputEventScreenDrag) -> void:
+	var before: Variant = _ground_point(drag.position - drag.relative)
+	var after: Variant = _ground_point(drag.position)
+	if before == null or after == null:
+		return
+	var delta: Vector3 = (before - after) * touch_pan_sensitivity
+	delta.y = 0.0
+	global_position += delta
+	_clamp_to_area()
+
+
+## Schnittpunkt des Kamerastrahls durch einen Bildschirmpunkt mit der Bodenebene
+## y = 0. `null`, wenn der Strahl waagerecht läuft oder nach oben zeigt.
+func _ground_point(screen_position: Vector2) -> Variant:
+	if _camera == null:
+		return null
+	var origin := _camera.project_ray_origin(screen_position)
+	var direction := _camera.project_ray_normal(screen_position)
+	if absf(direction.y) < 0.00001:
+		return null
+	var distance := -origin.y / direction.y
+	if distance < 0.0:
+		return null
+	return origin + direction * distance
 
 
 func _update_pan(delta: float) -> void:
