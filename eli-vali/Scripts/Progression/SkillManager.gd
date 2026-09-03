@@ -161,6 +161,30 @@ func purchase(id: StringName) -> bool:
 	return true
 
 
+## Setzt die gekauften Skills aus einem Spielstand (`SaveManager`). Anders als
+## `purchase()` werden dabei KEINE Ressourcen abgezogen und keine
+## Voraussetzungen geprüft – der Spielstand gilt als gültig. Die Effekt-Summen
+## und die daraus abgeleiteten Multiplikatoren werden komplett neu aufgebaut,
+## damit ein wiederholtes Laden nichts doppelt zählt.
+func restore_purchased(ids: Array) -> void:
+	_purchased.clear()
+	_effect_totals.clear()
+	# Zielsysteme auf den neutralen Ausgangswert zurücksetzen.
+	_economy.set_income_multiplier(1.0)
+	_progression.set_knowledge_multiplier(1.0)
+	_population.set_growth_multiplier(1.0)
+
+	for raw_id in ids:
+		var id := StringName(raw_id)
+		var data := get_data(id)
+		if data == null:
+			push_warning("SkillLedger: Spielstand nennt unbekannten Skill '%s' – übersprungen." % id)
+			continue
+		_purchased[id] = true
+		_apply_effect(data)
+		skill_purchased.emit(id)
+
+
 func _apply_effect(data: SkillData) -> void:
 	var total: float = float(_effect_totals.get(data.effect_type, 0.0)) + data.effect_value
 	_effect_totals[data.effect_type] = total

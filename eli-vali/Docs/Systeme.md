@@ -815,6 +815,11 @@ Platzhalter in den `.tres`.
   Wachstumsformel ab (die bleibt Fallback). Offen: die Roh-Basisfelder auf
   `BuildingData` ließen sich langfristig entfernen, sobald der Fallback nicht
   mehr gebraucht wird.
+- **Spielstand & Pause (HT-E20):** umgesetzt – siehe Abschnitt „Spielstand &
+  Pause (HT-E20)". Escape-Menü, JSON-Spielstand (`GameState` + Gebäude + Skills)
+  und Auto-Load beim Start stehen. Offen: Auto-Speichern beim Fenster-Schließen,
+  ein „Neues Spiel"-Weg (aktuell `SaveManager.delete_save()`), mehrere
+  Speicherplätze.
 
 ## Spiel-UI
 
@@ -1072,6 +1077,52 @@ Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
 Spiel-UI, unter dem DebugOverlay.
 
+## Spielstand & Pause (HT-E20)
+
+Escape hält das Spiel an und zeigt ein Menü mit **Weiter** und **Speichern &
+Beenden**. Der Spielstand liegt als lesbares JSON und wird beim nächsten Start
+automatisch geladen – das Spiel läuft dann echt weiter.
+
+- **`SaveManager`** (Autoload, `Scripts/Core/SaveManager.gd`,
+  `class_name SaveLedger`) – Serialisierung, kennt die Szene nicht.
+  - Ablage: `user://savegame.json` (bewusst kein Binärformat – Werte lassen sich
+    zur Not von Hand nachschauen). `SAVE_VERSION` als Migrations-Anker.
+  - Gespeichert: die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung,
+    Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
+    Ursprungszelle, Ausbaustufe), die gekauften Skill-ids. Alles Abgeleitete
+    (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
+    Laden über `GridManager.cell_changed` von selbst wieder ab.
+  - API: `has_save()`, `save_game()`, `load_game()`, `delete_save()`,
+    `register_world(world)`.
+  - Lade-Reihenfolge: erst die Ressourcen (`_apply_game_state`), dann die Skills
+    (`_apply_skills`), dann der Gebäude-Aufbau, zuletzt `state_level` hart gesetzt
+    (der Aufbau kann es über die Rathaus-Stufe nur anheben, HT-51).
+  - Reine, seiteneffektfreie Helfer (in `SaveManagerTest`): `build_payload`,
+    `encode_payload` / `decode_payload` (JSON, verträgt kaputte Eingaben),
+    `building_entry`, `entry_origin`.
+- **`BuildController`** – meldet sich über `register_world(self)` an. Im `_ready`:
+  gibt es einen Spielstand, ruft es `SaveManager.load_game()`, sonst
+  `_place_initial_town_hall()`. Neue Methoden für den SaveManager:
+  - `capture_buildings()` – serialisierbare Liste aller Gebäude
+    (`_origin_cell_of()` liefert die kleinste belegte Zelle).
+  - `rebuild_from_save(entries)` – räumt Auswahl/Platzier-Modus und alle Gebäude
+    ab (`reset_grid`) und baut sie neu auf; Rathaus als 2×2 (`_footprint_for`),
+    Level vor dem `add_child` gesetzt (richtiges Modell).
+- **`SkillManager.restore_purchased(ids)`** – setzt die gekauften Skills ohne
+  Ressourcenabzug/Voraussetzungsprüfung und baut `_effect_totals` samt der
+  Ziel-Multiplikatoren komplett neu auf (kein Doppeln bei erneutem Laden).
+- **`PauseMenu`** (Autoload, `Scenes/UI/PauseMenu.tscn` +
+  `Scripts/UI/PauseMenu.gd`, `class_name PauseMenuUI`, `extends CanvasLayer`) –
+  Vollbild-Overlay, code-gebaut aus `UiBuild`/`UiTokens` (Style-Guide gilt
+  automatisch). `process_mode = ALWAYS`, damit Escape und die Buttons im
+  pausierten Baum weiter reagieren. `open()` setzt `get_tree().paused = true`,
+  `resume()` hebt beides auf. Escape auf ein offenes Skill-Tree hat Vorrang – das
+  Menü legt sich nicht darüber. „Speichern & Beenden" ruft `SaveManager.save_game()`
+  und `get_tree().quit()`. Ebene 80 (über Skill-Tree, unter Toasts).
+- **`project.godot`** – neue Autoloads `SaveManager`, `PauseMenu`.
+
+Kein Balancing-Anspruch – reines Infrastruktur-Feature.
+
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
@@ -1179,6 +1230,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Abriss-Button) sowie Steuer-Panel, Skill-Tree und die Toast-Stapelung.
   Braucht einen verarbeiteten Frame, weil `_ready` in einem `SceneTree`-Skript
   erst nach `_initialize` läuft – deshalb prüft der Test in `_process`.
+- `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der
+  JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude bleiben
+  erhalten), abweisende Behandlung von kaputtem/leerem Text und JSON-Arrays, die
+  vier Payload-Schlüssel, der Gebäude-Eintrag hin und zurück
+  (`building_entry` / `entry_origin`) und `entry_origin` an fehlenden/zu kurzen
+  Zell-Werten.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße

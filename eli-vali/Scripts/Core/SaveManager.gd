@@ -1,0 +1,193 @@
+extends Node
+class_name SaveLedger
+## Spielstand speichern und laden (Säule-übergreifend: Bauen, Wirtschaft,
+## Bevölkerung, Wissen, Progression).
+##
+## Als Autoload trägt dieser Knoten den Namen `SaveManager`; die Klasse heißt
+## bewusst anders (`SaveLedger`), gleiches Muster wie GameState/GameManager.
+##
+## Der Spielstand liegt als **lesbares JSON** in `user://savegame.json` – bewusst
+## kein Binärformat, damit sich Werte zur Not von Hand nachschauen und anpassen
+## lassen. Gespeichert wird:
+##   - die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung, Wissen,
+##     Zufriedenheit, Staatslevel, Steuersatz),
+##   - jedes platzierte Gebäude (Typ-id, Ursprungszelle, Ausbaustufe),
+##   - die gekauften Skills (ids).
+## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
+## Fach-Manager nach dem Laden von selbst wieder aus dem Grid ab.
+##
+## Der `BuildController` meldet sich beim Start über `register_world()` an und
+## übernimmt das eigentliche Erzeugen/Entfernen der Gebäude-Knoten – dieser
+## Manager kennt die Szene nicht.
+
+## Ablageort des Spielstands.
+const SAVE_PATH: String = "user://savegame.json"
+
+## Formatversion des Spielstands. Bei inkompatiblen Änderungen hochzählen und
+## `load_game()` einen Migrationspfad geben.
+const SAVE_VERSION: int = 1
+
+# Vom BuildController gesetzt (siehe register_world). Ohne ihn werden Gebäude
+# weder erfasst noch wiederhergestellt.
+var _world: Node = null
+
+
+## Der BuildController meldet sich hier an, sobald die Welt bereitsteht.
+func register_world(world: Node) -> void:
+	_world = world
+
+
+## Gibt es einen gespeicherten Spielstand?
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+
+## Löscht den Spielstand (z. B. für einen echten Neustart).
+func delete_save() -> void:
+	if has_save():
+		DirAccess.remove_absolute(SAVE_PATH)
+
+
+## Sammelt den aktuellen Zustand und schreibt ihn nach `SAVE_PATH`.
+## Gibt `true` bei Erfolg zurück.
+func save_game() -> bool:
+	var payload := build_payload(_capture_game_state(), _capture_skills(), _capture_buildings())
+
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("SaveLedger: Spielstand nicht schreibbar (%s)." % SAVE_PATH)
+		return false
+	file.store_string(encode_payload(payload))
+	file.close()
+	return true
+
+
+## Liest `SAVE_PATH` und stellt den Zustand wieder her. Gibt `true` bei Erfolg
+## zurück; bei fehlender oder kaputter Datei `false` (ohne Änderung am Spiel).
+func load_game() -> bool:
+	if not has_save():
+		return false
+
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("SaveLedger: Spielstand nicht lesbar (%s)." % SAVE_PATH)
+		return false
+	var payload := decode_payload(file.get_as_text())
+	file.close()
+
+	if payload.is_empty():
+		push_warning("SaveLedger: Spielstand ist leer oder ungültig – ignoriert.")
+		return false
+
+	# Reihenfolge: erst die Ressourcen (Geld/Wissen/Bevölkerung), damit die
+	# Level-Prüfung beim anschließenden Gebäude-Aufbau die richtigen Werte sieht.
+	_apply_game_state(payload.get("game", {}))
+	_apply_skills(payload.get("skills", []))
+
+	if _world != null and _world.has_method("rebuild_from_save"):
+		_world.rebuild_from_save(payload.get("buildings", []))
+
+	# Staatslevel zuletzt hart setzen: der Aufbau kann es über die Rathaus-Stufe
+	# nur anheben, ein einmal erreichtes Level bleibt aber erhalten (HT-51).
+	var game: Dictionary = payload.get("game", {})
+	if game.has("state_level"):
+		_game_state().state_level = int(game["state_level"])
+
+	return true
+
+
+# --- Zustand einsammeln ------------------------------------------------------
+
+func _capture_game_state() -> Dictionary:
+	var g := _game_state()
+	return {
+		"money": g.money,
+		"population": g.population,
+		"happiness": g.happiness,
+		"knowledge": g.knowledge,
+		"state_level": g.state_level,
+		"tax_rate": g.tax_rate,
+	}
+
+
+func _capture_skills() -> Array:
+	var skills := _skill_ledger()
+	if skills == null:
+		return []
+	var ids: Array = []
+	for data in skills.get_all():
+		if skills.is_purchased(data.id):
+			ids.append(String(data.id))
+	return ids
+
+
+func _capture_buildings() -> Array:
+	if _world != null and _world.has_method("capture_buildings"):
+		return _world.capture_buildings()
+	return []
+
+
+# --- Zustand anwenden -------------------------------------------------------
+
+func _apply_game_state(data: Dictionary) -> void:
+	var g := _game_state()
+	g.money = float(data.get("money", GameState.START_MONEY))
+	g.knowledge = float(data.get("knowledge", GameState.START_KNOWLEDGE))
+	g.tax_rate = float(data.get("tax_rate", GameState.START_TAX_RATE))
+	g.state_level = int(data.get("state_level", GameState.START_STATE_LEVEL))
+	g.population = int(data.get("population", GameState.START_POPULATION))
+	g.happiness = float(data.get("happiness", GameState.START_HAPPINESS))
+
+
+func _apply_skills(ids: Array) -> void:
+	var skills := _skill_ledger()
+	if skills != null and skills.has_method("restore_purchased"):
+		skills.restore_purchased(ids)
+
+
+# --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
+
+## Baut das Spielstand-Dictionary aus seinen drei Teilen.
+static func build_payload(game: Dictionary, skills: Array, buildings: Array) -> Dictionary:
+	return {
+		"version": SAVE_VERSION,
+		"game": game,
+		"skills": skills,
+		"buildings": buildings,
+	}
+
+
+## Spielstand-Dictionary -> hübsch eingerückter JSON-Text.
+static func encode_payload(payload: Dictionary) -> String:
+	return JSON.stringify(payload, "\t")
+
+
+## JSON-Text -> Dictionary. Leeres Dictionary, wenn der Text kein JSON-Objekt ist.
+static func decode_payload(text: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(text)
+	return parsed if parsed is Dictionary else {}
+
+
+## Ein Gebäude-Eintrag für den Spielstand.
+static func building_entry(id: StringName, origin: Vector2i, level: int) -> Dictionary:
+	return {"id": String(id), "cell": [origin.x, origin.y], "level": level}
+
+
+## Ursprungszelle eines Gebäude-Eintrags (verträgt fehlende/kaputte Werte).
+static func entry_origin(entry: Dictionary) -> Vector2i:
+	var cell: Array = entry.get("cell", [0, 0])
+	if cell.size() < 2:
+		return Vector2i.ZERO
+	return Vector2i(int(cell[0]), int(cell[1]))
+
+
+# --- Lazy-Zugriff auf die anderen Autoloads --------------------------------
+# Bewusst per get_node statt @onready: dieser Manager wird erst nach dem
+# Spielstart benutzt, so hängt das Parsen nicht an der Autoload-Reihenfolge.
+
+func _game_state() -> GameState:
+	return get_node("/root/GameManager") as GameState
+
+
+func _skill_ledger() -> SkillLedger:
+	return get_node_or_null("/root/SkillManager") as SkillLedger

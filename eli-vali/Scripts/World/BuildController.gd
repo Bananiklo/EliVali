@@ -133,7 +133,16 @@ func _ready() -> void:
 	_game_state.state_capacity_max_changed.connect(_on_placement_condition_changed)
 	_game_state.state_level_changed.connect(_on_placement_condition_changed)
 
-	_place_initial_town_hall()
+	# Spielstand (HT-E20): gibt es einen, baut ihn der SaveManager über die
+	# Rückrufe unten wieder auf – sonst startet ein frisches Spiel mit dem
+	# Rathaus in der Mitte.
+	var save := get_node_or_null("/root/SaveManager") as SaveLedger
+	if save != null:
+		save.register_world(self)
+	if save != null and save.has_save():
+		save.load_game()
+	else:
+		_place_initial_town_hall()
 
 
 func _build_markers() -> void:
@@ -179,6 +188,84 @@ func _place_initial_town_hall() -> void:
 	if not _grid.occupy_area(origin, TOWN_HALL_SIZE, town_hall):
 		push_warning("BuildController: Rathaus-Bereich %s nicht frei." % origin)
 		town_hall.queue_free()
+
+
+# --- Spielstand (HT-E20) ---------------------------------------------------
+# Der SaveManager kennt die Szene nicht: er ruft `capture_buildings()` zum
+# Sichern und `rebuild_from_save()` zum Laden. Das eigentliche Erzeugen und
+# Einhängen der Gebäude-Knoten passiert nur hier.
+
+## Grundriss eines Gebäudetyps in Zellen. Bewusst als Sonderfall (nur das
+## Rathaus ist 2×2), passend zu `_place_initial_town_hall()`.
+func _footprint_for(id: StringName) -> Vector2i:
+	return TOWN_HALL_SIZE if id == TOWN_HALL_ID else Vector2i.ONE
+
+
+## Serialisierbare Liste aller platzierten Gebäude: Typ-id, Ursprungszelle
+## (kleinste Ecke) und Ausbaustufe.
+func capture_buildings() -> Array:
+	var entries: Array = []
+	for node in _grid.get_all_buildings():
+		var building := node as Building
+		if building == null or building.data == null:
+			continue
+		entries.append(SaveLedger.building_entry(
+			building.data.id, _origin_cell_of(node), building.data.level
+		))
+	return entries
+
+
+## Kleinste belegte Zelle eines (ggf. mehrfeldigen) Gebäudes.
+func _origin_cell_of(building: Node) -> Vector2i:
+	var origin := Vector2i(GridState.GRID_SIZE, GridState.GRID_SIZE)
+	for cell in _grid.get_occupied_cells():
+		if _grid.get_building(cell) == building:
+			origin.x = mini(origin.x, cell.x)
+			origin.y = mini(origin.y, cell.y)
+	return origin
+
+
+## Entfernt alle Gebäude und baut sie aus den Spielstand-Einträgen neu auf.
+## Jede Belegung stößt über `GridManager.cell_changed` die Neuberechnung der
+## Fach-Manager an – Einkommensrate, Kapazität & Co. stellen sich damit von
+## selbst wieder ein.
+func rebuild_from_save(entries: Array) -> void:
+	deselect()
+	cancel_placement()
+
+	for node in _grid.get_all_buildings():
+		node.queue_free()
+	_grid.reset_grid()
+
+	for entry in entries:
+		_spawn_saved_building(entry)
+
+
+func _spawn_saved_building(entry: Dictionary) -> void:
+	if building_scene == null:
+		return
+
+	var id := StringName(entry.get("id", ""))
+	var data := _registry.get_data(id)
+	if data == null:
+		push_warning("BuildController: Spielstand kennt Gebäude '%s' nicht – übersprungen." % id)
+		return
+
+	var origin := SaveLedger.entry_origin(entry)
+	var size := _footprint_for(id)
+
+	var building := building_scene.instantiate() as Building
+	var saved_data := data.duplicate()
+	saved_data.level = maxi(1, int(entry.get("level", 1)))
+	building.data = saved_data
+	_buildings_root.add_child(building)
+	building.global_position = GridState.area_to_world(origin, size)
+
+	var placed := _grid.occupy_area(origin, size, building) if size != Vector2i.ONE \
+		else _grid.occupy(origin, building)
+	if not placed:
+		push_warning("BuildController: Spielstand-Gebäude '%s' bei %s passt nicht – übersprungen." % [id, origin])
+		building.queue_free()
 
 
 func _process(_delta: float) -> void:

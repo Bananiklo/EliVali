@@ -32,6 +32,8 @@ Toast="*res://Scenes/UI/Toast.tscn"
 SkillManager="*res://Scripts/Progression/SkillManager.gd"
 SkillTree="*res://Scenes/UI/SkillTree.tscn"
 SynergyRegistry="*res://Scripts/Core/SynergyRegistry.gd"
+SaveManager="*res://Scripts/Core/SaveManager.gd"
+PauseMenu="*res://Scenes/UI/PauseMenu.tscn"
 
 [display]
 
