@@ -44,9 +44,40 @@ func reset_grid() -> void:
 		cell_changed.emit(cell, CellState.FREE)
 
 
+# --- Koordinaten-Helper (reine, statische Funktionen – unit-testbar) --------
+
+## Halbe Kantenlänge des Grids in Welt-Einheiten. Das Grid ist um den Ursprung
+## zentriert, Zelle (0,0) liegt in der Ecke bei (-half, -half).
+static func half_extent() -> float:
+	return GRID_SIZE * CELL_SIZE * 0.5
+
+
 ## Prüft, ob eine Zelle innerhalb des Grids liegt.
-func is_valid_cell(cell: Vector2i) -> bool:
+static func is_valid_cell(cell: Vector2i) -> bool:
 	return cell.x >= 0 and cell.x < GRID_SIZE and cell.y >= 0 and cell.y < GRID_SIZE
+
+
+## Wandelt eine Weltposition in die zugehörige Zelle um. Positionen außerhalb
+## des Grids liefern `INVALID_CELL`.
+static func world_to_cell(world_position: Vector3) -> Vector2i:
+	var origin: float = half_extent()
+	var cell := Vector2i(
+		floori((world_position.x + origin) / CELL_SIZE),
+		floori((world_position.z + origin) / CELL_SIZE)
+	)
+	return cell if is_valid_cell(cell) else INVALID_CELL
+
+
+## Liefert den Welt-Mittelpunkt einer Zelle (y = 0). Aufrufer sollten vorher
+## `is_valid_cell` prüfen; für ungültige Zellen ist das Ergebnis nur der
+## rechnerisch fortgesetzte Punkt.
+static func cell_to_world(cell: Vector2i) -> Vector3:
+	var origin: float = half_extent()
+	return Vector3(
+		-origin + (cell.x + 0.5) * CELL_SIZE,
+		0.0,
+		-origin + (cell.y + 0.5) * CELL_SIZE
+	)
 
 
 ## Ist die Zelle gültig und unbelegt?
