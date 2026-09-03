@@ -20,6 +20,15 @@ class_name BuildingData
 ## unabhängig von Dateinamen oder Anzeigenamen.
 @export var sort_order: int = 0
 
+## Darf der Spieler diesen Typ selbst im Bau-Menü wählen und platzieren? Das
+## Rathaus (HT-E17) steht z. B. von Anfang an und ist `false` – es taucht nicht
+## im Menü auf.
+@export var player_buildable: bool = true
+
+## Darf dieses Gebäude wieder abgerissen werden? Das Rathaus ist `false`
+## (einzigartig, nur upgradebar – TODO(HT-E16): Upgrade-Aktion).
+@export var demolishable: bool = true
+
 # --- Wirtschaft (HT-E6) --------------------------------------------------------
 
 ## Einmalige Baukosten. Der BuildController zieht sie ab bzw. erstattet beim
@@ -65,7 +74,7 @@ class_name BuildingData
 
 ## Gelieferte Staatskapazität je Ausbaustufe (HT-46/#62): Index 0 = Level 1,
 ## Index 1 = Level 2 usw. Leer = dieses Gebäude liefert keine Kapazität. Nur
-## Versorgungsbauten (Regierung) füllen die Liste; die Werte sind damit pro
+## Versorgungsbauten (Rathaus, HT-E17) füllen die Liste; die Werte sind damit pro
 ## Gebäudetyp konfigurierbar. Der ProgressionManager summiert den zum
 ## jeweiligen `level` passenden Eintrag zu `GameManager.state_capacity_max`.
 @export var state_capacity_per_level: PackedInt32Array = PackedInt32Array()

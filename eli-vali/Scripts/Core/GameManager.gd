@@ -26,8 +26,8 @@ const START_STATE_LEVEL: int = 1
 # Infrastruktur und Verwaltung – ein Workaround statt eines eigenen
 # Versorgungsnetzes. `state_capacity_used` ist die Summe des Verbrauchs aller
 # Gebäude (`BuildingData.state_capacity_cost`), `state_capacity_max` die von den
-# Versorgungsbauten (Regierung, je nach Level) gelieferte Kapazität. Beide Werte
-# leitet der ProgressionManager frisch aus der Gebäudeliste ab; ohne Regierung
+# Versorgungsbauten (Rathaus, je nach Level) gelieferte Kapazität. Beide Werte
+# leitet der ProgressionManager frisch aus der Gebäudeliste ab; ohne Rathaus
 # ist `max` 0 und es lässt sich nichts Verbrauchendes bauen. Startwerte 0, bis
 # die erste Neuberechnung im ProgressionManager läuft.
 const START_STATE_CAPACITY_USED: int = 0

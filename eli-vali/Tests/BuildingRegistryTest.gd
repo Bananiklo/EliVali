@@ -35,7 +35,7 @@ func _check(condition: bool, message: String) -> void:
 
 ## Alle 6 erwarteten Gebäudetypen werden geladen und sind per id erreichbar.
 func _test_all_six_present(catalog: BuildingCatalog) -> void:
-	var expected := [&"house", &"office", &"factory", &"hospital", &"school", &"government"]
+	var expected := [&"house", &"office", &"factory", &"hospital", &"school", &"town_hall"]
 	_check(catalog.count() == expected.size(), "genau %d Gebaeude geladen (ist %d)" % [expected.size(), catalog.count()])
 	for id in expected:
 		_check(catalog.has(id), "Gebaeude '%s' vorhanden" % id)
@@ -59,7 +59,7 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 	var factory := catalog.get_data(&"factory")
 	var hospital := catalog.get_data(&"hospital")
 	var school := catalog.get_data(&"school")
-	var government := catalog.get_data(&"government")
+	var town_hall := catalog.get_data(&"town_hall")
 
 	_check(house.population_capacity > 0, "Haus liefert Wohnraum")
 	_check(office.income > 0.0 and office.jobs > 0, "Buero liefert Einkommen und Jobs")
@@ -68,11 +68,18 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 	_check(hospital.happiness > 0.0, "Krankenhaus hebt die Zufriedenheit")
 	_check(school.happiness > 0.0 and school.knowledge > 0.0, "Schule liefert Zufriedenheit und Wissen")
 
-	# Staatskapazität (HT-E13): die Regierung liefert je Level, die anderen
+	# Rathaus (HT-E17): einzigartiges Startgebäude, nicht baubar, nicht abreißbar.
+	_check(not town_hall.player_buildable, "Rathaus ist nicht im Bau-Menue")
+	_check(not town_hall.demolishable, "Rathaus ist nicht abreissbar")
+	for id in [&"house", &"office", &"factory", &"hospital", &"school"]:
+		_check(catalog.get_data(id).player_buildable, "'%s' ist baubar" % id)
+		_check(catalog.get_data(id).demolishable, "'%s' ist abreissbar" % id)
+
+	# Staatskapazität (HT-E13): das Rathaus liefert je Level, die anderen
 	# verbrauchen; die Fabrik zieht am meisten.
-	_check(not government.state_capacity_per_level.is_empty(), "Regierung liefert Staatskapazitaet je Level")
-	_check(government.state_capacity_per_level[0] > 0, "Regierung liefert auf Level 1 Kapazitaet")
-	_check(government.state_capacity_cost == 0, "Regierung verbraucht selbst keine Kapazitaet")
+	_check(not town_hall.state_capacity_per_level.is_empty(), "Rathaus liefert Staatskapazitaet je Level")
+	_check(town_hall.state_capacity_per_level[0] > 0, "Rathaus liefert auf Level 1 Kapazitaet")
+	_check(town_hall.state_capacity_cost == 0, "Rathaus verbraucht selbst keine Kapazitaet")
 	for id in [&"house", &"office", &"factory", &"hospital", &"school"]:
 		_check(catalog.get_data(id).state_capacity_cost > 0, "'%s' verbraucht Staatskapazitaet" % id)
 	_check(
@@ -80,7 +87,7 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 		"Fabrik verbraucht mehr Kapazitaet als das Haus"
 	)
 
-	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"government"]:
+	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"town_hall"]:
 		var data := catalog.get_data(id)
 		_check(data.cost > 0.0, "'%s' hat Baukosten" % id)
 		_check(data.upgrade_cost > 0.0, "'%s' hat Upgrade-Kosten" % id)

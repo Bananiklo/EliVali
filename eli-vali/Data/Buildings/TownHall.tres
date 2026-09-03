@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BuildingData" format=3 uid="uid://uigbvww1svuj"]
+
+[ext_resource type="Script" uid="uid://btcq5tqbb4pqu" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="PackedScene" uid="uid://cd2mqnjvg168n" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_model"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"town_hall"
+display_name = "Rathaus"
+sort_order = 6
+player_buildable = false
+demolishable = false
+cost = 500.0
+upgrade_cost = 750.0
+jobs = 5
+happiness = 2.0
+state_capacity_per_level = PackedInt32Array(100, 250, 500)
+model_scene = ExtResource("2_model")
+model_scale = 0.11
+mesh_color = Color(0.3, 0.32, 0.42, 1)

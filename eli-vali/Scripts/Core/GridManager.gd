@@ -109,6 +109,14 @@ static func cell_to_world(cell: Vector2i) -> Vector3:
 	)
 
 
+## Welt-Mittelpunkt eines rechteckigen Zellbereichs (`origin` = kleinste Ecke,
+## `size` = Kantenlänge in Zellen). Für ein 2×2 ab (5,5) im 12er-Grid ist das
+## der Weltursprung. Basis für die Platzierung von Mehrfeld-Gebäuden (HT-E17).
+static func area_to_world(origin: Vector2i, size: Vector2i) -> Vector3:
+	var far: Vector2i = origin + size - Vector2i.ONE
+	return (cell_to_world(origin) + cell_to_world(far)) * 0.5
+
+
 ## Ist die Zelle gültig und unbelegt?
 func is_free(cell: Vector2i) -> bool:
 	return is_valid_cell(cell) and not _occupants.has(cell)
@@ -138,6 +146,47 @@ func free_cell(cell: Vector2i) -> void:
 		return
 	_occupants.erase(cell)
 	cell_changed.emit(cell, CellState.FREE)
+
+
+# --- Mehrfeld-Belegung (HT-E17, Sonderfall Rathaus) -------------------------
+# Ein Mehrfeld-Gebäude steht mit demselben Node in mehreren `_occupants`-Zellen.
+# Bewusst kein generisches Footprint-System: nur das Rathaus nutzt das aktuell.
+
+## Zellen eines rechteckigen Bereichs (`origin` = kleinste Ecke, `size` =
+## Kantenlänge in Zellen).
+static func cells_in_area(origin: Vector2i, size: Vector2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for dx in size.x:
+		for dy in size.y:
+			cells.append(origin + Vector2i(dx, dy))
+	return cells
+
+
+## Sind alle Zellen des Bereichs gültig und unbelegt?
+func is_area_free(origin: Vector2i, size: Vector2i) -> bool:
+	for cell in cells_in_area(origin, size):
+		if not is_free(cell):
+			return false
+	return true
+
+
+## Belegt einen ganzen Bereich mit einem Gebäude. Alles-oder-nichts: ist eine
+## Zelle ungültig oder belegt, wird nichts belegt und `false` zurückgegeben.
+## `cell_changed` feuert für jede belegte Zelle.
+func occupy_area(origin: Vector2i, size: Vector2i, building: Node) -> bool:
+	if not is_area_free(origin, size):
+		return false
+	for cell in cells_in_area(origin, size):
+		_occupants[cell] = building
+		cell_changed.emit(cell, CellState.OCCUPIED)
+	return true
+
+
+## Gibt einen ganzen Bereich wieder frei. Entfernt das Gebäude NICHT aus der
+## Szene. Zellen des Bereichs, die nicht belegt sind, werden übersprungen.
+func free_area(origin: Vector2i, size: Vector2i) -> void:
+	for cell in cells_in_area(origin, size):
+		free_cell(cell)
 
 
 ## Das in einer Zelle platzierte Gebäude oder `null`.
@@ -203,8 +252,13 @@ func get_occupied_cells() -> Array[Vector2i]:
 ## Alle aktuell platzierten Gebäude (Kopie – der Aufrufer darf die Liste frei
 ## umsortieren oder filtern). Die Reihenfolge ist nicht garantiert. Basis für
 ## Systeme, die über alle Gebäude iterieren (Wirtschaft: Einkommenssumme, HT-E6).
+##
+## Mehrfeld-Gebäude (Rathaus, HT-E17) stehen in mehreren Zellen, tauchen hier
+## aber nur **einmal** auf – sonst würden Kapazitäts-, Happiness- und
+## Job-Summen sie mehrfach zählen.
 func get_all_buildings() -> Array[Node]:
 	var buildings: Array[Node] = []
 	for building in _occupants.values():
-		buildings.append(building)
+		if building not in buildings:
+			buildings.append(building)
 	return buildings

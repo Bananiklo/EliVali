@@ -128,6 +128,11 @@ static func collect_adjacent_type_pairs(grid: GridState) -> Array:
 			continue
 
 		for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
+			# Ein Mehrfeld-Gebäude (Rathaus, HT-E17) ist über seine eigenen Zellen
+			# sein eigener Nachbar – das ist kein Synergie-Paar.
+			if neighbour.building == building_a:
+				continue
+
 			var key := _cell_pair_key(cell, neighbour.cell)
 			if seen.has(key):
 				continue

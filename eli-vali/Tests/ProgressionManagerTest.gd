@@ -110,7 +110,7 @@ func _test_sum_capacity_supply() -> void:
 	for building in buildings:
 		building.free()
 
-	_check(ProgressionCore.sum_capacity_supply([]) == 0, "leere Liste -> 0 (ohne Regierung keine Kapazitaet)")
+	_check(ProgressionCore.sum_capacity_supply([]) == 0, "leere Liste -> 0 (ohne Rathaus keine Kapazitaet)")
 
 
 ## Der Level-Eintrag ist 1-basiert und wird auf die Listengrenzen geklemmt.

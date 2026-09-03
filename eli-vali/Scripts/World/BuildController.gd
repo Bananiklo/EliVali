@@ -44,11 +44,17 @@ const SELECTION_LIFT: float = 0.03
 # gelber Rand um das ausgewählte Gebäude sichtbar bleibt.
 const SELECTION_SIZE: float = 1.25
 
+# Das Rathaus (HT-E17): einzigartiges Startgebäude, 2×2, mittig im Grid. Bewusst
+# als Sonderfall hier verdrahtet, nicht als generisches Footprint-System.
+const TOWN_HALL_ID: StringName = &"town_hall"
+const TOWN_HALL_SIZE: Vector2i = Vector2i(2, 2)
+
 @onready var _buildings_root: Node3D = %Buildings
 
 var _grid: GridState
 var _economy: EconomyLedger
 var _progression: ProgressionCore
+var _registry: BuildingCatalog
 var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
@@ -68,6 +74,7 @@ func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
 	_economy = get_node("/root/EconomyManager") as EconomyLedger
 	_progression = get_node("/root/ProgressionManager") as ProgressionCore
+	_registry = get_node("/root/BuildingRegistry") as BuildingCatalog
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_hover_material = _make_marker_material(color_free)
@@ -87,6 +94,35 @@ func _ready() -> void:
 		_active_data = build_menu.get_selected_data()
 	else:
 		push_warning("BuildController: build_menu_path zeigt auf kein BuildMenu – Platzieren deaktiviert.")
+
+	_place_initial_town_hall()
+
+
+# --- Rathaus (HT-E17) ------------------------------------------------------
+
+## Stellt das einzigartige Rathaus beim Spielstart mittig ins Grid (2×2). Ohne
+## Baukosten und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
+func _place_initial_town_hall() -> void:
+	if building_scene == null:
+		push_warning("BuildController: building_scene fehlt – kein Rathaus.")
+		return
+
+	var data := _registry.get_data(TOWN_HALL_ID)
+	if data == null:
+		push_warning("BuildController: kein Gebäudetyp '%s' – kein Rathaus." % TOWN_HALL_ID)
+		return
+
+	var origin := Vector2i(GridState.GRID_SIZE / 2, GridState.GRID_SIZE / 2) - TOWN_HALL_SIZE / 2
+
+	var town_hall := building_scene.instantiate() as Building
+	# Eigene Kopie wie beim normalen Platzieren (Level/Upgrades, HT-E16).
+	town_hall.data = data.duplicate()
+	_buildings_root.add_child(town_hall)
+	town_hall.global_position = GridState.area_to_world(origin, TOWN_HALL_SIZE)
+
+	if not _grid.occupy_area(origin, TOWN_HALL_SIZE, town_hall):
+		push_warning("BuildController: Rathaus-Bereich %s nicht frei." % origin)
+		town_hall.queue_free()
 
 
 func _process(_delta: float) -> void:
@@ -189,7 +225,7 @@ func _notify_too_expensive(data: BuildingData) -> void:
 
 
 ## Zeigt dem Spieler, dass die freie Staatskapazität für den aktiven Gebäudetyp
-## nicht reicht (HT-46/#62) – Hinweis: eine (höhere) Regierung bauen.
+## nicht reicht (HT-46/#62) – Hinweis: das Rathaus upgraden (HT-E16).
 func _notify_no_capacity(data: BuildingData) -> void:
 	if _toast != null:
 		_toast.show_message("Nicht genug Staatskapazität für %s (%d)" % [data.display_name, data.state_capacity_cost])
@@ -219,6 +255,14 @@ func _deselect() -> void:
 
 func _demolish_selected() -> void:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
+		return
+
+	# Einzigartige Gebäude (Rathaus, HT-E17) lassen sich nicht abreißen, nur
+	# upgraden – TODO(HT-E16).
+	var building := _selected_building as Building
+	if building != null and building.data != null and not building.data.demolishable:
+		if _toast != null:
+			_toast.show_message("%s kann nicht abgerissen werden" % building.data.display_name)
 		return
 
 	var refund := _building_cost(_selected_building) * refund_ratio

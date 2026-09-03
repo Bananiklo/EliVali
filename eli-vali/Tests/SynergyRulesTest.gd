@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_test_sum_effect_for_pairs(catalog)
 	_test_collect_adjacent_type_pairs(catalog)
 	_test_house_neighbours_house_has_no_effect(catalog)
+	_test_multi_cell_building_is_not_its_own_neighbour(catalog)
 
 	catalog.free()
 	for building in _dummy_buildings:
@@ -161,6 +162,23 @@ func _test_house_neighbours_house_has_no_effect(catalog: SynergyCatalog) -> void
 		is_equal_approx(catalog.sum_effect_for_pairs(pairs, &"happiness"), 0.0),
 		"Haus neben Haus -> keine Regel -> 0"
 	)
+
+	grid.free()
+
+
+## Ein 2x2-Gebäude (Rathaus, HT-E17) belegt vier Zellen mit demselben Node und
+## darf nicht als sein eigener Nachbar in den Paaren auftauchen.
+func _test_multi_cell_building_is_not_its_own_neighbour(catalog: SynergyCatalog) -> void:
+	var grid := GridState.new()
+	grid.occupy_area(Vector2i(5, 5), Vector2i(2, 2), _make_building(&"town_hall"))
+
+	var pairs := SynergyCatalog.collect_adjacent_type_pairs(grid)
+	_check(pairs.is_empty(), "alleinstehendes 2x2-Gebaeude -> keine Paare (ist %d)" % pairs.size())
+
+	# Ein Haus daneben ergibt sehr wohl ein Paar (auch wenn es keine Regel dafuer gibt).
+	grid.occupy(Vector2i(4, 5), _make_building(&"house"))
+	var with_house := SynergyCatalog.collect_adjacent_type_pairs(grid)
+	_check(_has_pair(with_house, &"house", &"town_hall"), "Haus neben dem Rathaus ergibt ein Paar")
 
 	grid.free()
 

@@ -26,7 +26,10 @@ func _ready() -> void:
 		return
 
 	for data in registry.get_all():
-		_add_button(data)
+		# Einzigartige Startgebäude (Rathaus, HT-E17) stehen schon und tauchen
+		# nicht als baubarer Typ auf.
+		if data.player_buildable:
+			_add_button(data)
 
 	# Erstes Gebäude vorauswählen, damit sofort gebaut werden kann.
 	var buttons := _button_group.get_buttons()

@@ -18,7 +18,7 @@ class_name ProgressionCore
 ## von `GameManager.state_capacity_used` / `_max`. Die Kapazität fasst Energie,
 ## Wasser, Infrastruktur und Verwaltung abstrakt zusammen (Workaround statt eines
 ## Versorgungsnetzes). `used` ist die Summe von `BuildingData.state_capacity_cost`
-## aller Gebäude, `max` die Summe der von Versorgungsbauten (Regierung, je nach
+## aller Gebäude, `max` die Summe der von Versorgungsbauten (Rathaus, je nach
 ## `level`) gelieferten Kapazität – beides bei jedem `GridManager.cell_changed`
 ## frisch abgeleitet. `has_capacity_for()` beantwortet dem BuildController, ob ein
 ## weiterer Bau in die freie Kapazität passt.

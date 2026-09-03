@@ -40,6 +40,12 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
     `get_building_cell(building)`, `get_occupied_count()`,
     `get_occupied_cells()`, `reset_grid()`, `get_neighbours(cell, mode)`.
+  - Mehrfeld-Belegung (HT-E17, Sonderfall Rathaus): `is_area_free(origin, size)`,
+    `occupy_area(origin, size, building)` (alles-oder-nichts), `free_area(origin,
+    size)`, statisch `cells_in_area(origin, size)` / `area_to_world(origin,
+    size)`. Ein Mehrfeld-Gebäude steht mit demselben Node in mehreren Zellen;
+    `get_all_buildings()` entdoppelt es (sonst würden Kapazitäts-/Happiness-/
+    Job-Summen es mehrfach zählen). In `GridAreaTest` getestet.
   - Koordinaten-Helper (statisch, seiteneffektfrei, in `GridCoordsTest`
     getestet): `half_extent()`, `world_to_cell(pos)` (liefert `INVALID_CELL`
     außerhalb des Grids), `cell_to_world(cell)` (Zellmittelpunkt, y = 0). Das
@@ -66,7 +72,12 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     Rechtsklick → abwählen.
   - Aktion `build_demolish` (Entf / X) → ausgewähltes Gebäude entfernen +
     `free_cell`; `refund_ratio` (Export, Default 0) erstattet
-    `Building.get_cost() * refund_ratio` an `GameManager.money`.
+    `Building.get_cost() * refund_ratio` an `GameManager.money`. Gebäude mit
+    `BuildingData.demolishable == false` (Rathaus, HT-E17) prallen mit
+    `Toast`-Hinweis ab.
+  - Beim Start stellt `_place_initial_town_hall()` das einzigartige Rathaus
+    (`id &"town_hall"`) mittig als 2×2 ins Grid (`occupy_area`), ohne Baukosten
+    und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
   - `@export`: `building_scene` (die generische `Building.tscn`),
     `build_menu_path`, `refund_ratio`, `ground_mask`, Highlight-Farben.
 
@@ -78,7 +89,9 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
 - **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`, `extends Resource`) –
   reine Datenbeschreibung eines Gebäudetyps, keine Logik. Felder:
   - Identität/UI: `id` (StringName), `display_name`, `sort_order`
-    (Menü-Reihenfolge, aufsteigend).
+    (Menü-Reihenfolge, aufsteigend), `player_buildable` (im Bau-Menü wählbar,
+    Default `true`), `demolishable` (abreißbar, Default `true`) – das Rathaus
+    (HT-E17) setzt beide auf `false`.
   - Wirtschaft (HT-E6): `cost`, `level` (Start 1), `upgrade_cost`, `income`.
   - Bevölkerung (HT-E7/E10): `population_capacity` (Wohnraum, HT-E7), `jobs`
     (Arbeitsplätze, ab HT-E10 ausgewertet).
@@ -103,13 +116,15 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
 - **`Data/Buildings/*.tres`** – 6 Test-Gebäude mit groben Platzhalter-Werten:
   Haus (Wohnraum), Büro (Einkommen + Jobs), Fabrik (viel Einkommen + viele Jobs,
   Happiness-Malus), Krankenhaus (Happiness), Schule (Happiness + Wissen),
-  Regierung (liefert Staatskapazität je Level). Alle außer der Regierung
-  verbrauchen Staatskapazität (`state_capacity_cost`, HT-E13). Bewusst noch keine
-  weiteren Gebäude.
+  Rathaus (`TownHall.tres`, `id &"town_hall"`, Modell
+  `VerwaltungsgebaeudeLvl1.glb`, liefert Staatskapazität je Level – siehe
+  „Rathaus (HT-E17)"). Alle außer dem Rathaus verbrauchen Staatskapazität
+  (`state_capacity_cost`, HT-E13). Bewusst noch keine weiteren Gebäude.
 - **`BuildMenu`** (`Scenes/UI/BuildMenu.tscn` + `Scripts/UI/BuildMenu.gd`,
   `extends CanvasLayer`) – Bau-Leiste unten mittig. Erzeugt pro
-  `BuildingRegistry`-Eintrag einen Umschalt-Button (`ButtonGroup` = visuelles
-  Feedback), das erste Gebäude ist vorausgewählt. Signal
+  `BuildingRegistry`-Eintrag mit `player_buildable == true` einen
+  Umschalt-Button (`ButtonGroup` = visuelles Feedback) – das Rathaus taucht
+  daher nicht auf. Das erste Gebäude ist vorausgewählt. Signal
   `building_selected(data)`, Getter `get_selected_data()`. Der `BuildController`
   hört darauf und platziert entsprechend.
 
@@ -163,6 +178,37 @@ Zufriedenheit. Damit wird das Platzieren selbst zur strategischen Entscheidung
 Kein Balancing-Anspruch: die drei Werte (+3 / +3 / −5) sind Platzhalter in den
 `.tres`.
 
+### Rathaus (HT-E17)
+
+Das Rathaus (Verwaltungsgebäude) ist das Herz des Staates: **einzigartig**, ein
+**2×2-Gebäude**, das beim Spielstart mittig im Grid steht, die **Staatskapazität**
+liefert (übernimmt die Rolle der früheren 1×1-„Regierung") und nur per Upgrade
+wächst – nicht abreißbar, nicht neu platzierbar.
+
+- **`Data/Buildings/TownHall.tres`** – `id &"town_hall"`, `display_name
+  "Rathaus"`, `model_scene = VerwaltungsgebaeudeLvl1.glb` (bringt seine
+  Materialien/Texturen selbst mit), `player_buildable = false`, `demolishable =
+  false`, `state_capacity_per_level = [100, 250, 500]`, `state_capacity_cost =
+  0`. Ersetzt die alte `Government.tres`.
+- **`GridManager`** – Mehrfeld-Belegung (Sonderfall, kein generisches
+  Footprint-System): `is_area_free` / `occupy_area` / `free_area`,
+  `cells_in_area`, `area_to_world`. `get_all_buildings()` entdoppelt das Rathaus,
+  damit Kapazitäts-, Happiness- und Job-Summen es einmal zählen. `SynergyCatalog`
+  überspringt ein Mehrfeld-Gebäude als seinen eigenen Nachbarn.
+- **`BuildController`** – `_place_initial_town_hall()` im `_ready`: Rathaus mittig
+  (Zellen (5,5)–(6,6)) über `occupy_area`, eigene `data.duplicate()`, ohne
+  Baukosten/Kapazitätsprüfung. Der Abriss (`build_demolish`) prallt bei
+  `demolishable == false` mit `Toast`-Hinweis ab. TODO(HT-E16): die eigentliche
+  Upgrade-Aktion (Level 1→2→3, Modell-/Kapazitätswechsel über
+  `state_capacity_per_level`).
+- **`BuildMenu`** – zeigt nur Typen mit `player_buildable == true`; das Rathaus
+  ist damit nicht baubar.
+- Tests: `GridAreaTest` (Mehrfeld-Belegung inkl. Dedup), `BuildingRegistryTest`
+  (Rathaus-Flags), `SynergyRulesTest` (2×2 ist nicht sein eigener Nachbar).
+
+Kein Balancing-Anspruch: `model_scale`, Kosten und Kapazitäts-Level sind
+Platzhalter in der `.tres`.
+
 ## Säule „Wirtschaft"
 
 ### Geld & Einnahmen (HT-E6)
@@ -193,7 +239,8 @@ periodische Gutschrift.
   - Reine, seiteneffektfreie Helfer (in `EconomyManagerTest` getestet):
     `sum_income(buildings)`, `tick_earnings(rate, interval_seconds)`.
 - **`GridManager.get_all_buildings()`** – neue API: Kopie der Liste aller
-  platzierten Gebäude-Nodes, Grundlage für die Einkommenssumme.
+  platzierten Gebäude-Nodes (Mehrfeld-Gebäude entdoppelt, HT-E17), Grundlage für
+  die Einkommenssumme.
 - **`BuildController`** – beim Platzieren wird `BuildingData.cost` über
   `EconomyManager.can_afford()` geprüft; reicht das Geld nicht, bricht der Bau ab
   und es erscheint eine Toast-Meldung. Sonst wird erst nach erfolgreicher
@@ -496,9 +543,10 @@ Platzhalter.
 
 Eine abstrakte Sammelressource, die Energie, Wasser, Infrastruktur und Verwaltung
 zusammenfasst – ein bewusster Workaround statt eines eigenen Versorgungsnetzes.
-Fast jedes Gebäude verbraucht Kapazität, nur die Regierung liefert sie; ist die
-Kapazität ausgeschöpft, lässt sich nichts Verbrauchendes mehr bauen. Damit wird
-die Regierung zum Freischalter für weiteres Wachstum.
+Fast jedes Gebäude verbraucht Kapazität, nur das Rathaus (HT-E17, früher
+„Regierung") liefert sie; ist die Kapazität ausgeschöpft, lässt sich nichts
+Verbrauchendes mehr bauen. Höhere Rathaus-Level heben die Kapazität (Upgrades:
+HT-E16).
 
 - **`GameManager.state_capacity_used` / `state_capacity_max`** (HT-44/#60) –
   bleiben die zentralen Werte (`int`, Start je 0, Clamp `>= 0`, Signale
@@ -507,19 +555,19 @@ die Regierung zum Freischalter für weiteres Wachstum.
   (außerhalb Debug) ist der `ProgressionManager`.
 - **`BuildingData`** (HT-45/#61, HT-46/#62):
   - `state_capacity_cost: int` – Verbrauch, sobald das Gebäude steht.
-    Platzhalter: Haus 3, Büro 5, Schule 6, Krankenhaus 8, Fabrik 12, Regierung 0.
+    Platzhalter: Haus 3, Büro 5, Schule 6, Krankenhaus 8, Fabrik 12, Rathaus 0.
   - `state_capacity_per_level: PackedInt32Array` – gelieferte Kapazität je
-    Ausbaustufe (Index 0 = Level 1). Leer = kein Versorgungsbau. Nur die
-    Regierung füllt sie: `[100, 250, 500]`. Damit sind die Level-Werte pro
+    Ausbaustufe (Index 0 = Level 1). Leer = kein Versorgungsbau. Nur das
+    Rathaus füllt sie: `[100, 250, 500]`. Damit sind die Level-Werte pro
     Gebäudetyp konfigurierbar (Upgrades: HT-E16).
 - **`ProgressionManager`** (`Scripts/Progression/ProgressionManager.gd`) – leitet
   bei jedem `GridManager.cell_changed` beide Werte frisch aus
   `GridManager.get_all_buildings()` ab (Neuberechnung statt Delta-Buchhaltung,
   Muster wie `knowledge_per_minute` / `housing_capacity`):
   `state_capacity_used = Σ state_capacity_cost`,
-  `state_capacity_max = Σ` (Level-Eintrag je Versorgungsbau). Ohne Regierung ist
-  `max` 0. `has_capacity_for(additional_cost) -> bool` beantwortet dem
-  BuildController die Bau-Sperre.
+  `state_capacity_max = Σ` (Level-Eintrag je Versorgungsbau). Ohne Rathaus wäre
+  `max` 0 – im Spiel steht es aber immer (HT-E17). `has_capacity_for(additional_cost)
+  -> bool` beantwortet dem BuildController die Bau-Sperre.
   - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
     `sum_capacity_cost(buildings)`, `sum_capacity_supply(buildings)`,
     `capacity_for_level(per_level, level)` (1-basiert, auf die Listengrenzen
@@ -527,14 +575,12 @@ die Regierung zum Freischalter für weiteres Wachstum.
 - **`BuildController`** – prüft vor dem Platzieren nach dem Geld-Check zusätzlich
   `ProgressionManager.has_capacity_for(data.state_capacity_cost)`; reicht die
   freie Kapazität nicht, bricht der Bau ab und `Toast` meldet „Nicht genug
-  Staatskapazität für …". Ein Abriss der Regierung kann `used > max` erzeugen
-  (bestehende Gebäude bleiben stehen); dann sind nur neue Bauten gesperrt, bis
-  wieder Kapazität da ist.
+  Staatskapazität für …".
 - **`DebugOverlay`** – Zeile „Kapazität" zeigt `used / max` (Stil wie schon
   angelegt, jetzt mit echten Werten).
 
-Kein Balancing-Anspruch: Verbrauchswerte und die Regierungs-Level `[100, 250,
-500]` sind Platzhalter in den `.tres`.
+Kein Balancing-Anspruch: Verbrauchswerte und die Rathaus-Level `[100, 250, 500]`
+sind Platzhalter in den `.tres`.
 
 ## Anknüpfungspunkte für spätere Säulen
 
@@ -562,7 +608,12 @@ Kein Balancing-Anspruch: Verbrauchswerte und die Regierungs-Level `[100, 250,
   und der Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute` (beide als
   TODO markiert).
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
-  `level` / `upgrade_cost` sind vorbereitet.
+  `level` / `upgrade_cost` sind vorbereitet. Das Rathaus (HT-E17) ist als erstes
+  „nur upgradebar" markiert (`demolishable = false`), die Upgrade-Aktion selbst
+  fehlt noch.
+- **Rathaus (HT-E17):** umgesetzt – siehe Abschnitt „Rathaus (HT-E17)" unter der
+  Säule „Bauen". Einzigartiges 2×2-Startgebäude mit Modell, liefert die
+  Staatskapazität. Offen: die Upgrade-Aktion (HT-E16).
 - **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
   Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
   vorbereitete `requires`-Feld.
@@ -576,8 +627,10 @@ Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Synergie" aus `PopulationManager.synergy_happiness_changed` (HT-E14), die
 Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
 `PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
-`ProgressionManager.knowledge_per_minute_changed` (HT-E11) sowie „Bebaut: n / 144"
-aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+`ProgressionManager.knowledge_per_minute_changed` (HT-E11), „Kapazität: used /
+max" aus `GameManager.state_capacity_*_changed` (HT-E13) sowie „Bebaut: n / 144"
+aus `GridManager.cell_changed` (das Rathaus belegt davon 4, HT-E17). Die
+Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
@@ -593,15 +646,21 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   `EIGHT`.
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte (inkl.
-  Staatskapazität HT-E13: Regierung liefert je Level, alle anderen verbrauchen,
-  Fabrik am meisten), Verhalten bei unbekannter `id`.
+  Staatskapazität HT-E13: Rathaus liefert je Level, alle anderen verbrauchen,
+  Fabrik am meisten; Rathaus-Flags `player_buildable` / `demolishable` = false,
+  HT-E17), Verhalten bei unbekannter `id`.
+- `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
+  `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
+  Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
+  `get_all_buildings()`-Entdopplung und `free_area`.
 - `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65):
   Vollzähligkeit und Rollen-Plausibilität der 3 Regeln (Schule/Krankenhaus
   heben, Fabrik senkt), ungeordnete Typ-Prüfung (`SynergyRuleData.involves`),
   die Summen-Rechnung (`sum_effect_for_pairs`) inkl. fremdem Paar, falschem
   `effect_name` und Mehrfach-Paaren sowie die Nachbarschafts-Sammlung aus dem
-  Grid (`collect_adjacent_type_pairs`) inkl. Entdopplung und wirkungslosem
-  Haus-neben-Haus.
+  Grid (`collect_adjacent_type_pairs`) inkl. Entdopplung, wirkungslosem
+  Haus-neben-Haus und einem 2×2-Gebäude, das nicht sein eigener Nachbar ist
+  (HT-E17).
 - `Tests/EconomyManagerTest.gd` – Jobsumme (`sum_jobs`) inkl. Sonderfälle,
   Job-Deckungsgrad (`job_coverage_ratio`), Produktivitätskurve
   (`productivity_factor`), Einkommen pro Gebäude und in Summe
