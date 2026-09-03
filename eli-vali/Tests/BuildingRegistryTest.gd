@@ -67,7 +67,18 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 	_check(factory.jobs > office.jobs, "Fabrik bringt mehr Jobs als das Buero")
 	_check(hospital.happiness > 0.0, "Krankenhaus hebt die Zufriedenheit")
 	_check(school.happiness > 0.0 and school.knowledge > 0.0, "Schule liefert Zufriedenheit und Wissen")
-	_check(government.state_capacity > 0, "Regierung liefert Staatskapazitaet")
+
+	# Staatskapazität (HT-E13): die Regierung liefert je Level, die anderen
+	# verbrauchen; die Fabrik zieht am meisten.
+	_check(not government.state_capacity_per_level.is_empty(), "Regierung liefert Staatskapazitaet je Level")
+	_check(government.state_capacity_per_level[0] > 0, "Regierung liefert auf Level 1 Kapazitaet")
+	_check(government.state_capacity_cost == 0, "Regierung verbraucht selbst keine Kapazitaet")
+	for id in [&"house", &"office", &"factory", &"hospital", &"school"]:
+		_check(catalog.get_data(id).state_capacity_cost > 0, "'%s' verbraucht Staatskapazitaet" % id)
+	_check(
+		factory.state_capacity_cost > house.state_capacity_cost,
+		"Fabrik verbraucht mehr Kapazitaet als das Haus"
+	)
 
 	for id in [&"house", &"office", &"factory", &"hospital", &"school", &"government"]:
 		var data := catalog.get_data(id)

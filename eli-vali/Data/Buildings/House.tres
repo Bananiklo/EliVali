@@ -12,6 +12,7 @@ cost = 100.0
 upgrade_cost = 150.0
 population_capacity = 8
 happiness = 1.0
+state_capacity_cost = 3
 model_scene = ExtResource("2_model")
 model_scale = 0.18
 mesh_color = Color(0.55, 0.78, 0.85, 1)

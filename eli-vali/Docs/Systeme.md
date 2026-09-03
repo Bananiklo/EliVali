@@ -84,7 +84,9 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
     (Arbeitsplätze, ab HT-E10 ausgewertet).
   - Zufriedenheit/Wissen (HT-E9/E11): `happiness` (darf negativ sein),
     `knowledge`.
-  - Staat (HT-E13/E15): `state_capacity`, `unlock_level` (noch nicht erzwungen).
+  - Staat (HT-E13/E15): `state_capacity_cost` (Verbrauch an Staatskapazität, fast
+    alle Gebäude), `state_capacity_per_level` (gelieferte Kapazität je Level,
+    nur Versorgungsbauten), `unlock_level` (noch nicht erzwungen).
   - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung).
 - **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
   `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
@@ -101,7 +103,9 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
 - **`Data/Buildings/*.tres`** – 6 Test-Gebäude mit groben Platzhalter-Werten:
   Haus (Wohnraum), Büro (Einkommen + Jobs), Fabrik (viel Einkommen + viele Jobs,
   Happiness-Malus), Krankenhaus (Happiness), Schule (Happiness + Wissen),
-  Regierung (Staatskapazität). Bewusst noch keine weiteren Gebäude.
+  Regierung (liefert Staatskapazität je Level). Alle außer der Regierung
+  verbrauchen Staatskapazität (`state_capacity_cost`, HT-E13). Bewusst noch keine
+  weiteren Gebäude.
 - **`BuildMenu`** (`Scenes/UI/BuildMenu.tscn` + `Scripts/UI/BuildMenu.gd`,
   `extends CanvasLayer`) – Bau-Leiste unten mittig. Erzeugt pro
   `BuildingRegistry`-Eintrag einen Umschalt-Button (`ButtonGroup` = visuelles
@@ -488,10 +492,56 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
 Kein Balancing-Anspruch: Kosten und Effekt-Werte der drei Skills sind
 Platzhalter.
 
+### Staatskapazität (HT-E13)
+
+Eine abstrakte Sammelressource, die Energie, Wasser, Infrastruktur und Verwaltung
+zusammenfasst – ein bewusster Workaround statt eines eigenen Versorgungsnetzes.
+Fast jedes Gebäude verbraucht Kapazität, nur die Regierung liefert sie; ist die
+Kapazität ausgeschöpft, lässt sich nichts Verbrauchendes mehr bauen. Damit wird
+die Regierung zum Freischalter für weiteres Wachstum.
+
+- **`GameManager.state_capacity_used` / `state_capacity_max`** (HT-44/#60) –
+  bleiben die zentralen Werte (`int`, Start je 0, Clamp `>= 0`, Signale
+  `state_capacity_used_changed` / `state_capacity_max_changed`). Die Bedeutung
+  ist im `GameManager` am Konstanten-Block kommentiert. Einziger Schreiber
+  (außerhalb Debug) ist der `ProgressionManager`.
+- **`BuildingData`** (HT-45/#61, HT-46/#62):
+  - `state_capacity_cost: int` – Verbrauch, sobald das Gebäude steht.
+    Platzhalter: Haus 3, Büro 5, Schule 6, Krankenhaus 8, Fabrik 12, Regierung 0.
+  - `state_capacity_per_level: PackedInt32Array` – gelieferte Kapazität je
+    Ausbaustufe (Index 0 = Level 1). Leer = kein Versorgungsbau. Nur die
+    Regierung füllt sie: `[100, 250, 500]`. Damit sind die Level-Werte pro
+    Gebäudetyp konfigurierbar (Upgrades: HT-E16).
+- **`ProgressionManager`** (`Scripts/Progression/ProgressionManager.gd`) – leitet
+  bei jedem `GridManager.cell_changed` beide Werte frisch aus
+  `GridManager.get_all_buildings()` ab (Neuberechnung statt Delta-Buchhaltung,
+  Muster wie `knowledge_per_minute` / `housing_capacity`):
+  `state_capacity_used = Σ state_capacity_cost`,
+  `state_capacity_max = Σ` (Level-Eintrag je Versorgungsbau). Ohne Regierung ist
+  `max` 0. `has_capacity_for(additional_cost) -> bool` beantwortet dem
+  BuildController die Bau-Sperre.
+  - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
+    `sum_capacity_cost(buildings)`, `sum_capacity_supply(buildings)`,
+    `capacity_for_level(per_level, level)` (1-basiert, auf die Listengrenzen
+    geklemmt), `can_place(used, max, additional_cost)`.
+- **`BuildController`** – prüft vor dem Platzieren nach dem Geld-Check zusätzlich
+  `ProgressionManager.has_capacity_for(data.state_capacity_cost)`; reicht die
+  freie Kapazität nicht, bricht der Bau ab und `Toast` meldet „Nicht genug
+  Staatskapazität für …". Ein Abriss der Regierung kann `used > max` erzeugen
+  (bestehende Gebäude bleiben stehen); dann sind nur neue Bauten gesperrt, bis
+  wieder Kapazität da ist.
+- **`DebugOverlay`** – Zeile „Kapazität" zeigt `used / max` (Stil wie schon
+  angelegt, jetzt mit echten Werten).
+
+Kein Balancing-Anspruch: Verbrauchswerte und die Regierungs-Level `[100, 250,
+500]` sind Platzhalter in den `.tres`.
+
 ## Anknüpfungspunkte für spätere Säulen
 
-- **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
-  Anzahl belegter Zellen.
+- **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
+  (HT-E13)". Verbrauch je Gebäude, Angebot der Regierung je Level und die
+  Bau-Sperre bei Kapazitätsmangel stehen. Offen bleibt der Staatslevel-Aufstieg
+  anhand der Auslastung (HT-E15, im `ProgressionManager` als TODO markiert).
 - **Positions-/Synergie-Effizienz (HT-E14):** umgesetzt – siehe Abschnitt
   „Positions- & Synergie-Effizienz (HT-E14)" unter der Säule „Bauen".
   Nachbarschafts-Abfrage (HT-47/#63), Synergie-Regeln als Daten (HT-48/#64) und
@@ -542,8 +592,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   ungültige Ursprungszelle sowie der Default-Modus gegen ein explizites
   `EIGHT`.
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
-  Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
-  Verhalten bei unbekannter `id`.
+  Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte (inkl.
+  Staatskapazität HT-E13: Regierung liefert je Level, alle anderen verbrauchen,
+  Fabrik am meisten), Verhalten bei unbekannter `id`.
 - `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65):
   Vollzähligkeit und Rollen-Plausibilität der 3 Regeln (Schule/Krankenhaus
   heben, Fabrik senkt), ungeordnete Typ-Prüfung (`SynergyRuleData.involves`),
@@ -569,7 +620,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern sowie der
   Synergie-Summand in `compute_happiness` (HT-E14, positiv wie negativ).
 - `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
-  Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11).
+  Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11) sowie
+  die Staatskapazität (HT-E13): Verbrauchssumme (`sum_capacity_cost`),
+  Angebotssumme je Level (`sum_capacity_supply`), der geklemmte Level-Zugriff
+  (`capacity_for_level`) und die Bau-Sperre (`can_place`) inkl. exakter Grenze
+  und fehlender Kapazität.
 - `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,
   Rollen-Plausibilität der Werte (passender `effect_type` je Ast, positiver
   Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`

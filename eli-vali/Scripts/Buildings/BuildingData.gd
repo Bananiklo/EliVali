@@ -52,9 +52,23 @@ class_name BuildingData
 @export var knowledge: float = 0.0
 
 # --- Staat (HT-E13 / HT-E15) -----------------------------------------------
+# Die Staatskapazität fasst Energie, Wasser, Infrastruktur und Verwaltung
+# abstrakt zusammen (HT-E13). Fast jedes Gebäude *verbraucht* Kapazität
+# (`state_capacity_cost`), nur Versorgungsbauten *liefern* sie
+# (`state_capacity_per_level`). Ist die genutzte Kapazität ausgeschöpft, sperrt
+# der BuildController weitere Bauten.
 
-## Beitrag zur maximalen Staatskapazität (nur Regierungsgebäude > 0).
-@export var state_capacity: int = 0
+## Verbrauch an Staatskapazität, sobald dieses Gebäude steht (HT-45/#61). Der
+## ProgressionManager summiert den Wert über alle Gebäude zu
+## `GameManager.state_capacity_used`.
+@export var state_capacity_cost: int = 0
+
+## Gelieferte Staatskapazität je Ausbaustufe (HT-46/#62): Index 0 = Level 1,
+## Index 1 = Level 2 usw. Leer = dieses Gebäude liefert keine Kapazität. Nur
+## Versorgungsbauten (Regierung) füllen die Liste; die Werte sind damit pro
+## Gebäudetyp konfigurierbar. Der ProgressionManager summiert den zum
+## jeweiligen `level` passenden Eintrag zu `GameManager.state_capacity_max`.
+@export var state_capacity_per_level: PackedInt32Array = PackedInt32Array()
 
 ## Mindest-Staatslevel, ab dem dieser Gebäudetyp gebaut werden darf.
 @export var unlock_level: int = 1

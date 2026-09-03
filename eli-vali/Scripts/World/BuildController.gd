@@ -6,6 +6,7 @@ class_name BuildController
 ## Maus auf den Boden-Collider und bestimmt daraus die Grid-Zelle:
 ##  - markiert sie mit einem Highlight (grün = frei, rot = belegt),
 ##  - Linksklick auf eine freie Zelle setzt das im Bau-Menü aktive Gebäude,
+##    sofern Geld (HT-E6) und freie Staatskapazität (HT-E13) reichen,
 ##  - Linksklick auf eine belegte Zelle wählt das Gebäude aus (gelbe Markierung),
 ##  - Rechtsklick hebt die Auswahl auf,
 ##  - Aktion `build_demolish` reißt das ausgewählte Gebäude ab und gibt die
@@ -47,6 +48,7 @@ const SELECTION_SIZE: float = 1.25
 
 var _grid: GridState
 var _economy: EconomyLedger
+var _progression: ProgressionCore
 var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
@@ -65,6 +67,7 @@ var _selection_marker: MeshInstance3D
 func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
 	_economy = get_node("/root/EconomyManager") as EconomyLedger
+	_progression = get_node("/root/ProgressionManager") as ProgressionCore
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_hover_material = _make_marker_material(color_free)
@@ -161,6 +164,9 @@ func _place_building(cell: Vector2i) -> void:
 	if not _economy.can_afford(_active_data.cost):
 		_notify_too_expensive(_active_data)
 		return
+	if not _progression.has_capacity_for(_active_data.state_capacity_cost):
+		_notify_no_capacity(_active_data)
+		return
 
 	var building := building_scene.instantiate() as Building
 	# Jede Instanz bekommt eine eigene Kopie, damit spätere Pro-Gebäude-Zustände
@@ -180,6 +186,13 @@ func _place_building(cell: Vector2i) -> void:
 func _notify_too_expensive(data: BuildingData) -> void:
 	if _toast != null:
 		_toast.show_message("Nicht genug Geld für %s (%.0f)" % [data.display_name, data.cost])
+
+
+## Zeigt dem Spieler, dass die freie Staatskapazität für den aktiven Gebäudetyp
+## nicht reicht (HT-46/#62) – Hinweis: eine (höhere) Regierung bauen.
+func _notify_no_capacity(data: BuildingData) -> void:
+	if _toast != null:
+		_toast.show_message("Nicht genug Staatskapazität für %s (%d)" % [data.display_name, data.state_capacity_cost])
 
 
 func _on_building_selected(data: BuildingData) -> void:

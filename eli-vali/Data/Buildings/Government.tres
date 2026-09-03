@@ -11,5 +11,6 @@ cost = 500.0
 upgrade_cost = 750.0
 jobs = 5
 happiness = 2.0
-state_capacity = 10
+state_capacity_cost = 0
+state_capacity_per_level = PackedInt32Array(100, 250, 500)
 mesh_color = Color(0.3, 0.32, 0.42, 1)
