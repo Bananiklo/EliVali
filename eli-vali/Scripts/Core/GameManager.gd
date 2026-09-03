@@ -1,0 +1,154 @@
+extends Node
+## Zentrales Singleton für den globalen Spielzustand ("GameState").
+##
+## Der GameManager hält ausschließlich Daten und meldet Änderungen per Signal.
+## Jegliche Berechnungs- und Balancing-Logik gehört in die Fach-Manager
+## (EconomyManager, PopulationManager, ProgressionManager) – dieser Autoload
+## bleibt bewusst "dumm".
+
+# --- Zentrale Startwerte -------------------------------------------------------
+# Alle balancing-relevanten Ausgangswerte stehen hier gebündelt, damit sie
+# nicht über den Code verstreut sind.
+const START_MONEY: float = 1000.0
+const START_POPULATION: int = 0
+const START_HAPPINESS: float = 50.0
+const START_KNOWLEDGE: float = 0.0
+const START_STATE_LEVEL: int = 1
+const START_STATE_CAPACITY_USED: int = 0
+const START_STATE_CAPACITY_MAX: int = 10
+const START_TAX_RATE: float = 0.10
+
+# --- Grenzwerte --------------------------------------------------------------
+const MIN_HAPPINESS: float = 0.0
+const MAX_HAPPINESS: float = 100.0
+const MIN_TAX_RATE: float = 0.0
+const MAX_TAX_RATE: float = 1.0
+
+# --- Signale ---------------------------------------------------------------
+# Pro State-Feld genau ein "_changed"-Signal. Feuert nur bei echter Änderung.
+signal money_changed(value: float)
+signal population_changed(value: int)
+signal happiness_changed(value: float)
+signal knowledge_changed(value: float)
+signal state_level_changed(value: int)
+signal state_capacity_used_changed(value: int)
+signal state_capacity_max_changed(value: int)
+signal tax_rate_changed(value: float)
+
+# --- Interne Felder --------------------------------------------------------
+# Streng typisiert, nur über die Properties unten schreibbar.
+var _money: float = START_MONEY
+var _population: int = START_POPULATION
+var _happiness: float = START_HAPPINESS
+var _knowledge: float = START_KNOWLEDGE
+var _state_level: int = START_STATE_LEVEL
+var _state_capacity_used: int = START_STATE_CAPACITY_USED
+var _state_capacity_max: int = START_STATE_CAPACITY_MAX
+var _tax_rate: float = START_TAX_RATE
+
+# --- Properties mit Settern -------------------------------------------------
+# Schreibzugriffe laufen über die Setter, damit jede Änderung ein Signal feuert.
+
+var money: float:
+	get:
+		return _money
+	set(value):
+		if is_equal_approx(value, _money):
+			return
+		_money = value
+		money_changed.emit(_money)
+
+var population: int:
+	get:
+		return _population
+	set(value):
+		var clamped: int = max(0, value)
+		if clamped == _population:
+			return
+		_population = clamped
+		population_changed.emit(_population)
+
+var happiness: float:
+	get:
+		return _happiness
+	set(value):
+		var clamped: float = clampf(value, MIN_HAPPINESS, MAX_HAPPINESS)
+		if is_equal_approx(clamped, _happiness):
+			return
+		_happiness = clamped
+		happiness_changed.emit(_happiness)
+
+var knowledge: float:
+	get:
+		return _knowledge
+	set(value):
+		if is_equal_approx(value, _knowledge):
+			return
+		_knowledge = value
+		knowledge_changed.emit(_knowledge)
+
+var state_level: int:
+	get:
+		return _state_level
+	set(value):
+		if value == _state_level:
+			return
+		_state_level = value
+		state_level_changed.emit(_state_level)
+
+var state_capacity_used: int:
+	get:
+		return _state_capacity_used
+	set(value):
+		var clamped: int = max(0, value)
+		if clamped == _state_capacity_used:
+			return
+		_state_capacity_used = clamped
+		state_capacity_used_changed.emit(_state_capacity_used)
+
+var state_capacity_max: int:
+	get:
+		return _state_capacity_max
+	set(value):
+		var clamped: int = max(0, value)
+		if clamped == _state_capacity_max:
+			return
+		_state_capacity_max = clamped
+		state_capacity_max_changed.emit(_state_capacity_max)
+
+var tax_rate: float:
+	get:
+		return _tax_rate
+	set(value):
+		var clamped: float = clampf(value, MIN_TAX_RATE, MAX_TAX_RATE)
+		if is_equal_approx(clamped, _tax_rate):
+			return
+		_tax_rate = clamped
+		tax_rate_changed.emit(_tax_rate)
+
+# --- Öffentliche Helfer ---------------------------------------------------
+
+## Setzt den kompletten State auf die Startwerte zurück (z. B. für Tests /
+## einen Neustart). Feuert für jedes geänderte Feld das passende Signal.
+func reset_state() -> void:
+	money = START_MONEY
+	population = START_POPULATION
+	happiness = START_HAPPINESS
+	knowledge = START_KNOWLEDGE
+	state_level = START_STATE_LEVEL
+	state_capacity_used = START_STATE_CAPACITY_USED
+	state_capacity_max = START_STATE_CAPACITY_MAX
+	tax_rate = START_TAX_RATE
+
+## Sendet für jedes Feld das aktuelle Signal erneut. Nützlich für Zuhörer, die
+## sich erst nach der Initialisierung verbinden (z. B. das Debug-Overlay) und
+## den aktuellen Stand einmalig abgreifen wollen.
+func broadcast_state() -> void:
+	money_changed.emit(_money)
+	population_changed.emit(_population)
+	happiness_changed.emit(_happiness)
+	knowledge_changed.emit(_knowledge)
+	state_level_changed.emit(_state_level)
+	state_capacity_used_changed.emit(_state_capacity_used)
+	state_capacity_max_changed.emit(_state_capacity_max)
+	tax_rate_changed.emit(_tax_rate)
