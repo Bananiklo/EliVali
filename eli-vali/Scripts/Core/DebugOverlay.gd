@@ -6,9 +6,12 @@ extends CanvasLayer
 ## ein-/ausblendbar. Als Autoload registriert, damit es nicht fest in
 ## Gameplay-Szenen verdrahtet werden muss.
 ##
-## Zusätzlich zu den reinen State-Zeilen: „Einkommen/min" und „Steuern/min" aus
-## dem EconomyManager sowie zwei Buttons in der Steuersatz-Zeile, die den
-## Steuersatz zur Laufzeit über die Stufen schalten (HT-E8).
+## Zusätzlich zu den reinen State-Zeilen: die abgeleiteten Raten aus den
+## Fach-Managern (Einkommen, Steuern, Zuzug, Wissen, Jobabdeckung …).
+##
+## Reines Entwickler-Werkzeug und ausdrücklich **nicht** Teil der Spiel-UI
+## (HT-E18): es startet ausgeblendet, damit es das HUD nicht überdeckt, und
+## bedient nichts mehr. Der Steuersatz wird im Steuer-Panel gestellt (HT-69).
 
 ## Taste zum Ein-/Ausblenden des Overlays.
 const TOGGLE_KEY := KEY_F3
@@ -55,6 +58,7 @@ var _value_labels: Dictionary = {}
 
 func _ready() -> void:
 	layer = 128
+	visible = false
 	_build_ui()
 
 	_game_state.money_changed.connect(_on_money_changed)
@@ -131,21 +135,6 @@ func _build_ui() -> void:
 		line.add_child(value_label)
 
 		_value_labels[row["key"]] = value_label
-
-		# Steuersatz zur Laufzeit über zwei Buttons verstellen (HT-E8).
-		if row["key"] == "tax_rate":
-			line.add_child(_make_tax_button("−", -1))
-			line.add_child(_make_tax_button("+", 1))
-
-
-## Kleiner Button, der den Steuersatz um eine Stufe verschiebt (HT-E8).
-func _make_tax_button(label: String, direction: int) -> Button:
-	var button := Button.new()
-	button.text = label
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(28, 0)
-	button.pressed.connect(_economy.step_tax_rate.bind(direction))
-	return button
 
 
 func _set_value(key: String, text: String) -> void:

@@ -18,8 +18,14 @@ const KIT_SCENES: Array[String] = [
 	"Panel", "PrimaryButton", "SecondaryButton", "IconButton", "StatChip", "Divider",
 ]
 const ICONS: Array[String] = [
+	# Ressourcen und Zustände (HT-61)
 	"money", "population", "knowledge", "happiness", "state_capacity",
-	"state_level", "upgrade", "demolish", "lock", "menu", "close",
+	"state_level", "jobs",
+	# Aktionen und Navigation
+	"upgrade", "demolish", "lock", "menu", "close", "check", "tax", "skills",
+	"chevron_up", "chevron_down",
+	# Gebäudetypen – der Dateiname ist die `BuildingData.id` (HT-64)
+	"house", "office", "factory", "hospital", "school", "town_hall",
 ]
 
 var _failures: int = 0

@@ -55,6 +55,16 @@ func _build_theme() -> Theme:
 	theme.set_color("font_color", "TitleLabel", UiTokens.COLOR_TEXT)
 	theme.set_font_size("font_size", "TitleLabel", UiTokens.FONT_LG)
 
+	# Große Kennzahl im HUD (Geld, Bevölkerung) – die Werte, die den Blick führen.
+	theme.set_type_variation("ValueLabel", "Label")
+	theme.set_color("font_color", "ValueLabel", UiTokens.COLOR_TEXT)
+	theme.set_font_size("font_size", "ValueLabel", UiTokens.FONT_LG)
+
+	# Hervorgehobene Kleinigkeit (Skill-Effekt, Staatslevel) – sparsam einsetzen.
+	theme.set_type_variation("AccentLabel", "Label")
+	theme.set_color("font_color", "AccentLabel", UiTokens.COLOR_ACCENT)
+	theme.set_font_size("font_size", "AccentLabel", UiTokens.FONT_MD)
+
 	# --- Button (neutrale Basis) ---------------------------------------
 	_apply_button(
 		theme, "Button", UiTokens.FONT_MD,
@@ -67,9 +77,11 @@ func _build_theme() -> Theme:
 
 	# --- PrimaryButton – die dominante Aktion eines Screens --------------
 	theme.set_type_variation("PrimaryButton", "Button")
+	# Gesperrt steht helle Schrift auf der abgedunkelten Akzentfläche – die
+	# dunkle Akzent-Schrift wäre dort nicht mehr lesbar.
 	_apply_button(
 		theme, "PrimaryButton", UiTokens.FONT_MD,
-		UiTokens.COLOR_ON_ACCENT, Color(UiTokens.COLOR_ON_ACCENT, 0.55),
+		UiTokens.COLOR_ON_ACCENT, Color(UiTokens.COLOR_TEXT, 0.45),
 		_flat(UiTokens.COLOR_ACCENT, UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
 		_flat(UiTokens.COLOR_ACCENT.lightened(0.08), UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
 		_flat(UiTokens.COLOR_ACCENT_PRESSED, UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
@@ -100,12 +112,88 @@ func _build_theme() -> Theme:
 		_flat(UiTokens.COLOR_SURFACE, UiTokens.RADIUS_MD, UiTokens.SPACE_SM, UiTokens.SPACE_SM)
 	)
 
+	# --- DangerButton – zerstörende Bestätigung (Abriss) ----------------
+	# Gleiche Dominanz wie der PrimaryButton, aber in der Negativ-Farbe. Nur für
+	# den zweiten Schritt einer Bestätigung, nie als erster Kontakt.
+	theme.set_type_variation("DangerButton", "Button")
+	_apply_button(
+		theme, "DangerButton", UiTokens.FONT_MD,
+		UiTokens.COLOR_TEXT, Color(UiTokens.COLOR_TEXT, 0.55),
+		_flat(UiTokens.COLOR_NEGATIVE, UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_NEGATIVE.lightened(0.08), UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_NEGATIVE.darkened(0.15), UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_NEGATIVE.darkened(0.45), UiTokens.RADIUS_MD, UiTokens.SPACE_XL, UiTokens.SPACE_MD)
+	)
+
+	# --- BuildCard – Gebäude-Karte in der Bau-Leiste (HT-64) ------------
+	# Umschalt-Button: der gedrückte Zustand IST die aktive Auswahl und hebt sich
+	# über einen Akzent-Rahmen ab (Fläche bleibt ruhig, damit die Karten-Inhalte
+	# lesbar bleiben).
+	theme.set_type_variation("BuildCard", "Button")
+	_apply_button(
+		theme, "BuildCard", UiTokens.FONT_SM,
+		UiTokens.COLOR_TEXT, UiTokens.COLOR_TEXT_MUTED,
+		_flat(UiTokens.COLOR_SURFACE_ALT, UiTokens.RADIUS_MD, UiTokens.SPACE_SM, UiTokens.SPACE_SM, 2, Color(0, 0, 0, 0)),
+		_flat(UiTokens.COLOR_SURFACE_ALT.lightened(0.06), UiTokens.RADIUS_MD, UiTokens.SPACE_SM, UiTokens.SPACE_SM, 2, Color(UiTokens.COLOR_TEXT_MUTED, 0.4)),
+		_flat(UiTokens.COLOR_SURFACE_ALT.lightened(0.10), UiTokens.RADIUS_MD, UiTokens.SPACE_SM, UiTokens.SPACE_SM, 2, UiTokens.COLOR_ACCENT),
+		_flat(UiTokens.COLOR_SURFACE, UiTokens.RADIUS_MD, UiTokens.SPACE_SM, UiTokens.SPACE_SM, 2, Color(0, 0, 0, 0))
+	)
+
+	# --- SegmentButton – eine Stufe im Segmented Control (HT-69) --------
+	theme.set_type_variation("SegmentButton", "Button")
+	_apply_button(
+		theme, "SegmentButton", UiTokens.FONT_MD,
+		UiTokens.COLOR_TEXT, UiTokens.COLOR_TEXT_MUTED,
+		_flat(UiTokens.COLOR_SURFACE_ALT, UiTokens.RADIUS_SM, UiTokens.SPACE_MD, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_SURFACE_ALT.lightened(0.06), UiTokens.RADIUS_SM, UiTokens.SPACE_MD, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_ACCENT, UiTokens.RADIUS_SM, UiTokens.SPACE_MD, UiTokens.SPACE_MD),
+		_flat(UiTokens.COLOR_SURFACE, UiTokens.RADIUS_SM, UiTokens.SPACE_MD, UiTokens.SPACE_MD)
+	)
+	# Im gedrückten (= gewählten) Zustand steht der Text auf der Akzentfläche.
+	theme.set_color("font_pressed_color", "SegmentButton", UiTokens.COLOR_ON_ACCENT)
+
 	# --- StatChip – kleine, erhöhte Info-Kachel ------------------------
 	theme.set_type_variation("StatChip", "PanelContainer")
 	theme.set_stylebox(
 		"panel", "StatChip",
 		_flat(UiTokens.COLOR_SURFACE_ALT, UiTokens.RADIUS_SM, UiTokens.SPACE_MD, UiTokens.SPACE_SM)
 	)
+
+	# --- HudPanel – schwebende Leiste über der 3D-Welt (HT-62) ---------
+	# Leicht durchscheinend, damit der Staat darunter sichtbar bleibt, aber dunkel
+	# genug für vollen Textkontrast.
+	theme.set_type_variation("HudPanel", "PanelContainer")
+	theme.set_stylebox(
+		"panel", "HudPanel",
+		_flat(Color(UiTokens.COLOR_SURFACE, 0.92), UiTokens.RADIUS_MD, UiTokens.SPACE_MD, UiTokens.SPACE_SM)
+	)
+
+	# --- SheetPanel – Panel am Bildschirmrand / Dialogfläche -----------
+	theme.set_type_variation("SheetPanel", "PanelContainer")
+	theme.set_stylebox(
+		"panel", "SheetPanel",
+		_flat(UiTokens.COLOR_SURFACE, UiTokens.RADIUS_LG, UiTokens.SPACE_XL, UiTokens.SPACE_LG)
+	)
+
+	# --- CardPanel – Karte innerhalb eines Panels (Skill-Karte) --------
+	theme.set_type_variation("CardPanel", "PanelContainer")
+	theme.set_stylebox(
+		"panel", "CardPanel",
+		_flat(UiTokens.COLOR_SURFACE_ALT, UiTokens.RADIUS_MD, UiTokens.SPACE_LG, UiTokens.SPACE_MD, 2, Color(0, 0, 0, 0))
+	)
+
+	# --- OverlayBackdrop – abdunkelnde Fläche hinter einem Modal -------
+	theme.set_type_variation("OverlayBackdrop", "Panel")
+	theme.set_stylebox("panel", "OverlayBackdrop", _flat(Color(UiTokens.COLOR_BG, 0.78), 0, 0, 0))
+
+	# --- ScrollContainer / Scrollbars – schlank und zurückgenommen -----
+	theme.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())
+	for bar_type in ["HScrollBar", "VScrollBar"]:
+		theme.set_stylebox("scroll", bar_type, _flat(Color(UiTokens.COLOR_TEXT, 0.05), UiTokens.RADIUS_PILL, 0, 0))
+		theme.set_stylebox("scroll_focus", bar_type, _flat(Color(UiTokens.COLOR_TEXT, 0.05), UiTokens.RADIUS_PILL, 0, 0))
+		theme.set_stylebox("grabber", bar_type, _flat(Color(UiTokens.COLOR_TEXT_MUTED, 0.45), UiTokens.RADIUS_PILL, 0, 0))
+		theme.set_stylebox("grabber_highlight", bar_type, _flat(Color(UiTokens.COLOR_TEXT_MUTED, 0.7), UiTokens.RADIUS_PILL, 0, 0))
+		theme.set_stylebox("grabber_pressed", bar_type, _flat(UiTokens.COLOR_ACCENT, UiTokens.RADIUS_PILL, 0, 0))
 
 	# --- HSeparator / VSeparator – feine Trennlinie --------------------
 	for sep_type in ["HSeparator", "VSeparator"]:

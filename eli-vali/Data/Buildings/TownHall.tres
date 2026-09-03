@@ -7,6 +7,7 @@
 [ext_resource type="PackedScene" uid="uid://5u455fmvydx2" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL4.glb" id="5_lvl4"]
 [ext_resource type="PackedScene" uid="uid://cqminj1qlttsn" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL5.glb" id="6_lvl5"]
 [ext_resource type="PackedScene" uid="uid://b7vt16snfbyfa" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL6.glb" id="7_lvl6"]
+[ext_resource type="Texture2D" path="res://Assets/Icons/town_hall.svg" id="8_icon"]
 
 [resource]
 script = ExtResource("1_data")
@@ -25,4 +26,5 @@ model_scene = ExtResource("2_lvl1")
 model_scene_per_level = Array[PackedScene]([ExtResource("2_lvl1"), ExtResource("3_lvl2"), ExtResource("4_lvl3"), ExtResource("5_lvl4"), ExtResource("6_lvl5"), ExtResource("7_lvl6")])
 model_scale = 0.11
 level_visual_scale_step = 0.05
+icon = ExtResource("8_icon")
 mesh_color = Color(0.3, 0.32, 0.42, 1)

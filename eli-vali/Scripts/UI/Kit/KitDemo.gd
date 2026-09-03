@@ -15,8 +15,13 @@ const DIVIDER: PackedScene = preload("res://Scenes/UI/Kit/Divider.tscn")
 const _ICON_DIR: String = "res://Assets/Icons/"
 const _ALL_ICONS: Array[String] = [
 	"money", "population", "knowledge", "happiness", "state_capacity",
-	"state_level", "upgrade", "demolish", "lock", "menu", "close",
+	"state_level", "jobs", "upgrade", "demolish", "lock", "menu", "close",
+	"check", "tax", "skills", "chevron_up", "chevron_down",
+	"house", "office", "factory", "hospital", "school", "town_hall",
 ]
+
+## Breite, ab der die Icon-Reihe umbricht (der Satz passt nicht mehr in eine Zeile).
+const _ICON_ROW_WIDTH: int = 560
 
 
 func _ready() -> void:
@@ -79,9 +84,11 @@ func _button_row() -> HBoxContainer:
 	return row
 
 
-func _icon_button_row() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", UiTokens.SPACE_SM)
+func _icon_button_row() -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.custom_minimum_size = Vector2(_ICON_ROW_WIDTH, 0)
+	row.add_theme_constant_override("h_separation", UiTokens.SPACE_SM)
+	row.add_theme_constant_override("v_separation", UiTokens.SPACE_SM)
 	for id in _ALL_ICONS:
 		var button: KitIconButton = ICON_BUTTON.instantiate()
 		button.icon_texture = _icon(id)

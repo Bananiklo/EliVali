@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_menu_order(catalog)
 	_test_values_fit_roles(catalog)
 	_test_upgrade_setup(catalog)
+	_test_icons(catalog)
 	_test_unknown_id(catalog)
 
 	catalog.free()
@@ -131,6 +132,13 @@ func _test_upgrade_setup(catalog: BuildingCatalog) -> void:
 	var base_cap := house.get_population_capacity()
 	house.level = 2
 	_check(house.get_population_capacity() > base_cap, "Haus: Wohnraum steigt mit dem Level")
+
+
+## Jeder Gebäudetyp bringt ein Menü-Icon mit (HT-64): ohne Icon bliebe die
+## Bau-Karte bzw. der Panel-Kopf leer.
+func _test_icons(catalog: BuildingCatalog) -> void:
+	for data in catalog.get_all():
+		_check(data.icon != null, "'%s' hat ein Icon" % data.id)
 
 
 ## Eine unbekannte id liefert null.

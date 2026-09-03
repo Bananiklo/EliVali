@@ -292,16 +292,14 @@ func _recompute_state_level() -> void:
 		_show_level_up_toast(lvl, label)
 
 
-## Zeigt dem Spieler den Aufstieg als kurze Meldung (Toast steht laut Doku jedem
-## System für Feedback offen). Fehlt der Toast-Autoload, passiert nichts.
+## Zeigt dem Spieler den Aufstieg an. Der Toast hat dafür eine eigene, größere
+## Darstellung (HT-71) – ein Staatslevel ist ein Ereignis und keine Randnotiz.
+## Fehlt der Toast-Autoload, passiert nichts.
 func _show_level_up_toast(level: int, label: String) -> void:
 	var toast := get_node_or_null("/root/Toast") as ToastLayer
 	if toast == null:
 		return
-	if label.is_empty():
-		toast.show_message("Staatslevel %d erreicht" % level)
-	else:
-		toast.show_message("Staatslevel %d: %s" % [level, label])
+	toast.show_level_up(level, label)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------

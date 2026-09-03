@@ -1,0 +1,103 @@
+extends Node
+class_name GameUi
+## Zusammenbau und Verdrahtung der Spiel-UI (Epic HT-E18).
+##
+## Eine einzige Stelle, an der HUD (HT-62/63), Bau-Leiste (HT-64),
+## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68) und Steuer-Panel (HT-69)
+## zusammenkommen und mit dem `BuildController` verbunden werden. Die Panels
+## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
+##
+## Der wichtigste Job ist die Belegung des unteren Bildschirmrands: dort liegen
+## drei Zustände übereinander, und immer genau einer ist sichtbar.
+##  - **Bau-Leiste** – Grundzustand.
+##  - **Platzier-Leiste** – solange ein Gebäudetyp gewählt ist.
+##  - **Gebäude-Panel** – solange ein gebautes Gebäude ausgewählt ist.
+##
+## Ohne diese Arbeitsteilung müsste jedes Panel die anderen kennen; so bleibt der
+## Zustandswechsel an einer Stelle nachlesbar.
+
+## Der `BuildController` in der Welt (Regeln fürs Bauen, Ausbauen, Abreißen).
+@export var build_controller_path: NodePath
+
+@onready var _hud: GameHud = $Hud
+@onready var _build_menu: BuildMenu = $BuildMenu
+@onready var _placement_bar: PlacementBar = $PlacementBar
+@onready var _building_panel: BuildingPanel = $BuildingPanel
+@onready var _tax_panel: TaxPanel = $TaxPanel
+
+var _controller: BuildController
+var _skill_tree: SkillTreeUI
+
+
+func _ready() -> void:
+	_skill_tree = get_node_or_null("/root/SkillTree") as SkillTreeUI
+
+	_hud.tax_pressed.connect(_tax_panel.toggle)
+	_hud.skills_pressed.connect(_on_skills_pressed)
+
+	_controller = get_node_or_null(build_controller_path) as BuildController
+	if _controller == null:
+		push_warning("GameUi: build_controller_path zeigt auf keinen BuildController – Bau-UI ohne Funktion.")
+		return
+
+	_controller.placement_changed.connect(_on_placement_changed)
+	_controller.placement_status_changed.connect(_placement_bar.set_status)
+	_controller.selection_changed.connect(_on_selection_changed)
+
+	_placement_bar.confirmed.connect(_on_placement_confirmed)
+	_placement_bar.cancelled.connect(_controller.cancel_placement)
+
+	_building_panel.set_refund_ratio(_controller.refund_ratio)
+	_building_panel.upgrade_requested.connect(_on_upgrade_requested)
+	_building_panel.demolish_requested.connect(_on_demolish_requested)
+	_building_panel.close_requested.connect(_controller.deselect)
+
+	# Der Controller stellt beim Start das Rathaus auf; je nach Knoten-Reihenfolge
+	# war das HUD dabei schon fertig. Ein Nachziehen kostet nichts.
+	_hud.refresh()
+
+
+# --- Unterer Bildschirmrand -------------------------------------------------
+
+func _on_placement_changed(data: BuildingData) -> void:
+	if data != null:
+		_building_panel.close()
+		_build_menu.visible = false
+		_placement_bar.show_for(data)
+		return
+
+	_placement_bar.close()
+	_build_menu.clear_selection()
+	_build_menu.visible = true
+
+
+func _on_selection_changed(building: Building) -> void:
+	if building != null:
+		_build_menu.visible = false
+		_building_panel.show_for(building)
+		return
+
+	_building_panel.close()
+	# Nach dem Abwählen kommt die Bau-Leiste zurück – außer der Spieler ist
+	# gerade dabei, ein neues Gebäude zu setzen.
+	_build_menu.visible = _controller.get_placement_data() == null
+
+
+# --- Weitergereichte Wünsche ------------------------------------------------
+
+func _on_placement_confirmed() -> void:
+	_controller.confirm_placement()
+
+
+func _on_upgrade_requested() -> void:
+	_controller.upgrade_selected()
+	_building_panel.refresh()
+
+
+func _on_demolish_requested() -> void:
+	_controller.demolish_selected()
+
+
+func _on_skills_pressed() -> void:
+	if _skill_tree != null:
+		_skill_tree.toggle()

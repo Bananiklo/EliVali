@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://Assets/Icons/school.svg" id="2_icon"]
 
 [resource]
 script = ExtResource("1_data")
@@ -14,4 +15,5 @@ happiness = 5.0
 knowledge = 5.0
 state_capacity_cost = 6
 unlock_level = 2
+icon = ExtResource("2_icon")
 mesh_color = Color(0.9, 0.78, 0.3, 1)

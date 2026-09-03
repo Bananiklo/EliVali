@@ -64,22 +64,40 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   - Signal: `cell_changed(cell: Vector2i, state: CellState)` bei jeder
     Belegung/Freigabe.
 - **`BuildController`** (`Scripts/World/BuildController.gd`, Node in `World.tscn`)
-  – die gesamte Maus-Interaktion. Raycast Kamera → Boden → Zelle, dann:
-  - Hover-Highlight (grün = frei, rot = belegt), kein Highlight außerhalb.
-  - Linksklick freie Zelle → im Bau-Menü aktives Gebäude platzieren (`Building`
-    mit einer eigenen `BuildingData`-Kopie) + `occupy`.
-  - Linksklick belegte Zelle → Gebäude auswählen (gelbe Randmarkierung),
-    Rechtsklick → abwählen.
-  - Aktion `build_demolish` (Entf / X) → ausgewähltes Gebäude entfernen +
-    `free_cell`; `refund_ratio` (Export, Default 0) erstattet
-    `Building.get_cost() * refund_ratio` an `GameManager.money`. Gebäude mit
-    `BuildingData.demolishable == false` (Rathaus, HT-E17) prallen mit
-    `Toast`-Hinweis ab.
+  – die gesamte Zeige-Interaktion und die **einzige Stelle mit Bau-Regeln**. Die
+  UI (HT-E18) stellt nur Fragen und meldet Wünsche; Tastatur und Panel-Button
+  laufen dadurch über denselben Pfad. Raycast Kamera → Boden → Zelle, dann:
+  - **Platzier-Modus** (HT-E18/HT-65): `start_placement(data)` /
+    `cancel_placement()` / `confirm_placement()`, dazu `set_target_cell(cell)`.
+    Ein Tipp wählt die Zielzelle (Akzent-Markierung), das Bestätigen baut. Nach
+    dem Bau bleibt der Modus aktiv (mehrere Gebäude hintereinander), nur die
+    Zielmarkierung wird zurückgesetzt. Signale `placement_changed(data)` und
+    `placement_status_changed(status)`.
+  - `get_placement_status()` liefert den Grund, der gerade gegen den Bau spricht,
+    als Schlüssel (`PLACEMENT_OK` / `_NO_TARGET` / `_OCCUPIED` / `_LOCKED` /
+    `_NO_MONEY` / `_NO_CAPACITY`) – der Controller kennt die Regel, die
+    `PlacementBar` die Formulierung. Der Zustand zieht auch ohne Zutun des
+    Spielers nach (Einnahmen-Tick, Kapazität, Level-Aufstieg).
+  - Hover-Highlight (grün = frei, rot = belegt) **nur im Platzier-Modus**;
+    außerhalb wäre es Rauschen, und auf Touch gibt es ohnehin kein Hover.
+  - Linksklick auf eine belegte Zelle → `select_building_at(cell)` (gelbe
+    Randmarkierung, Signal `selection_changed`, öffnet das Gebäude-Panel);
+    Linksklick auf freien Boden oder Rechtsklick → `deselect()`.
+  - Jeder Klick rechnet seine **eigene** Bildschirmposition in eine Zelle um
+    (`_cell_at`), statt die Hover-Zelle des letzten Frames zu nehmen – auf Touch
+    springt der Finger zwischen zwei Frames.
+  - `demolish_selected()` (Aktion `build_demolish`, Entf / X, und der
+    Abriss-Button) → Gebäude entfernen + `free_cell`; `refund_ratio` (Export,
+    Default 0) erstattet `Building.get_cost() * refund_ratio` an
+    `GameManager.money`. Gebäude mit `BuildingData.demolishable == false`
+    (Rathaus, HT-E17) prallen mit `Toast`-Hinweis ab.
   - Beim Start stellt `_place_initial_town_hall()` das einzigartige Rathaus
     (`id &"town_hall"`) mittig als 2×2 ins Grid (`occupy_area`), ohne Baukosten
     und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
   - `@export`: `building_scene` (die generische `Building.tscn`),
-    `build_menu_path`, `refund_ratio`, `ground_mask`, Highlight-Farben.
+    `build_menu_path`, `refund_ratio`, `ground_mask`, Markierungsfarben
+    (Voreinstellung aus den `UiTokens`: grün frei, rot belegt, Akzent Ziel,
+    Warnfarbe Auswahl).
 
 ### Gebäude als Datensystem (HT-E5)
 
@@ -101,7 +119,9 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
     alle Gebäude), `state_capacity_per_level` (gelieferte Kapazität je Level,
     nur Versorgungsbauten), `unlock_level` (Mindest-Staatslevel; vom `BuildMenu`
     und `BuildController` erzwungen, HT-E15).
-  - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung).
+  - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung),
+    `icon` (monochromes Menü-Icon aus `Assets/Icons/` für Bau-Karte und
+    Gebäude-Panel, HT-64).
 - **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
   `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
   `res://Data/Buildings/` (inkl. `.remap` für Exporte). API: `get_data(id)`
@@ -122,12 +142,12 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
   „Rathaus (HT-E17)"). Alle außer dem Rathaus verbrauchen Staatskapazität
   (`state_capacity_cost`, HT-E13). Bewusst noch keine weiteren Gebäude.
 - **`BuildMenu`** (`Scenes/UI/BuildMenu.tscn` + `Scripts/UI/BuildMenu.gd`,
-  `extends CanvasLayer`) – Bau-Leiste unten mittig. Erzeugt pro
-  `BuildingRegistry`-Eintrag mit `player_buildable == true` einen
-  Umschalt-Button (`ButtonGroup` = visuelles Feedback) – das Rathaus taucht
-  daher nicht auf. Das erste Gebäude ist vorausgewählt. Signal
-  `building_selected(data)`, Getter `get_selected_data()`. Der `BuildController`
-  hört darauf und platziert entsprechend.
+  `extends CanvasLayer`) – Bau-Leiste unten. Erzeugt pro
+  `BuildingRegistry`-Eintrag mit `player_buildable == true` eine Karte
+  (`BuildCard`) in einer `ButtonGroup` – das Rathaus taucht daher nicht auf.
+  Signal `building_selected(data)`, Getter `get_selected_data()`. Der
+  `BuildController` hört darauf und startet den Platzier-Modus. Aussehen und
+  Zustände: siehe „Bau-Leiste (HT-64)" unter „Spiel-UI".
 
 Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigene
 Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
@@ -312,9 +332,10 @@ periodische Gutschrift.
   (`refund_ratio`) läuft über `EconomyManager.earn()`.
 - **`Toast`** (Autoload, `Scenes/UI/Toast.tscn` + `Scripts/UI/Toast.gd`,
   `class_name ToastLayer`) – generische, kurzlebige Hinweis-Meldung unten mittig
-  (`show_message(text)`, sichtbar `DISPLAY_SECONDS = 2.5` s, liegt auf
-  CanvasLayer 200 über dem DebugOverlay). Aktuell genutzt für den
-  fehlgeschlagenen Kauf; steht jedem System für Spieler-Feedback offen.
+  (`show_message(text)`, sichtbar `DISPLAY_SECONDS = 2.5` s). Genutzt für den
+  fehlgeschlagenen Kauf; steht jedem System für Spieler-Feedback offen. Aussehen,
+  Stapelung und die Aufstiegs-Variante: siehe „Meldungen (HT-71)" unter
+  „Spiel-UI".
 
 Kein Balancing: `income` der Test-Gebäude sind grobe Platzhalter (Büro 12,
 Fabrik 30). Bevölkerung/Zufriedenheit modulieren das Einkommen noch nicht – das
@@ -593,12 +614,11 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
   Einkommen, 30 Wissen + 200 Geld), `CommunityWelcome` (+10 % Zuzug, 30 Wissen
   + 100 Geld). Alle ohne Voraussetzung.
 - **`SkillTree`** (Autoload, `Scenes/UI/SkillTree.tscn` +
-  `Scripts/UI/SkillTree.gd`, `extends CanvasLayer`) – provisorische Übersicht
-  oben rechts (HT-43), mit `F4` ein-/ausblendbar, startet sichtbar. Zeigt pro
-  Skill Name, Beschreibung, Kosten und Status; der Kaufen-Button ist nur bei
-  `PURCHASABLE` aktiv. Zeichnet sich nach jedem Kauf sowie bei jeder
-  Geld-/Wissensänderung neu (Button wird aktiv, sobald die Ressourcen
-  reichen).
+  `Scripts/UI/SkillTree.gd`, `extends CanvasLayer`) – Vollbild-Overlay mit einer
+  Karte je Skill (Name, Beschreibung, Wirkung, Kosten, Status); der
+  Kaufen-Button ist nur bei `PURCHASABLE` aktiv. Zeichnet sich nach jedem Kauf
+  sowie bei jeder Geld-/Wissensänderung neu (Button wird aktiv, sobald die
+  Ressourcen reichen). Details: „Skill-Tree-UI (HT-70)" unter „Spiel-UI".
 
 Kein Balancing-Anspruch: Kosten und Effekt-Werte der drei Skills sind
 Platzhalter.
@@ -681,10 +701,12 @@ nie – einmal erreicht, bleibt es (kein Rück-Level).
 - **`BuildingData.unlock_level`** – Mindest-Staatslevel für diesen Typ.
   Platzhalter: Fabrik/Schule `2`, Krankenhaus `3`, alles andere `1`.
 - **`BuildMenu`** – gesperrte Gebäude (`unlock_level > state_level`) erscheinen
-  als deaktivierter Button „Name (Lvl N)"; ein Aufstieg (`state_level_changed`)
-  schaltet sie sofort frei. **`BuildController`** blockt zusätzlich das
-  Platzieren eines gesperrten Typs mit `Toast` „… braucht Staatslevel N".
+  als Schloss-Karte „Ab Level N" und bleiben sichtbar (der Spieler soll sehen,
+  worauf er hinarbeitet); ein Aufstieg (`state_level_changed`) schaltet sie
+  sofort frei. **`BuildController`** blockt zusätzlich das Platzieren eines
+  gesperrten Typs (`PLACEMENT_LOCKED`, Hinweis in der Platzier-Leiste).
 - **`DebugOverlay`** – Zeile „Staatslevel" (war schon da, jetzt bewegt sie sich).
+  Im Spiel steht das Staatslevel im HUD (HT-62).
 
 Kein Balancing-Anspruch: alle Level-Bedingungen und `unlock_level`-Werte sind
 Platzhalter in den `.tres`.
@@ -760,14 +782,28 @@ im Ticket HT-E18.
   (auch für die bestehenden Provisorien `DebugOverlay` / `SkillTree` /
   `BuildMenu`). Definiert `Panel`/`PanelContainer`, `Label`, `Button` (vier
   Zustände, leerer Fokus, Icon-Farbe folgt der Schrift), `HSeparator`/
-  `VSeparator` sowie die Typ-Variationen `PrimaryButton` (gefüllte Akzentfläche),
-  `SecondaryButton` (nur Umriss – bewusst zurückgenommen), `IconButton`
-  (quadratisch, kompakt), `StatChip` (erhöhte Kachel), `MutedLabel`, `TitleLabel`.
-- **`Assets/Icons/*.svg`** (HT-61) – 11 monochrome Line-Icons, einheitlich
-  24×24 und im selben Strichstil: `money`, `population`, `knowledge`,
-  `happiness`, `state_capacity`, `state_level`, `upgrade`, `demolish`, `lock`,
-  `menu`, `close`. Weiß gezeichnet und damit über die Theme-Icon-Farbe bzw.
-  `modulate` einfärbbar.
+  `VSeparator`, schlanke Scrollbars sowie die Typ-Variationen:
+  - Buttons: `PrimaryButton` (gefüllte Akzentfläche, höchstens einer je
+    sichtbarem Bereich), `SecondaryButton` (nur Umriss), `DangerButton`
+    (Negativ-Fläche, nur als zweiter Schritt einer Bestätigung), `IconButton`
+    (quadratisch), `BuildCard` (Gebäude-Kachel, gedrückt = Akzent-Rahmen),
+    `SegmentButton` (eine Stufe im Segmented Control).
+  - Flächen: `StatChip` (erhöhte Kachel), `HudPanel` (schwebende Leiste,
+    leicht durchscheinend), `SheetPanel` (Panel/Dialogfläche), `CardPanel`
+    (Karte innerhalb eines Panels), `OverlayBackdrop` (abdunkelnde Fläche
+    hinter einem Modal).
+  - Schrift: `MutedLabel`, `TitleLabel`, `ValueLabel` (große Kennzahl),
+    `AccentLabel`.
+- **`Assets/Icons/*.svg`** (HT-61, erweitert in HT-64/69/70) – 23 monochrome
+  Line-Icons, einheitlich 24×24 und im selben Strichstil. Weiß gezeichnet und
+  damit über die Theme-Icon-Farbe bzw. `modulate` einfärbbar:
+  - Ressourcen/Zustände: `money`, `population`, `knowledge`, `happiness`,
+    `state_capacity`, `state_level`, `jobs`.
+  - Aktionen/Navigation: `upgrade`, `demolish`, `lock`, `menu`, `close`,
+    `check`, `tax`, `skills`, `chevron_up`, `chevron_down`.
+  - Gebäudetypen: `house`, `office`, `factory`, `hospital`, `school`,
+    `town_hall` – der Dateiname ist die `BuildingData.id`, und jede `.tres`
+    verweist über das Feld `icon` darauf (HT-64).
 - **`Scenes/UI/Kit/`** (HT-60) – wiederverwendbare Bausteine, alle über das
   Theme gestylt:
   - `Panel.tscn` – `PanelContainer` mit `%Content` (`VBoxContainer`,
@@ -789,6 +825,189 @@ im Ticket HT-E18.
 stehen (z. B. `48`, Separation `8`/`12`), spiegeln sie bewusst die passenden
 `UiTokens`. `UiKitTest` erzwingt die Touch-Mindesthöhe und die Konsistenz.
 
+### Grundlagen des code-gebauten UI (HT-E18)
+
+Die Spiel-UI wird im Code aufgebaut (Muster wie `DebugOverlay`), nicht im
+Szenen-Editor: nur so liest sie die `UiTokens` direkt, statt Zahlen und Farben in
+`.tscn`-Dateien zu duplizieren. Jede UI-Szene ist deshalb eine Ein-Knoten-Szene,
+die nur ihr Skript trägt. Drei Dateien tragen alles Wiederkehrende:
+
+- **`Scripts/UI/UiTokens.gd`** – wie es aussieht (Farben, Abstände, Radien,
+  Schriftgrößen, `TOUCH_MIN`).
+- **`Scripts/UI/UiFormat.gd`** (`class_name UiFormat`, HT-62) – wie Werte
+  geschrieben werden. Rein und seiteneffektfrei: `compact_number` (unter
+  `COMPACT_FROM = 10000` die volle Zahl, darüber `12.4k` / `124k` / `2.5M` –
+  früh im Spiel ist der Unterschied zwischen 900 und 950 eine Information),
+  `compact_signed`, `compact_rate` (unter 10 mit einer Nachkommastelle),
+  `rate_per_minute`, `ratio`, `percent`, `multiplier`, `skill_effect`
+  (`effect_type` + Wert → „+10 % Wissen").
+- **`Scripts/UI/UiBuild.gd`** (`class_name UiBuild`, HT-E18) – wie Knoten
+  entstehen: `icon`, `label`, `wrapped_label`, `hbox`/`vbox`, `spacer`, `chip`,
+  `primary_button` / `secondary_button` / `danger_button` / `icon_button`,
+  `divider`, `panel`, `stat_row` (+ `stat_row_value`), `overlay_root` und
+  `screen_margin`. Ohne diese Sammlung würde jede UI-Datei dieselben zehn Zeilen
+  wiederholen und dabei über kurz oder lang von den Tokens abweichen.
+
+**Ebenen (CanvasLayer):** HUD und Bau-Leiste 10, Platzier-Leiste und
+Gebäude-Panel 11, Steuer-Panel 20, Skill-Tree 50, Meldungen 100, DebugOverlay
+128. Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis
+zum `BuildController` durch, nur die tatsächlichen Flächen fangen sie ab.
+
+### Zusammenbau: `GameUi` (HT-E18)
+
+**`Scenes/UI/GameUi.tscn`** + **`Scripts/UI/GameUi.gd`** (`class_name GameUi`) –
+ein `Node` in `World.tscn`, der HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel
+und Steuer-Panel enthält und mit dem `BuildController` verbindet
+(`build_controller_path`). Die Panels kennen einander dadurch nicht: sie melden
+Wünsche per Signal, die `GameUi` verteilt sie.
+
+Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
+übereinander, und immer genau einer ist sichtbar:
+
+| Zustand | sichtbar |
+| --- | --- |
+| Grundzustand | Bau-Leiste (HT-64) |
+| Gebäudetyp gewählt | Platzier-Leiste (HT-65) |
+| Gebäude ausgewählt | Gebäude-Panel (HT-66/67/68) |
+
+### Ressourcen-HUD & Raten (HT-62 / HT-63)
+
+- **`Scenes/UI/Hud.tscn`** + **`Scripts/UI/Hud.gd`** (`class_name GameHud`) –
+  Kopfleiste. Links groß und kontrastreich die Kernressourcen **Geld** und
+  **Bevölkerung** (`pop / cap`), rechts klein und gedämpft **Staatslevel**,
+  **Wissen**, **Zufriedenheit** und **Staatskapazität** (`used / max`), darunter
+  die Einstiege in Steuer-Panel und Skill-Tree (Signale `tax_pressed` /
+  `skills_pressed`). Alle Kacheln sind `KitStatChip`s.
+  - Farbe wird nur für echte Zustandsaussagen eingesetzt: Zufriedenheit unter
+    `HAPPINESS_STAGNATION_THRESHOLD` negativ, unter `HAPPINESS_GROWTH_REFERENCE`
+    Warnung; Staatskapazität ab `CAPACITY_WARN_RATIO` (90 %) Warnung, voll
+    negativ; Wohnraum voll → Warnung. Die Schwellen kommen aus den
+    Balancing-Konstanten der Fach-Manager, nicht aus eigenen Zahlen.
+  - Das HUD schreibt nichts. Es hängt an `money_changed`, `population_changed`,
+    `housing_capacity_changed`, `knowledge_changed`, `happiness_changed`,
+    `state_capacity_*_changed` und `state_level_changed`; `refresh()` liest beim
+    Start einmal alles frisch.
+- **`KitStatChip`** wurde dafür um `prominent` (große Schrift + volle Textfarbe
+  statt kleiner, gedämpfter) und `set_value_color()` / `clear_value_color()`
+  erweitert.
+- **`Scenes/UI/RateStrip.tscn`** + **`Scripts/UI/RateStrip.gd`** (HT-63) –
+  einzeilige, gedämpfte Leiste unter den Kernressourcen: Gesamteinkommen pro
+  Minute (`EconomyLedger.get_total_income_per_minute()`, also Gebäude **plus**
+  Steuern) und Zuzug pro Minute
+  (`PopulationRegister.get_growth_rate_per_minute()`). Ein Tipp auf die Fläche
+  klappt die Werte ein (`set_collapsed`); ein eigener Umschalt-Button wäre ein
+  Element ohne Mehrwert, die ganze Leiste ist die Schaltfläche und hält
+  `TOUCH_MIN` ein.
+
+### Bau-Leiste (HT-64)
+
+- **`Scenes/UI/BuildCard.tscn`** + **`Scripts/UI/BuildCard.gd`**
+  (`class_name BuildCard`, `extends Button`) – 104×104-Kachel mit Icon, Name und
+  Baukosten. Umschalt-Button: gedrückt = aktive Auswahl (Akzent-Rahmen aus der
+  Theme-Variation). Zwei weitere Zustände: **gesperrt** (`set_locked`, Schloss +
+  „Ab Level N", nicht wählbar) und **zu teuer** (`set_affordable`, Kosten in der
+  Negativ-Farbe – die Karte bleibt wählbar, man darf für ein Gebäude sparen).
+- **`BuildMenu`** – waagerecht scrollbare Kartenreihe in einem `HudPanel`.
+  `allow_unpress` auf der `ButtonGroup`: ein zweiter Tipp auf die aktive Karte
+  hebt die Auswahl auf, deshalb trägt `building_selected` auch `null`.
+  `clear_selection()` setzt die Karten zurück, ohne das Signal zu feuern (sonst
+  liefe die Verdrahtung im Kreis). Hört auf `state_level_changed` (Sperren) und
+  `money_changed` (Kosten-Farbe).
+
+### Platzier-Leiste (HT-65)
+
+**`Scenes/UI/PlacementBar.tscn`** + **`Scripts/UI/PlacementBar.gd`** – zeigt das
+aktive Gebäude (Icon, Name, Kosten, Kapazitätsbedarf), eine Hinweiszeile und die
+beiden Aktionen „Abbrechen" / „Bauen". Der Bestätigen-Schritt ist für Touch
+nötig: ohne Maus gibt es kein Hover, also wählt der erste Tipp die Zelle und der
+zweite baut.
+
+Die Leiste enthält **keine** Bau-Regeln – sie übersetzt nur den Schlüssel aus
+`BuildController.get_placement_status()` in einen Satz und sperrt „Bauen"
+außerhalb von `PLACEMENT_OK`. Der Spieler sieht den Fehlschlag damit, **bevor**
+er tippt; die Toasts (HT-71) bleiben die Rückfallebene für den Fall, dass er es
+trotzdem versucht.
+
+### Gebäude-Panel (HT-66 / HT-67 / HT-68)
+
+**`Scenes/UI/BuildingPanel.tscn`** + **`Scripts/UI/BuildingPanel.gd`** – öffnet
+sich bei der Auswahl eines Gebäudes (`BuildController.selection_changed`).
+
+- Kopf mit Icon, Name und Schließen-Kreuz; darunter die Ausbaustufe als Segmente
+  (gefüllt = erreicht, ab `MAX_SEGMENTS` nur noch als Text) plus „Stufe n / max".
+- Kennwerte aus den `get_*`-Gettern der `BuildingData` (also inklusive
+  Level-Skalierung, HT-E16): Einkommen, Arbeitsplätze, Wohnraum, Wissen,
+  Zufriedenheit, gelieferte Staatskapazität (Rathaus, über
+  `ProgressionCore.capacity_for_level`) und Kapazitätsbedarf. **Nur Zeilen mit
+  einem Wert ungleich 0** – eine Nullzeile ist nur Rauschen.
+- **Ausbauen** (HT-67): `PrimaryButton` mit Preis
+  (`get_next_upgrade_cost()`); die Zeile darunter sagt, warum er gesperrt ist
+  („Nicht genug Geld.", „Nicht genug Staatskapazität (+n).") bzw. was der Ausbau
+  danach kostet (`capacity_cost_delta_for_next_level()`). Auf `max_level` steht
+  dort „Höchste Stufe".
+- **Abreißen** (HT-68): `SecondaryButton` mit zweitem Schritt – die Bestätigung
+  nennt die Erstattung (`get_cost() * refund_ratio`, vom `BuildController`
+  gesetzt) und wird über einen `DangerButton` ausgelöst. Bei
+  `demolishable == false` (Rathaus) steht statt des Buttons der Grund.
+- Das Panel führt selbst nichts aus: es meldet `upgrade_requested` /
+  `demolish_requested` / `close_requested`, die `GameUi` ruft den
+  `BuildController`. So gibt es genau einen Ausbau- und einen Abriss-Pfad – egal
+  ob über Tastatur (U / Entf) oder Panel. Aktualisiert sich bei
+  `GridManager.building_changed`, `money_changed` und `state_capacity_*_changed`.
+
+### Steuer-Panel (HT-69)
+
+**`Scenes/UI/TaxPanel.tscn`** + **`Scripts/UI/TaxPanel.gd`** – Modal mit
+abdunkelnder Fläche (Tipp daneben schließt). Ein Segmented Control über
+`GameState.TAX_RATE_STEPS` setzt den Satz, darunter stehen die beiden Wirkungen:
+aktuelle Steuereinnahmen pro Minute und der Zuzugs-Faktor
+(`PopulationRegister.tax_growth_factor`) als „×1.15 (Bonus)" / „×0.55 (Bremse)".
+Damit ist der Zielkonflikt aus HT-E8 sichtbar, statt nur in den
+Balancing-Konstanten zu stehen.
+
+- **`EconomyLedger.set_tax_rate(rate)`** (neu) setzt den Satz direkt und rastet
+  über den reinen Helfer **`snap_tax_rate(rate, steps)`** auf die nächstgelegene
+  Stufe ein – auch dieser Weg erzeugt damit nur die vorgesehenen Sätze.
+- Die Steuer-Buttons im `DebugOverlay` sind entfallen.
+
+### Skill-Tree-UI (HT-70)
+
+**`Scenes/UI/SkillTree.tscn`** + **`Scripts/UI/SkillTree.gd`**
+(`class_name SkillTreeUI`, Autoload) – löst die Liste aus HT-43 ab: ein
+Vollbild-Overlay auf eigener Fläche (`SheetPanel`) mit Kopfzeile (Wissens- und
+Geldstand) und einem `HFlowContainer`, der die Karten in so viele Spalten
+umbricht, wie auf den Bildschirm passen. Öffnen über den HUD-Button oder F4,
+schließen über Kreuz, Escape oder einen Tipp daneben. Startet **geschlossen**.
+
+**`Scenes/UI/SkillCard.tscn`** + **`Scripts/UI/SkillCard.gd`**
+(`class_name SkillCard`) – Name, Beschreibung, Wirkung (`UiFormat.skill_effect`),
+Kosten als Kacheln und der Kaufen-Button. Vier unterscheidbare Zustände:
+
+| Zustand | Darstellung |
+| --- | --- |
+| gekauft | Haken, Akzent-Rahmen, Button aus |
+| gesperrt (`requirements_met == false`) | Schloss + „Benötigt: …" |
+| zu teuer | die fehlende Ressource steht rot |
+| kaufbar | Button aktiv |
+
+Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
+`skill_purchased`, `money_changed` und `knowledge_changed` neu.
+
+### Meldungen (HT-71)
+
+**`Toast`** (Autoload) bekam den neuen Look und zwei Formen:
+
+- **Meldung** (`show_message`) – schmale Pille unten mittig über der Bau-Leiste.
+  Mehrere Meldungen **stapeln** sich nach oben (`MAX_MESSAGES = 3`, die älteste
+  weicht) statt sich zu überschreiben wie im Provisorium aus HT-E6.
+- **Aufstieg** (`show_level_up(level, name)`) – größere Karte oben mittig mit
+  Akzent-Rahmen und `LEVEL_UP_SECONDS = 4` s Standzeit; der `ProgressionManager`
+  ruft sie beim Staatslevel-Aufstieg (HT-E15). Ein Aufstieg ist ein Ereignis und
+  keine Randnotiz.
+
+Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
+Spiel-UI, unter dem DebugOverlay.
+
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
@@ -800,9 +1019,11 @@ Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräft
 `PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
 `ProgressionManager.knowledge_per_minute_changed` (HT-E11), „Kapazität: used /
 max" aus `GameManager.state_capacity_*_changed` (HT-E13) sowie „Bebaut: n / 144"
-aus `GridManager.cell_changed` (das Rathaus belegt davon 4, HT-E17). Die
-Steuersatz-Zeile hat zwei
-Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
+aus `GridManager.cell_changed` (das Rathaus belegt davon 4, HT-E17).
+
+Seit HT-E18 ist das Overlay ein **reines Entwickler-Werkzeug**: es startet
+ausgeblendet (F3 holt es), damit es das HUD nicht überdeckt, und bedient nichts
+mehr – die Steuersatz-Buttons sind ins Steuer-Panel gewandert (HT-69).
 
 ## Tests
 
@@ -876,6 +1097,19 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
   (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
   (Level + `upgraded`-Signal).
+- `Tests/GameUiTest.gd` – die Spiel-UI (HT-E18 / HT-62–HT-71). Zwei Teile:
+  reine Helfer ohne Szenenbaum (`UiFormat` in allen Grenzfällen, das Einrasten
+  der Steuersatz-Stufen `snap_tax_rate`, die neuen Theme-Variationen, jede neue
+  Szene lädt und instanziiert) und die **echte `World.tscn`** mit kompletter
+  `GameUi`: HUD-Werte samt Warnfarben, die Bau-Karten (eine je baubarem Typ,
+  Rathaus nicht dabei, gesperrte Karte nicht wählbar, Touch-Größe), der komplette
+  Platzier-Ablauf (Karte → Modus, belegte/freie Zelle, fehlendes Geld sperrt
+  „Bauen", Bestätigen bucht ab und belegt die Zelle, Modus bleibt aktiv,
+  Abbrechen räumt auf), das Gebäude-Panel (nur belegte Kennwerte, Ausbau-Button
+  je nach Kassenlage, Ausbau über denselben Pfad wie Taste U, Rathaus ohne
+  Abriss-Button) sowie Steuer-Panel, Skill-Tree und die Toast-Stapelung.
+  Braucht einen verarbeiteten Frame, weil `_ready` in einem `SceneTree`-Skript
+  erst nach `_initialize` läuft – deshalb prüft der Test in `_process`.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße

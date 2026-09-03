@@ -1,0 +1,227 @@
+extends CanvasLayer
+class_name GameHud
+## Ressourcen-HUD am oberen Bildschirmrand (HT-62, Epic HT-E18).
+##
+## Die ständig sichtbare Kopfzeile des Spiels: links die beiden Kernressourcen
+## (Geld, Bevölkerung) groß und kontrastreich, rechts die Sekundärwerte
+## (Staatslevel, Wissen, Zufriedenheit, Staatskapazität) klein und gedämpft, dazu
+## die beiden Einstiege in Steuern (HT-69) und Skill-Tree (HT-70). Darunter hängt
+## die Raten-Anzeige (`RateStrip`, HT-63).
+##
+## Die Hierarchie ist Absicht: der Spieler soll im Vorbeischauen Geld und
+## Bevölkerung lesen können; alles andere holt er sich, wenn er es sucht.
+##
+## Das HUD schreibt nichts – es liest den `GameManager` und die Fach-Manager und
+## hängt sich an deren `*_changed`-Signale. Werte kommen ausschließlich über
+## `UiFormat` in den Text, Farben ausschließlich aus den `UiTokens`.
+
+## Öffnet das Steuer-Panel (HT-69).
+signal tax_pressed()
+
+## Öffnet den Skill-Tree (HT-70).
+signal skills_pressed()
+
+## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
+## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
+const LAYER: int = 10
+
+## Ab diesem Auslastungsgrad wird die Staatskapazität als Warnung eingefärbt.
+const CAPACITY_WARN_RATIO: float = 0.9
+
+const RATE_STRIP_SCENE: PackedScene = preload("res://Scenes/UI/RateStrip.tscn")
+
+var _game_state: GameState
+var _population: PopulationRegister
+var _rate_strip: RateStrip
+
+var _money_chip: KitStatChip
+var _population_chip: KitStatChip
+var _level_chip: KitStatChip
+var _knowledge_chip: KitStatChip
+var _happiness_chip: KitStatChip
+var _capacity_chip: KitStatChip
+
+
+func _ready() -> void:
+	layer = LAYER
+
+	_game_state = get_node("/root/GameManager") as GameState
+	_population = get_node("/root/PopulationManager") as PopulationRegister
+
+	_build_ui()
+	_connect_signals()
+	refresh()
+
+
+# --- Aufbau ----------------------------------------------------------------
+
+func _build_ui() -> void:
+	var root := UiBuild.overlay_root()
+	add_child(root)
+
+	var margin := UiBuild.screen_margin(UiTokens.SPACE_MD)
+	root.add_child(margin)
+
+	# Eine Reihe über die volle Breite: links die Kernressourcen, rechts die
+	# Sekundärwerte. Beide Spalten hängen oben (SHRINK_BEGIN), der Rest der
+	# Fläche bleibt klick-transparent für die Bau-Interaktion.
+	var columns := UiBuild.hbox(UiTokens.SPACE_MD)
+	margin.add_child(columns)
+
+	columns.add_child(_build_left_column())
+	columns.add_child(UiBuild.spacer())
+	columns.add_child(_build_right_column())
+
+
+func _build_left_column() -> VBoxContainer:
+	var column := UiBuild.vbox(UiTokens.SPACE_SM)
+	column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+
+	var panel := UiBuild.panel(&"HudPanel")
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(panel)
+
+	var row := UiBuild.hbox(UiTokens.SPACE_LG)
+	panel.add_child(row)
+
+	_money_chip = UiBuild.chip(&"money", "0", true)
+	_money_chip.name = "MoneyChip"
+	_population_chip = UiBuild.chip(&"population", "0 / 0", true)
+	_population_chip.name = "PopulationChip"
+	row.add_child(_money_chip)
+	row.add_child(_population_chip)
+
+	# Raten-Anzeige (HT-63) direkt unter den Kernressourcen – dieselbe Spalte,
+	# damit der Blick nicht springt.
+	_rate_strip = RATE_STRIP_SCENE.instantiate()
+	_rate_strip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(_rate_strip)
+
+	return column
+
+
+func _build_right_column() -> VBoxContainer:
+	var column := UiBuild.vbox(UiTokens.SPACE_SM)
+	column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	column.size_flags_horizontal = Control.SIZE_SHRINK_END
+
+	var panel := UiBuild.panel(&"HudPanel")
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	column.add_child(panel)
+
+	var row := UiBuild.hbox(UiTokens.SPACE_SM)
+	panel.add_child(row)
+
+	_level_chip = UiBuild.chip(&"state_level", "1")
+	_level_chip.name = "LevelChip"
+	_level_chip.set_value_color(UiTokens.COLOR_ACCENT)
+	_knowledge_chip = UiBuild.chip(&"knowledge", "0")
+	_knowledge_chip.name = "KnowledgeChip"
+	_happiness_chip = UiBuild.chip(&"happiness", "0")
+	_happiness_chip.name = "HappinessChip"
+	_capacity_chip = UiBuild.chip(&"state_capacity", "0 / 0")
+	_capacity_chip.name = "CapacityChip"
+	for chip in [_level_chip, _knowledge_chip, _happiness_chip, _capacity_chip]:
+		row.add_child(chip)
+
+	var actions := UiBuild.hbox(UiTokens.SPACE_SM)
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(actions)
+
+	var tax_button := UiBuild.icon_button(&"tax")
+	tax_button.tooltip_text = "Steuern"
+	tax_button.pressed.connect(func() -> void: tax_pressed.emit())
+	actions.add_child(tax_button)
+
+	var skills_button := UiBuild.icon_button(&"skills")
+	skills_button.tooltip_text = "Wissen & Skills"
+	skills_button.pressed.connect(func() -> void: skills_pressed.emit())
+	actions.add_child(skills_button)
+
+	return column
+
+
+# --- Verdrahtung -----------------------------------------------------------
+
+func _connect_signals() -> void:
+	_game_state.money_changed.connect(_on_money_changed)
+	_game_state.population_changed.connect(_on_population_changed)
+	_game_state.knowledge_changed.connect(_on_knowledge_changed)
+	_game_state.happiness_changed.connect(_on_happiness_changed)
+	_game_state.state_level_changed.connect(_on_state_level_changed)
+	_game_state.state_capacity_used_changed.connect(_on_state_capacity_changed)
+	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
+	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
+
+
+## Liest jeden angezeigten Wert einmal frisch aus den Managern. Wird beim Start
+## gebraucht, weil das HUD sich erst nach der ersten Berechnung verbindet.
+func refresh() -> void:
+	_on_money_changed(_game_state.money)
+	_update_population()
+	_on_knowledge_changed(_game_state.knowledge)
+	_on_happiness_changed(_game_state.happiness)
+	_on_state_level_changed(_game_state.state_level)
+	_on_state_capacity_changed(0)
+
+
+# --- Werte -----------------------------------------------------------------
+
+func _on_money_changed(value: float) -> void:
+	_money_chip.set_value(UiFormat.compact_number(value))
+
+
+func _on_population_changed(_value: int) -> void:
+	_update_population()
+
+
+func _on_housing_capacity_changed(_value: int) -> void:
+	_update_population()
+
+
+## Bevölkerung immer als „Einwohner / Wohnraum" – die Lücke dazwischen ist die
+## eigentliche Aussage (Zuzug läuft nur, solange Wohnraum frei ist).
+func _update_population() -> void:
+	var capacity: int = _population.housing_capacity
+	_population_chip.set_value(UiFormat.ratio(_game_state.population, capacity))
+	if capacity > 0 and _game_state.population >= capacity:
+		_population_chip.set_value_color(UiTokens.COLOR_WARNING)
+	else:
+		_population_chip.clear_value_color()
+
+
+func _on_knowledge_changed(value: float) -> void:
+	_knowledge_chip.set_value(UiFormat.compact_number(value))
+
+
+## Die Zufriedenheit ist die einzige Zahl mit drei Zuständen: unter der
+## Stagnationsschwelle steht der Zuzug still (negativ), unter dem Referenzwert
+## wächst er gebremst (Warnung), darüber ist alles gut.
+func _on_happiness_changed(value: float) -> void:
+	_happiness_chip.set_value("%.0f" % value)
+	if value <= PopulationRegister.HAPPINESS_STAGNATION_THRESHOLD:
+		_happiness_chip.set_value_color(UiTokens.COLOR_NEGATIVE)
+	elif value < PopulationRegister.HAPPINESS_GROWTH_REFERENCE:
+		_happiness_chip.set_value_color(UiTokens.COLOR_WARNING)
+	else:
+		_happiness_chip.clear_value_color()
+
+
+func _on_state_level_changed(value: int) -> void:
+	_level_chip.set_value(str(value))
+
+
+## Staatskapazität als „genutzt / maximal". Voll heißt: es lässt sich nichts
+## Verbrauchendes mehr bauen – deshalb schon vorher die Warnfarbe.
+func _on_state_capacity_changed(_value: int) -> void:
+	var used: int = _game_state.state_capacity_used
+	var maximum: int = _game_state.state_capacity_max
+	_capacity_chip.set_value(UiFormat.ratio(used, maximum))
+
+	if maximum <= 0 or used >= maximum:
+		_capacity_chip.set_value_color(UiTokens.COLOR_NEGATIVE)
+	elif float(used) / float(maximum) >= CAPACITY_WARN_RATIO:
+		_capacity_chip.set_value_color(UiTokens.COLOR_WARNING)
+	else:
+		_capacity_chip.clear_value_color()

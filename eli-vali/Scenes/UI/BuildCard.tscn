@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/BuildCard.gd" id="1_card"]
+
+[node name="BuildCard" type="Button"]
+custom_minimum_size = Vector2(104, 104)
+theme_type_variation = &"BuildCard"
+toggle_mode = true
+focus_mode = 0
+script = ExtResource("1_card")

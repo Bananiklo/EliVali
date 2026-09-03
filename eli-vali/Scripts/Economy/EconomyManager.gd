@@ -155,6 +155,13 @@ func step_tax_rate(direction: int) -> void:
 	)
 
 
+## Setzt `GameManager.tax_rate` direkt auf eine der Stufen. Ein Wert dazwischen
+## rastet auf die nächstgelegene Stufe ein, damit auch dieser Weg nur die
+## vorgesehenen Sätze erzeugt (Steuer-Panel, HT-69).
+func set_tax_rate(rate: float) -> void:
+	_game_state.tax_rate = snap_tax_rate(rate, GameState.TAX_RATE_STEPS)
+
+
 # --- Skill-Effekte (HT-E12) ---------------------------------------------------
 
 ## Setzt `income_multiplier` (Gesamtsumme aus gekauften Skills, 1.0 = kein
@@ -306,6 +313,21 @@ static func tick_earnings(income_per_minute_rate: float, interval_seconds: float
 ## mit beiden Größen; `tax_rate` ist der Anteil (0.10 = 10 %).
 static func tax_income(population: int, tax_rate: float) -> float:
 	return float(population) * tax_rate
+
+
+## Die zu `rate` nächstgelegene Stufe aus `steps`. Leere Liste -> `rate`
+## unverändert. Grundlage für die direkte Auswahl im Steuer-Panel (HT-69).
+static func snap_tax_rate(rate: float, steps: Array) -> float:
+	if steps.is_empty():
+		return rate
+	var best: float = float(steps[0])
+	var best_distance: float = absf(best - rate)
+	for step in steps:
+		var distance: float = absf(float(step) - rate)
+		if distance < best_distance:
+			best_distance = distance
+			best = float(step)
+	return best
 
 
 ## Nächste Steuersatz-Stufe aus `steps` relativ zur aktuell nächstgelegenen:

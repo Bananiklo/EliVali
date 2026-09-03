@@ -1,27 +1,56 @@
 extends Node3D
 class_name BuildController
-## Maus-Interaktion fürs Bauen: Hover-Highlight, Platzieren, Auswählen, Abreißen.
+## Bau-Interaktion in der Welt: Platzier-Modus, Auswahl, Ausbau, Abriss.
 ##
-## Der Controller schießt jeden Frame einen Raycast von der Kamera durch die
-## Maus auf den Boden-Collider und bestimmt daraus die Grid-Zelle:
-##  - markiert sie mit einem Highlight (grün = frei, rot = belegt),
-##  - Linksklick auf eine freie Zelle setzt das im Bau-Menü aktive Gebäude,
-##    sofern Geld (HT-E6) und freie Staatskapazität (HT-E13) reichen,
-##  - Linksklick auf eine belegte Zelle wählt das Gebäude aus (gelbe Markierung),
-##  - Rechtsklick hebt die Auswahl auf,
-##  - Aktion `build_demolish` reißt das ausgewählte Gebäude ab und gibt die
-##    Zelle wieder frei; ein Anteil der Baukosten (`refund_ratio`) wird
-##    erstattet.
+## Der Controller ist die **einzige Stelle mit Bau-Regeln**. Die UI (HT-E18)
+## stellt nur Fragen und meldet Wünsche: sie startet den Platzier-Modus, fragt
+## über `get_placement_status()` nach, was gerade fehlt, und ruft
+## `confirm_placement()`, `upgrade_selected()` oder `demolish_selected()`. So
+## gibt es für Tastatur und Panel-Button denselben Pfad.
 ##
-## Alle Grid-Daten liegen im GridManager; dieser Controller ändert nur die
-## Szene und ruft die GridManager-API auf.
+## Ablauf des Bauens (HT-65): Karte in der Bau-Leiste wählen → Platzier-Modus →
+## eine Zelle antippen (Zielmarkierung) → bestätigen. Der ausdrückliche zweite
+## Schritt ist für Touch nötig, wo es kein Hover gibt; nach dem Bauen bleibt der
+## Modus aktiv, damit sich mehrere Gebäude hintereinander setzen lassen.
+##
+## Außerhalb des Platzier-Modus wählt ein Tipp auf ein Gebäude dieses aus
+## (Gebäude-Panel, HT-66); ein Tipp auf freien Boden hebt die Auswahl auf.
+##
+## Alle Grid-Daten liegen im GridManager; dieser Controller ändert nur die Szene
+## und ruft die GridManager-API auf.
+
+## Der Platzier-Modus beginnt (`data`) oder endet (`null`).
+signal placement_changed(data: BuildingData)
+
+## Der Platzier-Zustand hat sich geändert – einer der `PLACEMENT_*`-Schlüssel.
+signal placement_status_changed(status: StringName)
+
+## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
+signal selection_changed(building: Building)
+
+# --- Platzier-Zustände -----------------------------------------------------
+# Reine Schlüssel ohne Text: der Controller kennt die Regel, die UI die
+# Formulierung (`PlacementBar`).
+
+## Bauen ist möglich.
+const PLACEMENT_OK: StringName = &"ok"
+## Es ist noch keine (gültige) Zelle gewählt.
+const PLACEMENT_NO_TARGET: StringName = &"no_target"
+## Die gewählte Zelle ist belegt.
+const PLACEMENT_OCCUPIED: StringName = &"occupied"
+## Der Gebäudetyp braucht ein höheres Staatslevel (HT-E15).
+const PLACEMENT_LOCKED: StringName = &"locked"
+## Das Geld reicht nicht (HT-E6).
+const PLACEMENT_NO_MONEY: StringName = &"no_money"
+## Die freie Staatskapazität reicht nicht (HT-E13).
+const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 
 ## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
 ## und mit der aktiven `BuildingData` bestückt wird.
 @export var building_scene: PackedScene
 
-## Bau-Leiste, deren Auswahl das aktive Gebäude bestimmt. Ohne Menü wird nichts
-## platziert.
+## Bau-Leiste, deren Auswahl den Platzier-Modus startet. Ohne Menü lässt sich
+## nichts platzieren.
 @export var build_menu_path: NodePath
 
 ## Anteil der Baukosten, der beim Abreißen erstattet wird (0 = keine Erstattung).
@@ -30,14 +59,18 @@ class_name BuildController
 ## Physik-Maske für den Boden-Raycast (der Boden liegt auf Layer 1).
 @export_flags_3d_physics var ground_mask: int = 1
 
-## Farbe des Highlights über einer freien bzw. belegten Zelle und der Auswahl.
-@export var color_free: Color = Color(0.3, 0.9, 0.4, 0.4)
-@export var color_occupied: Color = Color(0.95, 0.35, 0.3, 0.4)
-@export var color_selection: Color = Color(0.98, 0.82, 0.2, 0.85)
+## Farben der Kachel-Markierungen. Voreinstellung aus den UI-Tokens (HT-E18),
+## damit Welt und Oberfläche dieselbe Sprache sprechen: grün = frei,
+## rot = belegt, Akzent = gewähltes Ziel, Warnfarbe = ausgewähltes Gebäude.
+@export var color_free: Color = Color(UiTokens.COLOR_POSITIVE, 0.40)
+@export var color_occupied: Color = Color(UiTokens.COLOR_NEGATIVE, 0.40)
+@export var color_target: Color = Color(UiTokens.COLOR_ACCENT, 0.70)
+@export var color_selection: Color = Color(UiTokens.COLOR_WARNING, 0.85)
 
-# Höhenversatz der Marker über dem Boden gegen Z-Fighting. Die Auswahl liegt
-# minimal höher als das Hover-Highlight.
+# Höhenversatz der Marker über dem Boden gegen Z-Fighting. Ziel- und
+# Auswahlmarkierung liegen minimal höher als das Hover-Highlight.
 const HOVER_LIFT: float = 0.02
+const TARGET_LIFT: float = 0.025
 const SELECTION_LIFT: float = 0.03
 
 # Die Auswahl-Markierung ist etwas größer als eine Zelle, damit sie als
@@ -62,12 +95,17 @@ var _hover_cell: Vector2i = GridState.INVALID_CELL
 var _selected_building: Node3D = null
 var _selected_cell: Vector2i = GridState.INVALID_CELL
 
-# Gebäudetyp, der beim nächsten Linksklick platziert wird. Kommt aus dem
-# Bau-Menü; `null`, solange nichts gewählt ist.
-var _active_data: BuildingData = null
+# Gebäudetyp im Platzier-Modus; `null`, solange keiner gewählt ist.
+var _placement_data: BuildingData = null
+# Zelle, auf der das Gebäude beim Bestätigen landet.
+var _target_cell: Vector2i = GridState.INVALID_CELL
+# Zuletzt gemeldeter Platzier-Zustand, damit das Signal nur bei echten
+# Änderungen feuert.
+var _last_status: StringName = PLACEMENT_NO_TARGET
 
 var _hover_marker: MeshInstance3D
 var _hover_material: StandardMaterial3D
+var _target_marker: MeshInstance3D
 var _selection_marker: MeshInstance3D
 
 
@@ -79,25 +117,41 @@ func _ready() -> void:
 	_game_state = get_node("/root/GameManager") as GameState
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
+	_build_markers()
+
+	var build_menu := get_node_or_null(build_menu_path) as BuildMenu
+	if build_menu != null:
+		build_menu.building_selected.connect(_on_building_selected)
+	else:
+		push_warning("BuildController: build_menu_path zeigt auf kein BuildMenu – Platzieren deaktiviert.")
+
+	# Was den Bau blockieren kann, ändert sich auch ohne Zutun des Spielers
+	# (Einnahmen-Tick, Kapazität durch einen Abriss, Level-Aufstieg). Der
+	# Platzier-Zustand muss dann nachziehen.
+	_game_state.money_changed.connect(_on_placement_condition_changed)
+	_game_state.state_capacity_used_changed.connect(_on_placement_condition_changed)
+	_game_state.state_capacity_max_changed.connect(_on_placement_condition_changed)
+	_game_state.state_level_changed.connect(_on_placement_condition_changed)
+
+	_place_initial_town_hall()
+
+
+func _build_markers() -> void:
 	_hover_material = _make_marker_material(color_free)
 	_hover_marker = _make_marker_mesh(_hover_material)
 	_hover_marker.name = "HoverMarker"
 	_hover_marker.visible = false
 	add_child(_hover_marker)
 
+	_target_marker = _make_marker_mesh(_make_marker_material(color_target))
+	_target_marker.name = "TargetMarker"
+	_target_marker.visible = false
+	add_child(_target_marker)
+
 	_selection_marker = _make_marker_mesh(_make_marker_material(color_selection), SELECTION_SIZE)
 	_selection_marker.name = "SelectionMarker"
 	_selection_marker.visible = false
 	add_child(_selection_marker)
-
-	var build_menu := get_node_or_null(build_menu_path) as BuildMenu
-	if build_menu != null:
-		build_menu.building_selected.connect(_on_building_selected)
-		_active_data = build_menu.get_selected_data()
-	else:
-		push_warning("BuildController: build_menu_path zeigt auf kein BuildMenu – Platzieren deaktiviert.")
-
-	_place_initial_town_hall()
 
 
 # --- Rathaus (HT-E17) ------------------------------------------------------
@@ -133,19 +187,20 @@ func _process(_delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("build_demolish"):
-		_demolish_selected()
+		demolish_selected()
 		return
 
 	if event.is_action_pressed("build_upgrade"):
-		_upgrade_selected()
+		upgrade_selected()
 		return
 
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			_on_primary_click()
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed:
+		if click.button_index == MOUSE_BUTTON_LEFT:
+			_on_primary_click(click.position)
 			get_viewport().set_input_as_handled()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_deselect()
+		elif click.button_index == MOUSE_BUTTON_RIGHT:
+			_on_secondary_click()
 
 
 ## Aktuell unter der Maus liegende Zelle (`INVALID_CELL`, wenn keine).
@@ -155,10 +210,12 @@ func get_hover_cell() -> Vector2i:
 
 # --- Hover --------------------------------------------------------------
 
+## Das Hover-Highlight zeigt frei/belegt und ist nur im Platzier-Modus sinnvoll –
+## außerhalb wäre es Rauschen (und auf Touch gibt es ohnehin kein Hover).
 func _update_hover() -> void:
-	_hover_cell = _raycast_cell()
+	_hover_cell = _cell_at(get_viewport().get_mouse_position())
 
-	if _hover_cell == GridState.INVALID_CELL:
+	if _placement_data == null or _hover_cell == GridState.INVALID_CELL:
 		_hover_marker.visible = false
 		return
 
@@ -167,15 +224,19 @@ func _update_hover() -> void:
 	_hover_material.albedo_color = color_free if _grid.is_free(_hover_cell) else color_occupied
 
 
-## Raycast Kamera -> Boden, Trefferpunkt -> Zelle. `INVALID_CELL` bei Fehlschlag.
-func _raycast_cell() -> Vector2i:
+## Raycast Kamera -> Boden für einen Bildschirmpunkt, Trefferpunkt -> Zelle.
+## `INVALID_CELL` bei Fehlschlag.
+##
+## Klicks rechnen ihre **eigene** Position um statt die Hover-Zelle des letzten
+## Frames zu nehmen: auf Touch springt der Finger zwischen zwei Frames, und ein
+## Bau auf der falschen Zelle wäre nicht mehr zu erklären.
+func _cell_at(screen_position: Vector2) -> Vector2i:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return GridState.INVALID_CELL
 
-	var mouse := get_viewport().get_mouse_position()
-	var from := camera.project_ray_origin(mouse)
-	var to := from + camera.project_ray_normal(mouse) * 1000.0
+	var from := camera.project_ray_origin(screen_position)
+	var to := from + camera.project_ray_normal(screen_position) * 1000.0
 
 	var query := PhysicsRayQueryParameters3D.create(from, to, ground_mask)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -184,168 +245,272 @@ func _raycast_cell() -> Vector2i:
 	return GridState.world_to_cell(hit["position"])
 
 
-# --- Platzieren / Auswählen -------------------------------------------
+# --- Klicks ---------------------------------------------------------------
 
-func _on_primary_click() -> void:
+func _on_primary_click(screen_position: Vector2) -> void:
+	_hover_cell = _cell_at(screen_position)
 	if _hover_cell == GridState.INVALID_CELL:
 		return
+
+	if _placement_data != null:
+		set_target_cell(_hover_cell)
+		return
+
 	if _grid.is_free(_hover_cell):
-		_place_building(_hover_cell)
+		deselect()
 	else:
-		_select_building(_hover_cell)
+		select_building_at(_hover_cell)
 
 
-func _place_building(cell: Vector2i) -> void:
-	if not _grid.is_free(cell):
+## Rechtsklick ist der Rückwärtsgang: erst den Platzier-Modus verlassen, sonst
+## die Auswahl aufheben.
+func _on_secondary_click() -> void:
+	if _placement_data != null:
+		cancel_placement()
+	else:
+		deselect()
+
+
+# --- Platzier-Modus (HT-65) -----------------------------------------------
+
+## Startet den Platzier-Modus für einen Gebäudetyp. `null` beendet ihn.
+func start_placement(data: BuildingData) -> void:
+	if data == null:
+		cancel_placement()
 		return
+
+	deselect()
+	_placement_data = data
+	_set_target(GridState.INVALID_CELL)
+	placement_changed.emit(data)
+	_update_placement_status()
+
+
+## Beendet den Platzier-Modus (Abbrechen-Button, Rechtsklick, Auswahl eines
+## Gebäudes in der Welt).
+func cancel_placement() -> void:
+	if _placement_data == null:
+		return
+	_placement_data = null
+	_set_target(GridState.INVALID_CELL)
+	_hover_marker.visible = false
+	placement_changed.emit(null)
+	_update_placement_status()
+
+
+## Der Gebäudetyp im Platzier-Modus (`null`, wenn keiner aktiv ist).
+func get_placement_data() -> BuildingData:
+	return _placement_data
+
+
+## Wählt die Zelle, auf der beim Bestätigen gebaut wird.
+func set_target_cell(cell: Vector2i) -> void:
+	if _placement_data == null:
+		return
+	_set_target(cell)
+	_update_placement_status()
+
+
+## Die aktuell markierte Zielzelle.
+func get_target_cell() -> Vector2i:
+	return _target_cell
+
+
+## Was dem Bau an der markierten Zelle gerade im Weg steht – oder `PLACEMENT_OK`.
+## Die Reihenfolge der Prüfungen entspricht der Reihenfolge, in der der Spieler
+## sie beheben würde: erst eine Zelle, dann die Freischaltung, dann die
+## Ressourcen.
+func get_placement_status() -> StringName:
+	if _placement_data == null or not GridState.is_valid_cell(_target_cell):
+		return PLACEMENT_NO_TARGET
+	if not _grid.is_free(_target_cell):
+		return PLACEMENT_OCCUPIED
+	if _placement_data.unlock_level > _game_state.state_level:
+		return PLACEMENT_LOCKED
+	if not _economy.can_afford(_placement_data.cost):
+		return PLACEMENT_NO_MONEY
+	if not _progression.has_capacity_for(_placement_data.state_capacity_cost):
+		return PLACEMENT_NO_CAPACITY
+	return PLACEMENT_OK
+
+
+## Baut das aktive Gebäude auf der markierten Zelle. Liefert `true` bei Erfolg;
+## sonst erklärt ein Toast, was fehlt. Der Platzier-Modus bleibt danach aktiv,
+## nur die Zielmarkierung wird zurückgesetzt – so lassen sich mehrere Gebäude
+## hintereinander setzen.
+func confirm_placement() -> bool:
 	if building_scene == null:
-		push_warning("BuildController: building_scene ist nicht gesetzt.")
-		return
-	if _active_data == null:
-		return
-	if _active_data.unlock_level > _game_state.state_level:
-		_notify_locked(_active_data)
-		return
-	if not _economy.can_afford(_active_data.cost):
-		_notify_too_expensive(_active_data)
-		return
-	if not _progression.has_capacity_for(_active_data.state_capacity_cost):
-		_notify_no_capacity(_active_data)
-		return
+		push_warning("BuildController: building_scene ist nicht gesetzt – nichts zu platzieren.")
+		return false
 
+	var status: StringName = get_placement_status()
+	if status != PLACEMENT_OK:
+		_notify_placement_blocked(status)
+		return false
+
+	var cell: Vector2i = _target_cell
 	var building := building_scene.instantiate() as Building
-	# Jede Instanz bekommt eine eigene Kopie, damit spätere Pro-Gebäude-Zustände
+	# Jede Instanz bekommt eine eigene Kopie, damit Pro-Gebäude-Zustände
 	# (Level, Upgrades – HT-E16) nicht die geteilte Katalog-Resource verändern.
-	building.data = _active_data.duplicate()
+	building.data = _placement_data.duplicate()
 	_buildings_root.add_child(building)
 	building.global_position = GridState.cell_to_world(cell)
+
 	if not _grid.occupy(cell, building):
 		building.queue_free()
-		return
+		return false
+
 	# Erst nach erfolgreicher Belegung abbuchen; die Prüfung oben stellt sicher,
 	# dass das Geld reicht.
-	_economy.spend(_active_data.cost)
+	_economy.spend(_placement_data.cost)
+	_set_target(GridState.INVALID_CELL)
+	_update_placement_status()
+	return true
 
 
-## Zeigt dem Spieler, dass der aktive Gebäudetyp gerade nicht bezahlbar ist.
-func _notify_too_expensive(data: BuildingData) -> void:
-	if _toast != null:
-		_toast.show_message("Nicht genug Geld für %s (%.0f)" % [data.display_name, data.cost])
+func _set_target(cell: Vector2i) -> void:
+	_target_cell = cell
+	var valid: bool = GridState.is_valid_cell(cell)
+	_target_marker.visible = valid
+	if valid:
+		_target_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * TARGET_LIFT
 
 
-## Zeigt dem Spieler, dass die freie Staatskapazität für den aktiven Gebäudetyp
-## nicht reicht (HT-46/#62) – Hinweis: das Rathaus upgraden (HT-E16).
-func _notify_no_capacity(data: BuildingData) -> void:
-	if _toast != null:
-		_toast.show_message("Nicht genug Staatskapazität für %s (%d)" % [data.display_name, data.state_capacity_cost])
+func _update_placement_status() -> void:
+	var status: StringName = get_placement_status()
+	if status == _last_status:
+		return
+	_last_status = status
+	placement_status_changed.emit(status)
 
 
-## Zeigt dem Spieler, dass der aktive Gebäudetyp erst ab einem höheren
-## Staatslevel baubar ist (HT-52/#68).
-func _notify_locked(data: BuildingData) -> void:
-	if _toast != null:
-		_toast.show_message("%s braucht Staatslevel %d" % [data.display_name, data.unlock_level])
+func _on_placement_condition_changed(_value: Variant) -> void:
+	if _placement_data != null:
+		_update_placement_status()
 
 
 func _on_building_selected(data: BuildingData) -> void:
-	_active_data = data
+	start_placement(data)
 
 
-func _select_building(cell: Vector2i) -> void:
-	var building := _grid.get_building(cell) as Node3D
+## Toast für den Fall, dass der Spieler trotz gesperrtem Button baut (Tastatur,
+## Doppeltipp im selben Frame). Der Regelfall ist der Hinweis in der
+## Platzier-Leiste – der Toast ist die Rückfallebene.
+func _notify_placement_blocked(status: StringName) -> void:
+	if _toast == null or _placement_data == null:
+		return
+	var name_text: String = _placement_data.display_name
+	match status:
+		PLACEMENT_OCCUPIED:
+			_toast.show_message("Dieses Feld ist schon belegt")
+		PLACEMENT_LOCKED:
+			_toast.show_message("%s braucht Staatslevel %d" % [name_text, _placement_data.unlock_level])
+		PLACEMENT_NO_MONEY:
+			_toast.show_message("Nicht genug Geld für %s (%.0f)" % [name_text, _placement_data.cost])
+		PLACEMENT_NO_CAPACITY:
+			_toast.show_message(
+				"Nicht genug Staatskapazität für %s (%d)"
+				% [name_text, _placement_data.state_capacity_cost]
+			)
+		_:
+			_toast.show_message("Zuerst ein freies Feld antippen")
+
+
+# --- Auswahl --------------------------------------------------------------
+
+## Wählt das Gebäude auf `cell` aus (Tipp in der Welt). Eine leere oder
+## ungültige Zelle lässt die Auswahl unverändert.
+func select_building_at(cell: Vector2i) -> void:
+	var building := _grid.get_building(cell) as Building
 	if building == null:
 		return
 	_selected_building = building
 	_selected_cell = cell
 	_selection_marker.visible = true
 	_selection_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * SELECTION_LIFT
-	_notify_selected(building as Building)
+	selection_changed.emit(building)
 
 
-## Kurzer Hinweis, was mit dem ausgewählten Gebäude möglich ist: aktuelle Stufe
-## und – falls ausbaubar – der Preis fürs nächste Upgrade (HT-E16).
-func _notify_selected(building: Building) -> void:
-	if _toast == null or building == null or building.data == null:
+## Hebt die Auswahl auf. Feuert nur, wenn vorher etwas ausgewählt war.
+func deselect() -> void:
+	if _selected_building == null:
 		return
-	var data := building.data
-	if data.can_upgrade():
-		_toast.show_message("%s – Stufe %d/%d · Ausbau: %.0f (U)" % [
-			data.display_name, data.level, data.max_level, data.get_next_upgrade_cost()
-		])
-	else:
-		_toast.show_message("%s – Stufe %d/%d (höchste Stufe)" % [
-			data.display_name, data.level, data.max_level
-		])
-
-
-func _deselect() -> void:
 	_selected_building = null
 	_selected_cell = GridState.INVALID_CELL
 	_selection_marker.visible = false
+	selection_changed.emit(null)
 
 
-# --- Abreißen ---------------------------------------------------------
+## Das ausgewählte Gebäude (`null`, wenn keins ausgewählt ist).
+func get_selected_building() -> Building:
+	return _selected_building as Building
 
-func _demolish_selected() -> void:
+
+# --- Abreißen (HT-68) -----------------------------------------------------
+
+## Reißt das ausgewählte Gebäude ab und erstattet `refund_ratio` der Baukosten.
+## Einzigartige Gebäude (Rathaus, HT-E17) prallen mit Hinweis ab.
+func demolish_selected() -> bool:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
-		return
+		return false
 
-	# Einzigartige Gebäude (Rathaus, HT-E17) lassen sich nicht abreißen, nur
-	# ausbauen (HT-E16).
 	var building := _selected_building as Building
 	if building != null and building.data != null and not building.data.demolishable:
 		if _toast != null:
 			_toast.show_message("%s kann nicht abgerissen werden" % building.data.display_name)
-		return
+		return false
 
 	var refund := _building_cost(_selected_building) * refund_ratio
 	_economy.earn(refund)
 
 	_grid.free_cell(_selected_cell)
 	_selected_building.queue_free()
-	_deselect()
+	deselect()
+	return true
 
 
-# --- Ausbauen (HT-E16) ----------------------------------------------------
+# --- Ausbauen (HT-E16 / HT-67) --------------------------------------------
 
-## Baut das ausgewählte Gebäude eine Stufe aus (Aktion `build_upgrade`, Taste U):
-## prüft die höchste Stufe, das Geld (`get_next_upgrade_cost`) und den
-## zusätzlichen Staatskapazitäts-Bedarf, bucht dann ab und stößt über
-## `GridManager.notify_building_changed()` die Neuberechnung aller Fach-Manager
-## an. Das Rathaus (nicht abreißbar) ist ausdrücklich ausbaubar – so wächst der
-## Staatslevel-Sockel (HT-E15).
-func _upgrade_selected() -> void:
+## Baut das ausgewählte Gebäude eine Stufe aus: prüft die höchste Stufe, das Geld
+## (`get_next_upgrade_cost`) und den zusätzlichen Staatskapazitäts-Bedarf, bucht
+## dann ab und stößt über `GridManager.notify_building_changed()` die
+## Neuberechnung aller Fach-Manager an. Das Rathaus (nicht abreißbar) ist
+## ausdrücklich ausbaubar – so wächst der Staatslevel-Sockel (HT-E15).
+##
+## Derselbe Pfad für die Taste U und den Ausbauen-Button im Gebäude-Panel.
+func upgrade_selected() -> bool:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
-		return
+		return false
 
 	var building := _selected_building as Building
 	if building == null or building.data == null:
-		return
+		return false
 
 	var data := building.data
 	if not data.can_upgrade():
-		if _toast != null:
-			_toast.show_message("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.max_level])
-		return
+		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.max_level])
+		return false
 
 	var price := data.get_next_upgrade_cost()
 	if not _economy.can_afford(price):
-		if _toast != null:
-			_toast.show_message("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
-		return
+		_notify("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
+		return false
 
 	var extra_capacity := data.capacity_cost_delta_for_next_level()
 	if extra_capacity > 0 and not _progression.has_capacity_for(extra_capacity):
-		if _toast != null:
-			_toast.show_message("Nicht genug Staatskapazität für den Ausbau von %s (+%d)" % [data.display_name, extra_capacity])
-		return
+		_notify("Nicht genug Staatskapazität für den Ausbau von %s (+%d)" % [data.display_name, extra_capacity])
+		return false
 
 	_economy.spend(price)
 	building.upgrade()
 	_grid.notify_building_changed(_selected_cell)
+	_notify("%s auf Stufe %d ausgebaut" % [data.display_name, data.level])
+	return true
 
+
+func _notify(message: String) -> void:
 	if _toast != null:
-		_toast.show_message("%s auf Stufe %d ausgebaut" % [data.display_name, data.level])
+		_toast.show_message(message)
 
 
 ## Baukosten eines Gebäudes (aus seiner `BuildingData`). Grundlage für die

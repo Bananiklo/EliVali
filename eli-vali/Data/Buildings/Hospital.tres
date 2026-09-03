@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="BuildingData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="BuildingData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://Assets/Icons/hospital.svg" id="2_icon"]
 
 [resource]
 script = ExtResource("1_data")
@@ -13,4 +14,5 @@ jobs = 4
 happiness = 10.0
 state_capacity_cost = 8
 unlock_level = 3
+icon = ExtResource("2_icon")
 mesh_color = Color(0.92, 0.92, 0.95, 1)

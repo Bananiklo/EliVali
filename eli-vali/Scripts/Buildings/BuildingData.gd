@@ -102,6 +102,12 @@ class_name BuildingData
 
 # --- Darstellung ---------------------------------------------------------------
 
+## Monochromes Icon des Gebäudetyps (`Assets/Icons/`, HT-61). Wird von der
+## Bau-Karte (HT-64) und dem Kopf des Gebäude-Panels (HT-66) gezeigt und über die
+## Theme-Farbe eingefärbt. Ohne Icon bleibt die Fläche leer – die UI funktioniert
+## weiter, sieht aber unfertig aus.
+@export var icon: Texture2D = null
+
 ## Optionale Modell-Szene (z. B. `HausLvl1.glb`) mit eigenen Materialien. Ist
 ## sie gesetzt, instanziiert `Building` sie statt des Platzhalter-Meshes und
 ## ignoriert `mesh`/`mesh_color` komplett.

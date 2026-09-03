@@ -1,85 +1,174 @@
 extends CanvasLayer
 class_name BuildMenu
-## Einfache Bau-Leiste am unteren Bildschirmrand (Säule "Bauen").
+## Bau-Leiste am unteren Bildschirmrand (HT-64, Epic HT-E18; Säule "Bauen").
 ##
-## Erzeugt pro Gebäudetyp aus dem `BuildingRegistry` einen Umschalt-Button. Die
-## Auswahl bestimmt das aktive Gebäude fürs Platzieren; der `BuildController`
-## hängt sich an `building_selected`. Die Leiste hält selbst keinen Bau-Zustand
-## außer der aktuellen Auswahl.
+## Zeigt jeden vom Spieler baubaren Gebäudetyp aus dem `BuildingRegistry` als
+## Karte (`BuildCard`) mit Icon, Name und Baukosten – waagerecht scrollbar, damit
+## auch ein wachsender Katalog auf einen Handy-Bildschirm passt. Die Karten
+## hängen in einer `ButtonGroup`: die gedrückte Karte ist das aktive Gebäude.
 ##
-## Gebäude mit `BuildingData.unlock_level > GameManager.state_level` (HT-E15)
-## erscheinen als deaktivierter Button mit „(Lvl N)"-Hinweis; ein Staatslevel-
-## Aufstieg schaltet sie sofort frei.
+## Die Auswahl startet den Platzier-Modus (HT-65); ein zweiter Tipp auf dieselbe
+## Karte beendet ihn wieder (`allow_unpress`). Deshalb trägt `building_selected`
+## auch `null` – „nichts mehr ausgewählt".
+##
+## Gesperrte Gebäude (`unlock_level > GameManager.state_level`, HT-E15) bleiben
+## als Schloss-Karte sichtbar: der Spieler soll sehen, worauf er hinarbeitet. Ein
+## Staatslevel-Aufstieg schaltet sie sofort frei.
 
-## Feuert, wenn der Spieler einen anderen Gebäudetyp wählt.
+## Feuert, wenn der Spieler einen anderen Gebäudetyp wählt oder die Auswahl
+## aufhebt (`null`).
 signal building_selected(data: BuildingData)
 
-# Meta-Schlüssel, unter denen BuildingData bzw. der Button am jeweils anderen hängen.
-const _META_DATA: StringName = &"building_data"
+## CanvasLayer-Ebene: gleiche Ebene wie das HUD, darüber liegen Platzier-Leiste
+## und Gebäude-Panel (11).
+const LAYER: int = 10
 
-@onready var _button_row: HBoxContainer = %ButtonRow
+## Höhe des scrollbaren Kartenbereichs (Karte plus Luft für die Scrollleiste).
+const SCROLL_HEIGHT: int = 112
 
-var _selected_data: BuildingData = null
+const CARD_SCENE: PackedScene = preload("res://Scenes/UI/BuildCard.tscn")
+
+var _game_state: GameState
+var _economy: EconomyLedger
+
+var _card_row: HBoxContainer
+var _cards: Array[BuildCard] = []
 var _button_group: ButtonGroup = ButtonGroup.new()
+var _selected_data: BuildingData = null
 
-# Der GameState-Singleton (Autoload-Name "GameManager"), für das Staatslevel.
-@onready var _game_state: GameState = get_node("/root/GameManager")
+# Verhindert, dass ein programmgesteuertes Zurücksetzen der Karten (z. B. beim
+# Verlassen des Platzier-Modus) wieder ein `building_selected` auslöst.
+var _suppress_toggle: bool = false
 
 
 func _ready() -> void:
+	layer = LAYER
+	_button_group.allow_unpress = true
+
+	_game_state = get_node("/root/GameManager") as GameState
+	_economy = get_node("/root/EconomyManager") as EconomyLedger
+
+	_build_ui()
+	_create_cards()
+
+	_game_state.state_level_changed.connect(_on_state_level_changed)
+	_game_state.money_changed.connect(_on_money_changed)
+
+	_refresh_locks()
+	_refresh_affordability()
+
+
+## Das aktuell gewählte Gebäude (`null`, wenn keins gewählt ist).
+func get_selected_data() -> BuildingData:
+	return _selected_data
+
+
+## Hebt die Auswahl auf, ohne `building_selected` zu feuern. Wird von der
+## `GameUi` gerufen, wenn der Platzier-Modus von außen endet (Abbrechen-Button,
+## Gebäude-Auswahl in der Welt).
+func clear_selection() -> void:
+	var pressed: BaseButton = _button_group.get_pressed_button()
+	if pressed == null:
+		_selected_data = null
+		return
+
+	_suppress_toggle = true
+	pressed.button_pressed = false
+	_suppress_toggle = false
+	_selected_data = null
+
+
+# --- Aufbau ----------------------------------------------------------------
+
+func _build_ui() -> void:
+	var root := UiBuild.overlay_root()
+	add_child(root)
+
+	var margin := UiBuild.screen_margin(UiTokens.SPACE_MD)
+	root.add_child(margin)
+
+	# Die Leiste hängt am unteren Rand: eine bildschirmhohe Spalte, deren Inhalt
+	# ans Ende ausgerichtet ist. Der leere Bereich darüber bleibt klick-transparent.
+	var column := UiBuild.vbox()
+	column.alignment = BoxContainer.ALIGNMENT_END
+	margin.add_child(column)
+
+	var panel := UiBuild.panel(&"HudPanel")
+	column.add_child(panel)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, SCROLL_HEIGHT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+
+	_card_row = UiBuild.hbox(UiTokens.SPACE_SM)
+	_card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_card_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_card_row)
+
+
+func _create_cards() -> void:
 	var registry := get_node_or_null("/root/BuildingRegistry") as BuildingCatalog
 	if registry == null:
-		push_warning("BuildMenu: Autoload 'BuildingRegistry' fehlt – keine Buttons.")
+		push_warning("BuildMenu: Autoload 'BuildingRegistry' fehlt – keine Karten.")
 		return
 
 	for data in registry.get_all():
 		# Einzigartige Startgebäude (Rathaus, HT-E17) stehen schon und tauchen
 		# nicht als baubarer Typ auf.
 		if data.player_buildable:
-			_add_button(data)
-
-	# Ein Staatslevel-Aufstieg (HT-E15) schaltet gesperrte Gebäude frei.
-	_game_state.state_level_changed.connect(_on_state_level_changed)
-	_refresh_locks()
-
-	# Erstes freigeschaltetes Gebäude vorauswählen, damit sofort gebaut werden kann.
-	for button in _button_group.get_buttons():
-		if not button.disabled:
-			button.button_pressed = true
-			_select(button.get_meta(_META_DATA))
-			break
+			_add_card(data)
 
 
-## Das aktuell gewählte Gebäude (oder `null`, solange keins geladen wurde).
-func get_selected_data() -> BuildingData:
-	return _selected_data
+func _add_card(data: BuildingData) -> void:
+	var card: BuildCard = CARD_SCENE.instantiate()
+	card.name = "Card_%s" % data.id
+	card.button_group = _button_group
+	_card_row.add_child(card)
+	card.setup(data)
+	card.toggled.connect(_on_card_toggled.bind(card))
+	_cards.append(card)
 
 
-func _add_button(data: BuildingData) -> void:
-	var button := Button.new()
-	button.toggle_mode = true
-	button.button_group = _button_group
-	button.focus_mode = Control.FOCUS_NONE
-	button.set_meta(_META_DATA, data)
-	button.pressed.connect(_select.bind(data))
-	_button_row.add_child(button)
+# --- Auswahl ---------------------------------------------------------------
+
+func _on_card_toggled(pressed: bool, card: BuildCard) -> void:
+	if _suppress_toggle:
+		return
+
+	if pressed:
+		_selected_data = card.get_data()
+		building_selected.emit(_selected_data)
+	elif card.get_data() == _selected_data:
+		# Erneuter Tipp auf die aktive Karte: Auswahl aufheben.
+		_selected_data = null
+		building_selected.emit(null)
 
 
-## Aktualisiert Beschriftung und Sperre jedes Buttons am aktuellen Staatslevel.
-func _refresh_locks() -> void:
-	for button in _button_group.get_buttons():
-		var data: BuildingData = button.get_meta(_META_DATA)
-		var locked := data.unlock_level > _game_state.state_level
-		button.disabled = locked
-		button.text = "%s (Lvl %d)" % [data.display_name, data.unlock_level] if locked else data.display_name
-
+# --- Zustände --------------------------------------------------------------
 
 func _on_state_level_changed(_value: int) -> void:
 	_refresh_locks()
+	_refresh_affordability()
 
 
-func _select(data: BuildingData) -> void:
-	if data == _selected_data:
-		return
-	_selected_data = data
-	building_selected.emit(data)
+func _on_money_changed(_value: float) -> void:
+	_refresh_affordability()
+
+
+## Sperrt jede Karte, deren Gebäudetyp das aktuelle Staatslevel übersteigt. Eine
+## gerade aktive Karte, die dabei gesperrt wird, verliert ihre Auswahl.
+func _refresh_locks() -> void:
+	for card in _cards:
+		var data := card.get_data()
+		var locked: bool = data.unlock_level > _game_state.state_level
+		if locked and data == _selected_data:
+			clear_selection()
+			building_selected.emit(null)
+		card.set_locked(locked)
+
+
+func _refresh_affordability() -> void:
+	for card in _cards:
+		card.set_affordable(_economy.can_afford(card.get_data().cost))

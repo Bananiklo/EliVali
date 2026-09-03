@@ -1,0 +1,595 @@
+extends SceneTree
+## Selbsttest der Spiel-UI (Epic HT-E18 / HT-62 bis HT-71).
+##
+## Ausführen:
+##   Godot --headless --script res://Tests/GameUiTest.gd
+## Exit-Code 0 = alle Checks bestanden, 1 = mindestens ein Fehler.
+##
+## Zwei Teile:
+##  1. reine Formatierung (`UiFormat`) und das generierte Theme – ohne Szenenbaum.
+##  2. die echte `World.tscn` mit kompletter `GameUi`: HUD-Werte, Bau-Karten,
+##     Platzier-Ablauf, Gebäude-Panel, Steuer-Panel, Skill-Tree und Toasts.
+##
+## Der zweite Teil braucht einen verarbeiteten Frame: in einem `SceneTree`-Skript
+## laufen die `_ready`-Aufrufe erst nach `_initialize`. Deshalb wird die Welt in
+## `_initialize` eingehängt und ab dem zweiten Frame geprüft.
+
+const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
+const THEME_PATH: String = "res://Data/UI/MainTheme.tres"
+
+# Neue Szenen dieser Epic – jede muss laden und instanziieren.
+const UI_SCENES: Array[String] = [
+	"res://Scenes/UI/GameUi.tscn",
+	"res://Scenes/UI/Hud.tscn",
+	"res://Scenes/UI/RateStrip.tscn",
+	"res://Scenes/UI/BuildMenu.tscn",
+	"res://Scenes/UI/BuildCard.tscn",
+	"res://Scenes/UI/PlacementBar.tscn",
+	"res://Scenes/UI/BuildingPanel.tscn",
+	"res://Scenes/UI/TaxPanel.tscn",
+	"res://Scenes/UI/SkillTree.tscn",
+	"res://Scenes/UI/SkillCard.tscn",
+]
+
+# Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
+const FREE_CELL: Vector2i = Vector2i(0, 0)
+const SECOND_FREE_CELL: Vector2i = Vector2i(1, 0)
+const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
+
+var _failures: int = 0
+var _frames: int = 0
+
+var _world: Node3D
+var _controller: BuildController
+var _hud: GameHud
+var _build_menu: BuildMenu
+var _placement_bar: PlacementBar
+var _building_panel: BuildingPanel
+var _tax_panel: TaxPanel
+
+var _game_state: GameState
+var _grid: GridState
+var _registry: BuildingCatalog
+
+
+func _initialize() -> void:
+	_test_ui_format()
+	_test_theme_variations()
+	_test_scenes_instantiate()
+	_test_tax_rate_snapping()
+
+	_game_state = root.get_node("GameManager") as GameState
+	_grid = root.get_node("GridManager") as GridState
+	_registry = root.get_node("BuildingRegistry") as BuildingCatalog
+
+	_world = (load(WORLD_SCENE) as PackedScene).instantiate() as Node3D
+	root.add_child(_world)
+
+
+func _process(_delta: float) -> bool:
+	_frames += 1
+	if _frames < 2:
+		return false # eine Runde, damit alle `_ready` durch sind
+
+	_collect_nodes()
+	_test_hud_values()
+	_test_rate_strip()
+	_test_build_menu()
+	_test_placement_flow()
+	_test_building_panel()
+	_test_tax_panel()
+	_test_skill_tree()
+	_test_toasts()
+
+	if _failures == 0:
+		print("GameUiTest: alle Checks bestanden.")
+		quit(0)
+	else:
+		printerr("GameUiTest: %d Fehler." % _failures)
+		quit(1)
+	return true
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("  FEHLGESCHLAGEN: ", message)
+
+
+func _check_text(actual: String, expected: String, message: String) -> void:
+	_check(actual == expected, "%s (erwartet '%s', ist '%s')" % [message, expected, actual])
+
+
+# --- Teil 1: reine Helfer ---------------------------------------------------
+
+## Zahlen werden kompakt, aber nicht falsch: unter 1000 vollständig, darüber in
+## k/M, und eine Nachkommastelle nur, solange sie etwas aussagt.
+func _test_ui_format() -> void:
+	_check_text(UiFormat.compact_number(0.0), "0", "compact_number(0)")
+	_check_text(UiFormat.compact_number(940.0), "940", "compact_number(940)")
+	_check_text(UiFormat.compact_number(-30.0), "-30", "compact_number(-30)")
+	_check_text(UiFormat.compact_number(1234.0), "1234", "compact_number(1234) bleibt vollstaendig")
+	_check_text(UiFormat.compact_number(9999.0), "9999", "compact_number kurz vor der Grenze")
+	_check_text(UiFormat.compact_number(12400.0), "12.4k", "compact_number(12400)")
+	_check_text(UiFormat.compact_number(12000.0), "12k", "compact_number(12000) ohne .0")
+	_check_text(UiFormat.compact_number(124000.0), "124k", "compact_number(124000)")
+	_check_text(UiFormat.compact_number(2500000.0), "2.5M", "compact_number(2.5 Mio)")
+
+	_check_text(UiFormat.compact_signed(30.0), "+30", "compact_signed positiv")
+	_check_text(UiFormat.compact_signed(-4.0), "-4", "compact_signed negativ")
+	_check_text(UiFormat.compact_signed(0.0), "+0", "compact_signed null")
+
+	_check_text(UiFormat.compact_rate(3.44), "3.4", "compact_rate unter 10 mit Nachkommastelle")
+	_check_text(UiFormat.compact_rate(12.4), "12", "compact_rate ab 10 ohne Nachkommastelle")
+	_check_text(UiFormat.rate_per_minute(124.0), "+124/min", "rate_per_minute")
+	_check_text(UiFormat.rate_per_minute(3.44), "+3.4/min", "rate_per_minute klein")
+	_check_text(UiFormat.rate_per_minute(-2.0), "-2/min", "rate_per_minute negativ")
+
+	_check_text(UiFormat.ratio(48, 64), "48 / 64", "ratio")
+	_check_text(UiFormat.percent(0.15), "15 %", "percent")
+	_check_text(UiFormat.multiplier(1.15), "×1.15", "multiplier")
+
+	_check_text(
+		UiFormat.skill_effect(&"income_multiplier", 0.05), "+5 % Einkommen",
+		"skill_effect Einkommen"
+	)
+	_check_text(
+		UiFormat.skill_effect(&"knowledge_multiplier", 0.1), "+10 % Wissen",
+		"skill_effect Wissen"
+	)
+	_check_text(UiFormat.skill_effect(&"unbekannt", 1.0), "", "skill_effect unbekannter Schluessel")
+
+
+## Die Steuersatz-Auswahl rastet auf die konfigurierten Stufen ein.
+func _test_tax_rate_snapping() -> void:
+	var steps: Array[float] = GameState.TAX_RATE_STEPS
+	_check(is_equal_approx(EconomyLedger.snap_tax_rate(0.15, steps), 0.15), "snap auf exakte Stufe")
+	_check(is_equal_approx(EconomyLedger.snap_tax_rate(0.13, steps), 0.15), "snap auf naechste Stufe")
+	_check(is_equal_approx(EconomyLedger.snap_tax_rate(0.0, steps), 0.05), "snap unter der ersten Stufe")
+	_check(is_equal_approx(EconomyLedger.snap_tax_rate(0.9, steps), 0.25), "snap ueber der letzten Stufe")
+	_check(is_equal_approx(EconomyLedger.snap_tax_rate(0.13, []), 0.13), "snap ohne Stufen unveraendert")
+
+
+## Das generierte Theme kennt die Komponenten dieser Epic.
+func _test_theme_variations() -> void:
+	var theme := load(THEME_PATH) as Theme
+	_check(theme != null, "%s laedt als Theme" % THEME_PATH)
+	if theme == null:
+		return
+
+	var expected := {
+		"DangerButton": "Button",
+		"BuildCard": "Button",
+		"SegmentButton": "Button",
+		"HudPanel": "PanelContainer",
+		"SheetPanel": "PanelContainer",
+		"CardPanel": "PanelContainer",
+		"OverlayBackdrop": "Panel",
+		"ValueLabel": "Label",
+		"AccentLabel": "Label",
+	}
+	for variation in expected:
+		_check(
+			theme.get_type_variation_base(variation) == expected[variation],
+			"Variation '%s' basiert auf '%s'" % [variation, expected[variation]]
+		)
+
+	# Die gewählte Stufe im Segmented Control steht auf der Akzentfläche und
+	# braucht dort die dunkle Schrift.
+	_check(
+		theme.get_color("font_pressed_color", "SegmentButton").is_equal_approx(UiTokens.COLOR_ON_ACCENT),
+		"SegmentButton nutzt gedrueckt die Akzent-Schriftfarbe"
+	)
+	_check(
+		(theme.get_stylebox("normal", "DangerButton") as StyleBoxFlat).bg_color.is_equal_approx(UiTokens.COLOR_NEGATIVE),
+		"DangerButton nutzt die Negativ-Farbe"
+	)
+
+
+## Jede neue Szene laedt und instanziiert.
+func _test_scenes_instantiate() -> void:
+	for path in UI_SCENES:
+		var packed := load(path) as PackedScene
+		_check(packed != null, "%s laedt als PackedScene" % path)
+		if packed == null:
+			continue
+		var instance := packed.instantiate()
+		_check(instance != null, "%s instanziiert" % path)
+		if instance != null:
+			instance.free()
+
+
+# --- Teil 2: die zusammengebaute UI ----------------------------------------
+
+func _collect_nodes() -> void:
+	_controller = _world.get_node("BuildController") as BuildController
+	var ui := _world.get_node("GameUi")
+	_hud = ui.get_node("Hud") as GameHud
+	_build_menu = ui.get_node("BuildMenu") as BuildMenu
+	_placement_bar = ui.get_node("PlacementBar") as PlacementBar
+	_building_panel = ui.get_node("BuildingPanel") as BuildingPanel
+	_tax_panel = ui.get_node("TaxPanel") as TaxPanel
+
+	_check(_controller != null, "BuildController in der Welt")
+	_check(_hud != null and _build_menu != null, "HUD und Bau-Leiste in der GameUi")
+	_check(
+		_placement_bar != null and _building_panel != null and _tax_panel != null,
+		"Platzier-Leiste, Gebaeude-Panel und Steuer-Panel in der GameUi"
+	)
+
+
+func _chip(owner_node: Node, chip_name: String) -> KitStatChip:
+	return owner_node.find_child(chip_name, true, false) as KitStatChip
+
+
+## Das HUD zieht bei jeder Zustandsänderung nach – ohne eigenen Timer, nur über
+## die Signale des GameManagers.
+func _test_hud_values() -> void:
+	_game_state.money = 12400.0
+	_check_text(_chip(_hud, "MoneyChip").value_text, "12.4k", "HUD zeigt Geld kompakt")
+
+	_game_state.money = 640.0
+	_check_text(_chip(_hud, "MoneyChip").value_text, "640", "HUD zieht bei Geldaenderung nach")
+
+	_game_state.knowledge = 76.0
+	_check_text(_chip(_hud, "KnowledgeChip").value_text, "76", "HUD zeigt Wissen")
+
+	_game_state.state_level = 3
+	_check_text(_chip(_hud, "LevelChip").value_text, "3", "HUD zeigt Staatslevel")
+	_game_state.state_level = 1
+
+	var population := root.get_node("PopulationManager") as PopulationRegister
+	_check_text(
+		_chip(_hud, "PopulationChip").value_text,
+		UiFormat.ratio(_game_state.population, population.housing_capacity),
+		"HUD zeigt Bevoelkerung als pop / cap"
+	)
+
+	# Das Rathaus liefert Kapazität, verbraucht aber keine.
+	_check(_game_state.state_capacity_max > 0, "Rathaus liefert Staatskapazitaet")
+	_check_text(
+		_chip(_hud, "CapacityChip").value_text,
+		UiFormat.ratio(_game_state.state_capacity_used, _game_state.state_capacity_max),
+		"HUD zeigt Kapazitaet als used / max"
+	)
+
+	# Zufriedenheit unter der Stagnationsschwelle ist eine Zustandsaussage und
+	# wird eingefärbt.
+	_game_state.happiness = 10.0
+	var happiness_value := _chip(_hud, "HappinessChip").find_child("Value", true, false) as Label
+	_check(
+		happiness_value != null
+		and happiness_value.get_theme_color("font_color").is_equal_approx(UiTokens.COLOR_NEGATIVE),
+		"HUD faerbt Stagnations-Zufriedenheit negativ"
+	)
+	_game_state.happiness = 70.0
+
+
+## Die Raten-Leiste zeigt die Summe aus Gebäude- und Steuereinnahmen und lässt
+## sich einklappen.
+func _test_rate_strip() -> void:
+	var strip := _hud.find_child("RateStrip", true, false) as RateStrip
+	_check(strip != null, "Raten-Leiste haengt im HUD")
+	if strip == null:
+		return
+
+	var economy := root.get_node("EconomyManager") as EconomyLedger
+	var income_label := strip.find_child("Value*", true, false)
+	_check(income_label == null, "Raten-Leiste nutzt keine Stat-Zeilen") # nur Gruppen mit Icon + Wert
+
+	strip.set_collapsed(true)
+	_check(strip.is_collapsed(), "Raten-Leiste laesst sich einklappen")
+	strip.set_collapsed(false)
+	_check(not strip.is_collapsed(), "Raten-Leiste laesst sich wieder ausklappen")
+
+	# Die Summe ist das, was der Spieler liest.
+	_check(
+		is_equal_approx(
+			economy.get_total_income_per_minute(),
+			economy.income_per_minute + economy.tax_income_per_minute
+		),
+		"Gesamteinkommen ist Gebaeude plus Steuern"
+	)
+
+
+## Für jeden baubaren Gebäudetyp eine Karte; gesperrte Typen bleiben sichtbar,
+## aber unantastbar.
+func _test_build_menu() -> void:
+	var buildable: int = 0
+	for data in _registry.get_all():
+		if data.player_buildable:
+			buildable += 1
+			var card := _build_menu.find_child("Card_%s" % data.id, true, false) as BuildCard
+			_check(card != null, "Karte fuer '%s' vorhanden" % data.id)
+			if card == null:
+				continue
+			_check(card.get_data() == data, "Karte '%s' traegt ihre BuildingData" % data.id)
+			_check(
+				card.custom_minimum_size.x >= UiTokens.TOUCH_MIN
+				and card.custom_minimum_size.y >= UiTokens.TOUCH_MIN,
+				"Karte '%s' ist fingertauglich" % data.id
+			)
+
+	_check(buildable > 0, "es gibt baubare Gebaeude")
+	_check(
+		_build_menu.find_child("Card_town_hall", true, false) == null,
+		"das Rathaus taucht nicht in der Bau-Leiste auf"
+	)
+
+	# Die Fabrik braucht Staatslevel 2 und ist auf Stufe 1 gesperrt.
+	var factory := _build_menu.find_child("Card_factory", true, false) as BuildCard
+	_check(factory != null and factory.disabled, "gesperrte Karte ist nicht waehlbar")
+
+	var house := _build_menu.find_child("Card_house", true, false) as BuildCard
+	_check(house != null and not house.disabled, "freigeschaltete Karte ist waehlbar")
+
+
+## Der komplette Bau-Ablauf: Karte wählen, Zelle markieren, bestätigen.
+func _test_placement_flow() -> void:
+	_game_state.money = 5000.0
+	var house_card := _build_menu.find_child("Card_house", true, false) as BuildCard
+	if house_card == null:
+		return
+
+	# Karte antippen startet den Platzier-Modus.
+	house_card.button_pressed = true
+	_check(_controller.get_placement_data() == house_card.get_data(), "Karte startet den Platzier-Modus")
+	_check(_placement_bar.visible, "Platzier-Leiste ist offen")
+	_check(not _build_menu.visible, "Bau-Leiste weicht der Platzier-Leiste")
+
+	var confirm := _placement_bar.find_child("ConfirmButton", true, false) as Button
+	_check(
+		_controller.get_placement_status() == BuildController.PLACEMENT_NO_TARGET,
+		"ohne Zielzelle fehlt das Ziel"
+	)
+	_check(confirm != null and confirm.disabled, "ohne Zielzelle ist 'Bauen' gesperrt")
+
+	# Belegte Zelle (Rathaus).
+	_controller.set_target_cell(TOWN_HALL_CELL)
+	_check(
+		_controller.get_placement_status() == BuildController.PLACEMENT_OCCUPIED,
+		"belegte Zielzelle wird erkannt"
+	)
+
+	# Freie Zelle.
+	_controller.set_target_cell(FREE_CELL)
+	_check(_controller.get_placement_status() == BuildController.PLACEMENT_OK, "freie Zielzelle ist baubar")
+	_check(confirm != null and not confirm.disabled, "mit gueltigem Ziel ist 'Bauen' frei")
+
+	# Die Hinweiszeile uebersetzt den Zustand – jeder Schluessel hat seinen
+	# eigenen Satz (und faellt nicht auf den Standardtext zurueck).
+	var hint := _placement_bar.find_child("Hint", true, false) as Label
+	_check(hint != null, "Platzier-Leiste hat eine Hinweiszeile")
+	var ok_hint: String = hint.text if hint != null else ""
+	_controller.set_target_cell(TOWN_HALL_CELL)
+	var occupied_hint: String = hint.text if hint != null else ""
+	_controller.set_target_cell(FREE_CELL)
+	_check(
+		not ok_hint.is_empty() and ok_hint != occupied_hint,
+		"jeder Platzier-Zustand hat seinen eigenen Hinweis (ok='%s', belegt='%s')" % [ok_hint, occupied_hint]
+	)
+
+	# Zu wenig Geld sperrt den Bau, ohne dass der Spieler tippen muss.
+	_game_state.money = 1.0
+	_check(
+		_controller.get_placement_status() == BuildController.PLACEMENT_NO_MONEY,
+		"fehlendes Geld wird erkannt"
+	)
+	_check(confirm != null and confirm.disabled, "ohne Geld ist 'Bauen' gesperrt")
+	_check(
+		not _controller.confirm_placement(),
+		"Bestaetigen ohne Geld baut nichts"
+	)
+	_check(_grid.is_free(FREE_CELL), "die Zelle bleibt frei")
+
+	# Mit Geld wird gebaut.
+	_game_state.money = 5000.0
+	_check(_controller.confirm_placement(), "Bestaetigen baut das Gebaeude")
+	_check(not _grid.is_free(FREE_CELL), "die Zelle ist jetzt belegt")
+	_check(
+		is_equal_approx(_game_state.money, 5000.0 - house_card.get_data().cost),
+		"die Baukosten wurden abgebucht"
+	)
+	_check(_controller.get_placement_data() != null, "der Platzier-Modus bleibt fuer den naechsten Bau aktiv")
+	_check(
+		_controller.get_placement_status() == BuildController.PLACEMENT_NO_TARGET,
+		"nach dem Bauen ist die Zielmarkierung wieder frei"
+	)
+
+	# Abbrechen führt zurück zur Bau-Leiste.
+	_controller.cancel_placement()
+	_check(_controller.get_placement_data() == null, "Abbrechen beendet den Platzier-Modus")
+	_check(not _placement_bar.visible, "Platzier-Leiste ist zu")
+	_check(_build_menu.visible, "Bau-Leiste ist zurueck")
+	_check(_build_menu.get_selected_data() == null, "die Karten-Auswahl ist aufgehoben")
+
+
+## Das Gebäude-Panel zeigt nur belegte Kennwerte und schaltet seine beiden
+## Aktionen am Zustand des Gebäudes.
+func _test_building_panel() -> void:
+	_controller.select_building_at(FREE_CELL)
+	_check(_building_panel.visible, "Auswahl oeffnet das Gebaeude-Panel")
+	_check(not _build_menu.visible, "das Panel verdraengt die Bau-Leiste")
+
+	var building := _building_panel.get_building()
+	_check(building != null, "das Panel kennt sein Gebaeude")
+	if building == null:
+		return
+
+	var captions := _stat_captions()
+	_check(captions.has("Wohnraum"), "Haus zeigt seinen Wohnraum")
+	_check(captions.has("Kapazitaetsbedarf") or captions.has("Kapazitätsbedarf"), "Haus zeigt seinen Kapazitaetsbedarf")
+	_check(not captions.has("Arbeitsplätze"), "Haus zeigt keine Nullzeile fuer Arbeitsplaetze")
+	_check(not captions.has("Einkommen"), "Haus zeigt keine Nullzeile fuer Einkommen")
+
+	var upgrade := _building_panel.find_child("UpgradeButton", true, false) as Button
+	var demolish := _building_panel.find_child("DemolishButton", true, false) as Button
+	_check(upgrade != null and demolish != null, "Panel hat Ausbau- und Abriss-Button")
+	if upgrade == null or demolish == null:
+		return
+
+	_check(demolish.visible, "abreissbares Gebaeude zeigt den Abriss-Button")
+
+	_game_state.money = 100000.0
+	_building_panel.refresh()
+	_check(not upgrade.disabled, "mit genug Geld ist der Ausbau frei")
+	_check(
+		upgrade.text.contains(UiFormat.compact_number(building.data.get_next_upgrade_cost())),
+		"der Ausbau-Button nennt den Preis"
+	)
+
+	_game_state.money = 1.0
+	_building_panel.refresh()
+	_check(upgrade.disabled, "ohne Geld ist der Ausbau gesperrt")
+
+	# Ausbau über das Panel geht denselben Weg wie die Taste U.
+	_game_state.money = 100000.0
+	var level_before: int = building.data.level
+	_check(_controller.upgrade_selected(), "Ausbau ueber den Controller gelingt")
+	_check(building.data.level == level_before + 1, "die Stufe ist gestiegen")
+	_building_panel.refresh()
+	_check(
+		_stat_captions().has("Wohnraum"),
+		"das Panel zeigt nach dem Ausbau weiter die Kennwerte"
+	)
+
+	# Das Rathaus lässt sich nicht abreißen und sagt das auch.
+	_controller.select_building_at(TOWN_HALL_CELL)
+	var town_hall := _building_panel.get_building()
+	_check(town_hall != null and not town_hall.data.demolishable, "Rathaus ist nicht abreissbar")
+	_check(not demolish.visible, "beim Rathaus fehlt der Abriss-Button")
+	_check(_stat_captions().has("Staatskapazität"), "Rathaus zeigt die gelieferte Kapazitaet")
+
+	# Abwählen schließt das Panel und bringt die Bau-Leiste zurück.
+	_controller.deselect()
+	_check(not _building_panel.visible, "Abwaehlen schliesst das Panel")
+	_check(_build_menu.visible, "die Bau-Leiste ist zurueck")
+
+
+## Die Beschriftungen der aktuell gezeigten Stat-Zeilen.
+func _stat_captions() -> PackedStringArray:
+	var captions := PackedStringArray()
+	var stats := _building_panel.find_child("Stats", true, false)
+	if stats == null:
+		return captions
+	for row in stats.get_children():
+		var caption := row.get_child(1) as Label
+		if caption != null:
+			captions.append(caption.text)
+	return captions
+
+
+## Das Steuer-Panel setzt den Satz über die Stufen und zeigt die Wirkung.
+func _test_tax_panel() -> void:
+	_tax_panel.open()
+	_check(_tax_panel.visible, "Steuer-Panel oeffnet")
+
+	var steps: Array[float] = GameState.TAX_RATE_STEPS
+	for i in steps.size():
+		_check(
+			_tax_panel.find_child("Segment_%d" % i, true, false) != null,
+			"Segment %d vorhanden" % i
+		)
+
+	var last := _tax_panel.find_child("Segment_%d" % (steps.size() - 1), true, false) as Button
+	_check(last != null, "letztes Segment gefunden")
+	if last != null:
+		last.button_pressed = true
+		_check(
+			is_equal_approx(_game_state.tax_rate, steps[steps.size() - 1]),
+			"Segment setzt den Steuersatz"
+		)
+		# Ein höherer Satz bremst den Zuzug – genau das soll das Panel zeigen.
+		_check(
+			PopulationRegister.tax_growth_factor(_game_state.tax_rate) < 1.0,
+			"hoher Steuersatz bremst den Zuzug"
+		)
+
+	var first := _tax_panel.find_child("Segment_0", true, false) as Button
+	if first != null:
+		first.button_pressed = true
+		_check(is_equal_approx(_game_state.tax_rate, steps[0]), "Segment-Wechsel wirkt sofort")
+
+	_tax_panel.close()
+	_check(not _tax_panel.visible, "Steuer-Panel schliesst")
+	_game_state.tax_rate = GameState.START_TAX_RATE
+
+
+## Der Skill-Tree zeigt jede Karte mit ihrem Status und kauft über den Manager.
+func _test_skill_tree() -> void:
+	var skill_tree := root.get_node("SkillTree") as SkillTreeUI
+	var skills := root.get_node("SkillManager") as SkillLedger
+	_check(skill_tree != null and skills != null, "Skill-Tree und SkillManager vorhanden")
+	if skill_tree == null or skills == null:
+		return
+
+	_check(not skill_tree.visible, "der Skill-Tree startet geschlossen")
+	skill_tree.open()
+	_check(skill_tree.visible, "der Skill-Tree oeffnet")
+
+	var all := skills.get_all()
+	_check(all.size() > 0, "es gibt Skills")
+	for data in all:
+		var card := skill_tree.find_child("Card_%s" % data.id, true, false) as SkillCard
+		_check(card != null, "Karte fuer Skill '%s'" % data.id)
+
+	var first: SkillData = all[0]
+	var card := skill_tree.find_child("Card_%s" % first.id, true, false) as SkillCard
+	var buy := card.find_child("BuyButton", true, false) as Button if card != null else null
+	_check(buy != null, "Skill-Karte hat einen Kaufen-Button")
+	if buy == null:
+		return
+
+	_game_state.knowledge = 0.0
+	_game_state.money = 0.0
+	_check(buy.disabled, "ohne Ressourcen ist 'Kaufen' gesperrt")
+
+	_game_state.knowledge = 10000.0
+	_game_state.money = 10000.0
+	_check(not buy.disabled, "mit genug Ressourcen wird 'Kaufen' frei")
+
+	_check(skills.purchase(first.id), "Kauf ueber den SkillManager gelingt")
+	_check(buy.disabled and buy.text == "Gekauft", "gekaufte Karte zeigt ihren Zustand")
+
+	skill_tree.close()
+	_check(not skill_tree.visible, "der Skill-Tree schliesst")
+
+
+## Toasts stapeln sich, statt sich zu überschreiben, und der Aufstieg bekommt
+## seine eigene Darstellung.
+func _test_toasts() -> void:
+	var toast := root.get_node("Toast") as ToastLayer
+	_check(toast != null, "Toast-Autoload vorhanden")
+	if toast == null:
+		return
+
+	# Mehr Meldungen als Plätze: die neueste bleibt, die älteste weicht. Vorher
+	# können schon Meldungen aus den Bau-Tests stehen – der Stapel wird durch die
+	# Menge hier ohnehin einmal komplett ausgetauscht.
+	var texts: Array[String] = []
+	for i in ToastLayer.MAX_MESSAGES + 2:
+		texts.append("Testmeldung %d" % i)
+	for text in texts:
+		toast.show_message(text)
+
+	_check(
+		toast.get_message_count() == ToastLayer.MAX_MESSAGES,
+		"genau %d Meldungen gleichzeitig (ist %d)" % [ToastLayer.MAX_MESSAGES, toast.get_message_count()]
+	)
+
+	var shown := PackedStringArray()
+	for node in toast.find_children("", "Label", true, false):
+		shown.append((node as Label).text)
+	_check(shown.has(texts[texts.size() - 1]), "die neueste Meldung steht im Stapel")
+	_check(not shown.has(texts[0]), "die aelteste Meldung ist gewichen")
+
+	toast.show_level_up(2, "Aufstrebende Gemeinde")
+	_check(
+		toast.get_message_count() == ToastLayer.MAX_MESSAGES,
+		"der Aufstieg landet nicht im Meldungs-Stapel"
+	)
+	var after_level_up := PackedStringArray()
+	for node in toast.find_children("", "Label", true, false):
+		after_level_up.append((node as Label).text)
+	_check(after_level_up.has("Staatslevel 2"), "der Aufstieg wird eigenstaendig angezeigt")
+	_check(after_level_up.has("Aufstrebende Gemeinde"), "der Aufstieg nennt den Stufennamen")

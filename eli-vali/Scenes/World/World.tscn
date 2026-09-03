@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://c4m8r0v6yq2do" path="res://Scenes/World/CameraRig.tscn" id="2_rig"]
 [ext_resource type="Script" uid="uid://bq0ndk5bktqqw" path="res://Scripts/World/BuildController.gd" id="3_build"]
 [ext_resource type="PackedScene" path="res://Scenes/Buildings/Building.tscn" id="4_building"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/BuildMenu.tscn" id="5_menu"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/GameUi.tscn" id="5_ui"]
 [ext_resource type="PackedScene" uid="uid://dd1t4a2ektuq2" path="res://Scenes/World/citybuildkarte.glb" id="6_map"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
@@ -43,9 +43,10 @@ show_visuals = false
 [node name="Buildings" type="Node3D" parent="." unique_id=1439369681]
 unique_name_in_owner = true
 
-[node name="BuildMenu" parent="." unique_id=1368849996 instance=ExtResource("5_menu")]
-
 [node name="BuildController" type="Node3D" parent="." unique_id=529994075]
 script = ExtResource("3_build")
 building_scene = ExtResource("4_building")
-build_menu_path = NodePath("../BuildMenu")
+build_menu_path = NodePath("../GameUi/BuildMenu")
+
+[node name="GameUi" parent="." unique_id=1368849996 instance=ExtResource("5_ui")]
+build_controller_path = NodePath("../BuildController")
