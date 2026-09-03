@@ -55,6 +55,7 @@ var _grid: GridState
 var _economy: EconomyLedger
 var _progression: ProgressionCore
 var _registry: BuildingCatalog
+var _game_state: GameState
 var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_economy = get_node("/root/EconomyManager") as EconomyLedger
 	_progression = get_node("/root/ProgressionManager") as ProgressionCore
 	_registry = get_node("/root/BuildingRegistry") as BuildingCatalog
+	_game_state = get_node("/root/GameManager") as GameState
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_hover_material = _make_marker_material(color_free)
@@ -197,6 +199,9 @@ func _place_building(cell: Vector2i) -> void:
 		return
 	if _active_data == null:
 		return
+	if _active_data.unlock_level > _game_state.state_level:
+		_notify_locked(_active_data)
+		return
 	if not _economy.can_afford(_active_data.cost):
 		_notify_too_expensive(_active_data)
 		return
@@ -229,6 +234,13 @@ func _notify_too_expensive(data: BuildingData) -> void:
 func _notify_no_capacity(data: BuildingData) -> void:
 	if _toast != null:
 		_toast.show_message("Nicht genug Staatskapazität für %s (%d)" % [data.display_name, data.state_capacity_cost])
+
+
+## Zeigt dem Spieler, dass der aktive Gebäudetyp erst ab einem höheren
+## Staatslevel baubar ist (HT-52/#68).
+func _notify_locked(data: BuildingData) -> void:
+	if _toast != null:
+		_toast.show_message("%s braucht Staatslevel %d" % [data.display_name, data.unlock_level])
 
 
 func _on_building_selected(data: BuildingData) -> void:

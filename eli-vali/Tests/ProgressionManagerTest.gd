@@ -1,6 +1,6 @@
 extends SceneTree
-## Selbsttest der reinen Helfer des ProgressionCore: Wissen (HT-E11) und
-## Staatskapazität (HT-E13).
+## Selbsttest der reinen Helfer des ProgressionCore: Wissen (HT-E11),
+## Staatskapazität (HT-E13) und Staatslevel (HT-E15).
 ##
 ## Ausführen:
 ##   Godot --headless --script res://Tests/ProgressionManagerTest.gd
@@ -20,6 +20,11 @@ func _initialize() -> void:
 	_test_sum_capacity_supply()
 	_test_capacity_for_level()
 	_test_can_place()
+	_test_town_hall_level()
+	_test_count_buildings_by_id()
+	_test_level_requirements_met()
+	_test_highest_reached_level()
+	_test_level_data_for()
 
 	if _failures == 0:
 		print("ProgressionManagerTest: alle Checks bestanden.")
@@ -52,6 +57,28 @@ func _make_capacity_building(cost: int, per_level: PackedInt32Array, level: int 
 	var building := Building.new()
 	building.data = data
 	return building
+
+
+## Gebäude mit id und Level (HT-E15).
+func _make_typed_building(id: StringName, level: int = 1, per_level := PackedInt32Array()) -> Building:
+	var data := BuildingData.new()
+	data.id = id
+	data.level = level
+	data.state_capacity_per_level = per_level
+	var building := Building.new()
+	building.data = data
+	return building
+
+
+## LevelData mit Bedingungen (HT-E15).
+func _make_level(level: int, pop: int = 0, money: float = 0.0, knowledge: float = 0.0, required := {}) -> LevelData:
+	var data := LevelData.new()
+	data.level = level
+	data.min_population = pop
+	data.min_money = money
+	data.min_knowledge = knowledge
+	data.required_buildings = required
+	return data
 
 
 ## Die Wissenssumme addiert die knowledge-Werte aller Gebäude (HT-E11).
@@ -131,3 +158,106 @@ func _test_can_place() -> void:
 	_check(not ProgressionCore.can_place(98, 100, 3), "98 + 3 = 101 > 100 -> gesperrt")
 	_check(not ProgressionCore.can_place(0, 0, 3), "ohne Kapazitaet (max 0) -> gesperrt")
 	_check(ProgressionCore.can_place(0, 0, 0), "kostenloser Bau passt auch ohne Kapazitaet")
+
+
+## Das Rathaus-Level ist das `level` des Versorgungsbaus (nicht-leeres
+## per_level); ohne einen solchen -> 0, mehrere -> das höchste (HT-E15).
+func _test_town_hall_level() -> void:
+	var caps := PackedInt32Array([100, 250, 500])
+	var th := _make_typed_building(&"town_hall", 2, caps)
+	var house := _make_typed_building(&"house", 1)
+	_check(ProgressionCore.town_hall_level([house, th]) == 2, "Rathaus Level 2 -> 2")
+	_check(ProgressionCore.town_hall_level([house]) == 0, "ohne Rathaus -> 0")
+	_check(ProgressionCore.town_hall_level([]) == 0, "leere Liste -> 0")
+
+	var th_low := _make_typed_building(&"town_hall", 1, caps)
+	_check(ProgressionCore.town_hall_level([th_low, th]) == 2, "mehrere -> hoechstes Level")
+
+	for b in [th, house, th_low]:
+		b.free()
+
+
+## Die Gebäudezählung gruppiert nach id (HT-E15).
+func _test_count_buildings_by_id() -> void:
+	var buildings: Array = [
+		_make_typed_building(&"house"),
+		_make_typed_building(&"house"),
+		_make_typed_building(&"school"),
+		Node.new(),
+	]
+	var counts := ProgressionCore.count_buildings_by_id(buildings)
+	_check(int(counts.get(&"house", 0)) == 2, "2 Haeuser gezaehlt")
+	_check(int(counts.get(&"school", 0)) == 1, "1 Schule gezaehlt")
+	_check(int(counts.get(&"factory", 0)) == 0, "keine Fabrik -> 0")
+	for b in buildings:
+		b.free()
+
+	_check(ProgressionCore.count_buildings_by_id([]).is_empty(), "leere Liste -> leeres Dictionary")
+
+
+## Alle Bedingungen einer LevelData werden geprüft; jede kann für sich scheitern.
+func _test_level_requirements_met() -> void:
+	var ld := _make_level(2, 25, 400.0, 10.0, { &"house": 3 })
+	var full := { &"house": 3, &"school": 1 }
+
+	_check(
+		ProgressionCore.level_requirements_met(ld, 25, 400.0, 10.0, full),
+		"alle Bedingungen exakt erfuellt -> true"
+	)
+	_check(
+		not ProgressionCore.level_requirements_met(ld, 24, 400.0, 10.0, full),
+		"Bevoelkerung zu niedrig -> false"
+	)
+	_check(
+		not ProgressionCore.level_requirements_met(ld, 25, 399.0, 10.0, full),
+		"Geld zu niedrig -> false"
+	)
+	_check(
+		not ProgressionCore.level_requirements_met(ld, 25, 400.0, 9.0, full),
+		"Wissen zu niedrig -> false"
+	)
+	_check(
+		not ProgressionCore.level_requirements_met(ld, 25, 400.0, 10.0, { &"house": 2 }),
+		"zu wenige Haeuser -> false"
+	)
+	_check(
+		ProgressionCore.level_requirements_met(_make_level(2), 0, 0.0, 0.0, {}),
+		"LevelData ohne Bedingungen -> immer true"
+	)
+
+
+## Der Aufstieg klettert Stufe für Stufe und stoppt an einer nicht erfüllten
+## oder fehlenden Stufe (HT-E15).
+func _test_highest_reached_level() -> void:
+	var levels := [
+		_make_level(2, 25, 0.0, 0.0, {}),
+		_make_level(3, 70, 0.0, 0.0, {}),
+	]
+
+	_check(
+		ProgressionCore.highest_reached_level(1, levels, 10, 0.0, 0.0, {}) == 1,
+		"nichts erfuellt -> bleibt auf dem Sockel"
+	)
+	_check(
+		ProgressionCore.highest_reached_level(1, levels, 30, 0.0, 0.0, {}) == 2,
+		"Level-2-Bedingung erfuellt -> 2"
+	)
+	_check(
+		ProgressionCore.highest_reached_level(1, levels, 100, 0.0, 0.0, {}) == 3,
+		"Level 2 und 3 erfuellt -> 3 (Stufe fuer Stufe)"
+	)
+	_check(
+		ProgressionCore.highest_reached_level(2, levels, 100, 0.0, 0.0, {}) == 3,
+		"Sockel schon 2, Level 3 erfuellt -> 3"
+	)
+	_check(
+		ProgressionCore.highest_reached_level(1, [_make_level(3, 0, 0.0, 0.0, {})], 999, 0.0, 0.0, {}) == 1,
+		"Luecke (kein Level 2) stoppt den Aufstieg"
+	)
+
+
+## `level_data_for` findet die Stufe oder liefert null.
+func _test_level_data_for() -> void:
+	var levels := [_make_level(2), _make_level(3)]
+	_check(ProgressionCore.level_data_for(levels, 3).level == 3, "Level 3 gefunden")
+	_check(ProgressionCore.level_data_for(levels, 5) == null, "unbekanntes Level -> null")

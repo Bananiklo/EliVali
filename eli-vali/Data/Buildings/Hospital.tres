@@ -12,4 +12,5 @@ upgrade_cost = 420.0
 jobs = 4
 happiness = 10.0
 state_capacity_cost = 8
+unlock_level = 3
 mesh_color = Color(0.92, 0.92, 0.95, 1)

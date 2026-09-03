@@ -6,17 +6,24 @@ class_name BuildMenu
 ## Auswahl bestimmt das aktive Gebäude fürs Platzieren; der `BuildController`
 ## hängt sich an `building_selected`. Die Leiste hält selbst keinen Bau-Zustand
 ## außer der aktuellen Auswahl.
+##
+## Gebäude mit `BuildingData.unlock_level > GameManager.state_level` (HT-E15)
+## erscheinen als deaktivierter Button mit „(Lvl N)"-Hinweis; ein Staatslevel-
+## Aufstieg schaltet sie sofort frei.
 
 ## Feuert, wenn der Spieler einen anderen Gebäudetyp wählt.
 signal building_selected(data: BuildingData)
 
-# Meta-Schlüssel, unter dem die BuildingData am Button hängt.
+# Meta-Schlüssel, unter denen BuildingData bzw. der Button am jeweils anderen hängen.
 const _META_DATA: StringName = &"building_data"
 
 @onready var _button_row: HBoxContainer = %ButtonRow
 
 var _selected_data: BuildingData = null
 var _button_group: ButtonGroup = ButtonGroup.new()
+
+# Der GameState-Singleton (Autoload-Name "GameManager"), für das Staatslevel.
+@onready var _game_state: GameState = get_node("/root/GameManager")
 
 
 func _ready() -> void:
@@ -31,11 +38,16 @@ func _ready() -> void:
 		if data.player_buildable:
 			_add_button(data)
 
-	# Erstes Gebäude vorauswählen, damit sofort gebaut werden kann.
-	var buttons := _button_group.get_buttons()
-	if not buttons.is_empty():
-		buttons[0].button_pressed = true
-		_select(buttons[0].get_meta(_META_DATA))
+	# Ein Staatslevel-Aufstieg (HT-E15) schaltet gesperrte Gebäude frei.
+	_game_state.state_level_changed.connect(_on_state_level_changed)
+	_refresh_locks()
+
+	# Erstes freigeschaltetes Gebäude vorauswählen, damit sofort gebaut werden kann.
+	for button in _button_group.get_buttons():
+		if not button.disabled:
+			button.button_pressed = true
+			_select(button.get_meta(_META_DATA))
+			break
 
 
 ## Das aktuell gewählte Gebäude (oder `null`, solange keins geladen wurde).
@@ -45,13 +57,25 @@ func get_selected_data() -> BuildingData:
 
 func _add_button(data: BuildingData) -> void:
 	var button := Button.new()
-	button.text = data.display_name
 	button.toggle_mode = true
 	button.button_group = _button_group
 	button.focus_mode = Control.FOCUS_NONE
 	button.set_meta(_META_DATA, data)
 	button.pressed.connect(_select.bind(data))
 	_button_row.add_child(button)
+
+
+## Aktualisiert Beschriftung und Sperre jedes Buttons am aktuellen Staatslevel.
+func _refresh_locks() -> void:
+	for button in _button_group.get_buttons():
+		var data: BuildingData = button.get_meta(_META_DATA)
+		var locked := data.unlock_level > _game_state.state_level
+		button.disabled = locked
+		button.text = "%s (Lvl %d)" % [data.display_name, data.unlock_level] if locked else data.display_name
+
+
+func _on_state_level_changed(_value: int) -> void:
+	_refresh_locks()
 
 
 func _select(data: BuildingData) -> void:

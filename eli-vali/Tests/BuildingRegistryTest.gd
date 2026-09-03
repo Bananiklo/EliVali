@@ -92,6 +92,14 @@ func _test_values_fit_roles(catalog: BuildingCatalog) -> void:
 		_check(data.cost > 0.0, "'%s' hat Baukosten" % id)
 		_check(data.upgrade_cost > 0.0, "'%s' hat Upgrade-Kosten" % id)
 
+	# Staatslevel-Freischaltungen (HT-E15): Haus/Büro von Anfang an, mindestens
+	# ein Gebäudetyp erst später.
+	_check(house.unlock_level <= 1 and office.unlock_level <= 1, "Haus und Buero ab Level 1 baubar")
+	_check(
+		factory.unlock_level > 1 or school.unlock_level > 1 or hospital.unlock_level > 1,
+		"mindestens ein Gebaeude ist erst ab einem hoeheren Staatslevel baubar"
+	)
+
 
 ## Eine unbekannte id liefert null.
 func _test_unknown_id(catalog: BuildingCatalog) -> void:

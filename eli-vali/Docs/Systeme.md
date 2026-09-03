@@ -99,7 +99,8 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
     `knowledge`.
   - Staat (HT-E13/E15): `state_capacity_cost` (Verbrauch an Staatskapazität, fast
     alle Gebäude), `state_capacity_per_level` (gelieferte Kapazität je Level,
-    nur Versorgungsbauten), `unlock_level` (noch nicht erzwungen).
+    nur Versorgungsbauten), `unlock_level` (Mindest-Staatslevel; vom `BuildMenu`
+    und `BuildController` erzwungen, HT-E15).
   - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung).
 - **`BuildingRegistry`** (Autoload, `Scripts/Buildings/BuildingRegistry.gd`,
   `class_name BuildingCatalog`) – lädt beim Start alle `.tres` aus
@@ -202,7 +203,8 @@ wächst – nicht abreißbar, nicht neu platzierbar.
   Upgrade-Aktion (Level 1→2→3, Modell-/Kapazitätswechsel über
   `state_capacity_per_level`).
 - **`BuildMenu`** – zeigt nur Typen mit `player_buildable == true`; das Rathaus
-  ist damit nicht baubar.
+  ist damit nicht baubar. Zusätzlich sperrt es Gebäude mit `unlock_level >
+  state_level` (HT-E15).
 - Tests: `GridAreaTest` (Mehrfeld-Belegung inkl. Dedup), `BuildingRegistryTest`
   (Rathaus-Flags), `SynergyRulesTest` (2×2 ist nicht sein eigener Nachbar).
 
@@ -582,12 +584,59 @@ HT-E16).
 Kein Balancing-Anspruch: Verbrauchswerte und die Rathaus-Level `[100, 250, 500]`
 sind Platzhalter in den `.tres`.
 
+### Staatslevel & Freischaltungen (HT-E15)
+
+Das Staatslevel ist der Fortschritts-Zähler des Staates: das Rathaus-Level bildet
+den Sockel (HT-50/#66), datengetriebene Bedingungen heben es darüber
+(HT-51/#67), und höhere Level schalten neue Gebäude frei (HT-52/#68). Es fällt
+nie – einmal erreicht, bleibt es (kein Rück-Level).
+
+- **`GameManager.state_level`** – bleibt der zentrale Wert (`int`, Start 1, Signal
+  `state_level_changed`). Einziger Schreiber (außerhalb Debug) ist der
+  `ProgressionManager`.
+- **`LevelData`** (`Scripts/Progression/LevelData.gd`, `extends Resource`) – reine
+  Aufstiegs-Bedingungen für ein Level (>= 2), keine Logik: `level`,
+  `display_name`, `min_population`, `min_money`, `min_knowledge`,
+  `required_buildings` (`id -> Mindestanzahl`). Level 1 ist der Start und braucht
+  keine Datei.
+- **`Data/Levels/*.tres`** – Platzhalter: `Level2.tres` („Aufstrebende Gemeinde",
+  25 Einwohner + 400 Geld + 3 Häuser), `Level3.tres` („Wachsende Stadt", 70
+  Einwohner + 1200 Geld + 40 Wissen + 6 Häuser + 1 Schule).
+- **`ProgressionManager`** – lädt die `LevelData` beim Start (`_load_levels`,
+  sortiert nach `level`) und rechnet `state_level` neu bei jedem
+  `GameManager.money_changed` / `population_changed` / `knowledge_changed` und
+  jedem `GridManager.cell_changed`. Sockel = `town_hall_level()` (das `level` des
+  Versorgungsbaus); darüber steigt es Stufe für Stufe, solange die nächste
+  `LevelData` direkt anschließt und ihre Bedingungen erfüllt sind. Bei einem
+  echten Aufstieg feuert `state_level_up(level, display_name)` und ein `Toast`
+  meldet „Staatslevel N: …". Die Gebäude-Bedingung liegt zwischen den Ticks
+  gecacht vor (`_building_counts`, `_town_hall_level`, aktualisiert bei
+  `cell_changed`).
+  - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
+    `town_hall_level(buildings)`, `count_buildings_by_id(buildings)`,
+    `level_requirements_met(data, population, money, knowledge, counts)`,
+    `highest_reached_level(base, levels, …)`, `level_data_for(levels, level)`.
+- **`BuildingData.unlock_level`** – Mindest-Staatslevel für diesen Typ.
+  Platzhalter: Fabrik/Schule `2`, Krankenhaus `3`, alles andere `1`.
+- **`BuildMenu`** – gesperrte Gebäude (`unlock_level > state_level`) erscheinen
+  als deaktivierter Button „Name (Lvl N)"; ein Aufstieg (`state_level_changed`)
+  schaltet sie sofort frei. **`BuildController`** blockt zusätzlich das
+  Platzieren eines gesperrten Typs mit `Toast` „… braucht Staatslevel N".
+- **`DebugOverlay`** – Zeile „Staatslevel" (war schon da, jetzt bewegt sie sich).
+
+Kein Balancing-Anspruch: alle Level-Bedingungen und `unlock_level`-Werte sind
+Platzhalter in den `.tres`.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
-  (HT-E13)". Verbrauch je Gebäude, Angebot der Regierung je Level und die
-  Bau-Sperre bei Kapazitätsmangel stehen. Offen bleibt der Staatslevel-Aufstieg
-  anhand der Auslastung (HT-E15, im `ProgressionManager` als TODO markiert).
+  (HT-E13)". Verbrauch je Gebäude, Angebot des Rathauses je Level und die
+  Bau-Sperre bei Kapazitätsmangel stehen.
+- **Staatslevel & Freischaltungen (HT-E15):** umgesetzt – siehe Abschnitt
+  „Staatslevel & Freischaltungen (HT-E15)". Rathaus-Level als Sockel,
+  `LevelData`-Bedingungen heben das Level, `unlock_level` sperrt Gebäude im
+  Bau-Menü. Offen bleibt die Upgrade-Aktion fürs Rathaus (HT-E16), damit der
+  Sockel überhaupt über 1 steigen kann.
 - **Positions-/Synergie-Effizienz (HT-E14):** umgesetzt – siehe Abschnitt
   „Positions- & Synergie-Effizienz (HT-E14)" unter der Säule „Bauen".
   Nachbarschafts-Abfrage (HT-47/#63), Synergie-Regeln als Daten (HT-48/#64) und
@@ -610,7 +659,8 @@ sind Platzhalter in den `.tres`.
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet. Das Rathaus (HT-E17) ist als erstes
   „nur upgradebar" markiert (`demolishable = false`), die Upgrade-Aktion selbst
-  fehlt noch.
+  fehlt noch. Sie ist jetzt der Schlüssel für den Staatslevel-Sockel (HT-E15):
+  ohne Rathaus-Upgrade bleibt das Level ohne `LevelData`-Aufstiege bei 1.
 - **Rathaus (HT-E17):** umgesetzt – siehe Abschnitt „Rathaus (HT-E17)" unter der
   Säule „Bauen". Einzigartiges 2×2-Startgebäude mit Modell, liefert die
   Staatskapazität. Offen: die Upgrade-Aktion (HT-E16).
@@ -648,7 +698,8 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte (inkl.
   Staatskapazität HT-E13: Rathaus liefert je Level, alle anderen verbrauchen,
   Fabrik am meisten; Rathaus-Flags `player_buildable` / `demolishable` = false,
-  HT-E17), Verhalten bei unbekannter `id`.
+  HT-E17; Freischalt-Stufen `unlock_level`, HT-E15), Verhalten bei unbekannter
+  `id`.
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
@@ -683,7 +734,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   die Staatskapazität (HT-E13): Verbrauchssumme (`sum_capacity_cost`),
   Angebotssumme je Level (`sum_capacity_supply`), der geklemmte Level-Zugriff
   (`capacity_for_level`) und die Bau-Sperre (`can_place`) inkl. exakter Grenze
-  und fehlender Kapazität.
+  und fehlender Kapazität. Dazu das Staatslevel (HT-E15): Rathaus-Level als
+  Sockel (`town_hall_level`), Gebäudezählung (`count_buildings_by_id`), die
+  Bedingungsprüfung (`level_requirements_met`) mit jeder Teil-Bedingung einzeln,
+  der stufenweise Aufstieg (`highest_reached_level`) inkl. Lücke und
+  `level_data_for`.
 - `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,
   Rollen-Plausibilität der Werte (passender `effect_type` je Ast, positiver
   Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`

@@ -23,9 +23,14 @@ class_name ProgressionCore
 ## frisch abgeleitet. `has_capacity_for()` beantwortet dem BuildController, ob ein
 ## weiterer Bau in die freie Kapazität passt.
 ##
-## Zuständig wird später zusätzlich: Staatslevel-Aufstieg anhand der Auslastung
-## (HT-E15). Kommunikation läuft ausschließlich über Signale, nie über harte
-## Knoten-Pfade.
+## Staatslevel (HT-E15): dieser Manager ist auch der einzige Schreiber von
+## `GameManager.state_level`. Der Sockel ist das Level des Rathauses (HT-50/#66);
+## darüber heben datengetriebene `LevelData`-Bedingungen aus `Data/Levels/`
+## (Bevölkerung, Geld, Wissen, benötigte Gebäude) das Level – laufend geprüft und
+## nie fallend (kein Rück-Level, HT-51/#67). `BuildingData.unlock_level` wird vom
+## `BuildMenu` gegen `state_level` geprüft (HT-52/#68).
+##
+## Kommunikation läuft ausschließlich über Signale, nie über harte Knoten-Pfade.
 ##
 ## Die Klasse heißt bewusst anders als der Autoload (gleiches Muster wie
 ## GameState/GameManager und EconomyLedger/EconomyManager), damit andere Systeme
@@ -41,9 +46,18 @@ const TICK_INTERVAL_SECONDS: float = 1.0
 ## definiert.
 const SECONDS_PER_MINUTE: float = 60.0
 
+## Ordner mit den `LevelData`-Ressourcen (HT-E15).
+const LEVELS_DIR: String = "res://Data/Levels"
+
 ## Feuert, wenn sich die Wissensrate ändert (Bau / Abriss von Bildungsgebäuden).
 ## Wert ist Wissen pro Minute – Andockpunkt fürs Overlay (HT-E11).
 signal knowledge_per_minute_changed(value: float)
+
+## Feuert bei einem Staatslevel-Aufstieg (HT-E15). `level` ist das neue Level,
+## `display_name` kommt aus der `LevelData` (leer beim Rathaus-Sockel-Aufstieg).
+## Andockpunkt für Spieler-Feedback (Toast) – die reine Zahl steht in
+## `GameManager.state_level` / `state_level_changed`.
+signal state_level_up(level: int, display_name: String)
 
 ## Aktuelle Wissensrate (Wissen pro Minute) aus allen platzierten Gebäuden.
 ## Wird nur intern geschrieben; Außenstehende lesen den Wert oder hören auf
@@ -62,19 +76,35 @@ var knowledge_multiplier: float = 1.0
 
 var _tick_timer: Timer
 
+# --- Staatslevel (HT-E15) --------------------------------------------------
+# Alle `LevelData` aufsteigend nach `level` sortiert.
+var _levels: Array[LevelData] = []
+
+# Bei jedem `cell_changed` frisch: Gebäudeanzahl je id und das Rathaus-Level.
+# Getrennt gecacht, damit Geld-/Bevölkerungs-Ticks die Level-Prüfung ohne
+# Grid-Iteration wiederholen können.
+var _building_counts: Dictionary = {}
+var _town_hall_level: int = 0
+
 
 func _ready() -> void:
-	# Progression reagiert auf verfügbares Wissen und die Auslastung der
-	# Staatskapazität.
-	_game_state.knowledge_changed.connect(_on_knowledge_changed)
+	_load_levels()
+
+	# Progression reagiert auf verfügbares Wissen, Geld und Bevölkerung
+	# (Staatslevel-Bedingungen, HT-E15).
+	_game_state.knowledge_changed.connect(_on_progress_stat_changed)
+	_game_state.money_changed.connect(_on_progress_stat_changed)
+	_game_state.population_changed.connect(_on_progress_stat_changed)
 	_game_state.state_capacity_used_changed.connect(_on_state_capacity_changed)
 	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
 
-	# Bei jeder Belegung / Freigabe die Wissensrate (HT-E11) und die
-	# Staatskapazität (HT-E13) neu aus dem Grid ableiten.
+	# Bei jeder Belegung / Freigabe die Wissensrate (HT-E11), die Staatskapazität
+	# (HT-E13) und die Level-Voraussetzungen (HT-E15) neu aus dem Grid ableiten.
 	_grid.cell_changed.connect(_on_cell_changed)
 	_recompute_knowledge_per_minute()
 	_recompute_state_capacity()
+	_recompute_building_snapshot()
+	_recompute_state_level()
 
 	_tick_timer = Timer.new()
 	_tick_timer.name = "KnowledgeTick"
@@ -84,13 +114,16 @@ func _ready() -> void:
 	_tick_timer.timeout.connect(_on_knowledge_tick)
 
 
-func _on_knowledge_changed(_value: float) -> void:
-	# TODO(HT-E12): Freischaltbare Skills / Aufstiegsbedingungen prüfen.
-	pass
+## Wissen, Geld oder Bevölkerung haben sich geändert – das kann eine
+## Level-Bedingung erfüllen (HT-E15). Die Gebäude-Bedingung liegt gecacht vor,
+## daher genügt hier die reine Neuprüfung.
+func _on_progress_stat_changed(_value: Variant) -> void:
+	_recompute_state_level()
 
 
 func _on_state_capacity_changed(_value: int) -> void:
-	# TODO(HT-E15): Staatslevel-Aufstieg anhand der Kapazitäts-Auslastung prüfen.
+	# Die Kapazitäts-Auslastung fließt aktuell nicht in den Aufstieg ein – die
+	# Bedingungen stehen in den `LevelData` (HT-E15).
 	pass
 
 
@@ -133,6 +166,8 @@ func set_knowledge_multiplier(value: float) -> void:
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	_recompute_knowledge_per_minute()
 	_recompute_state_capacity()
+	_recompute_building_snapshot()
+	_recompute_state_level()
 
 
 ## Leitet `knowledge_per_minute` frisch aus allen belegten Zellen ab (gleiches
@@ -175,6 +210,82 @@ func has_capacity_for(additional_cost: int) -> bool:
 	return can_place(
 		_game_state.state_capacity_used, _game_state.state_capacity_max, additional_cost
 	)
+
+
+# --- Staatslevel (HT-E15) -------------------------------------------------
+
+## Lädt alle `LevelData` aus `Data/Levels/` und sortiert sie aufsteigend nach
+## `level` (Muster wie `BuildingCatalog.reload`). Die reine Aufstiegs-Rechnung
+## steckt in den statischen Helfern unten und ist damit ohne Autoload testbar.
+func _load_levels() -> void:
+	_levels.clear()
+
+	var dir := DirAccess.open(LEVELS_DIR)
+	if dir == null:
+		push_warning("ProgressionCore: Ordner '%s' nicht gefunden." % LEVELS_DIR)
+		return
+
+	for file_name in dir.get_files():
+		var resource_name := file_name.trim_suffix(".remap")
+		if not resource_name.ends_with(".tres"):
+			continue
+		var data := load("%s/%s" % [LEVELS_DIR, resource_name]) as LevelData
+		if data == null:
+			push_warning("ProgressionCore: '%s' ist keine LevelData – übersprungen." % resource_name)
+			continue
+		_levels.append(data)
+
+	_levels.sort_custom(func(a: LevelData, b: LevelData) -> bool: return a.level < b.level)
+
+
+## Cacht Gebäudeanzahl je id und das Rathaus-Level frisch aus dem Grid – bei
+## jedem `cell_changed`, damit die Level-Prüfung bei Geld-/Bevölkerungs-Ticks
+## nicht über alle Gebäude iterieren muss.
+func _recompute_building_snapshot() -> void:
+	var buildings: Array = _grid.get_all_buildings()
+	_building_counts = count_buildings_by_id(buildings)
+	_town_hall_level = town_hall_level(buildings)
+
+
+## Rechnet das Staatslevel neu: Sockel ist das Rathaus-Level (HT-50/#66), darüber
+## heben erfüllte `LevelData`-Bedingungen (HT-51/#67). Das Level fällt nie
+## (kein Rück-Level); bei einem echten Aufstieg feuert `state_level_up` und ein
+## Toast informiert den Spieler.
+func _recompute_state_level() -> void:
+	if _town_hall_level < 1:
+		return # ohne Rathaus bleibt das Startlevel stehen
+
+	var target: int = highest_reached_level(
+		_town_hall_level,
+		_levels,
+		_game_state.population,
+		_game_state.money,
+		_game_state.knowledge,
+		_building_counts
+	)
+	if target <= _game_state.state_level:
+		return
+
+	var previous: int = _game_state.state_level
+	_game_state.state_level = target
+	# Für jede übersprungene Stufe eine Meldung – normal ist genau eine.
+	for lvl in range(previous + 1, target + 1):
+		var data := level_data_for(_levels, lvl)
+		var label: String = data.display_name if data != null else ""
+		state_level_up.emit(lvl, label)
+		_show_level_up_toast(lvl, label)
+
+
+## Zeigt dem Spieler den Aufstieg als kurze Meldung (Toast steht laut Doku jedem
+## System für Feedback offen). Fehlt der Toast-Autoload, passiert nichts.
+func _show_level_up_toast(level: int, label: String) -> void:
+	var toast := get_node_or_null("/root/Toast") as ToastLayer
+	if toast == null:
+		return
+	if label.is_empty():
+		toast.show_message("Staatslevel %d erreicht" % level)
+	else:
+		toast.show_message("Staatslevel %d: %s" % [level, label])
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
@@ -233,3 +344,72 @@ static func capacity_for_level(per_level: PackedInt32Array, level: int) -> int:
 ## testbar ist (HT-46/#62).
 static func can_place(used: int, max_capacity: int, additional_cost: int) -> bool:
 	return used + additional_cost <= max_capacity
+
+
+# --- Reine Helfer: Staatslevel (HT-E15) ----------------------------------
+
+## `level` des Regierungssitzes in einer Gebäudeliste, sonst 0. Regierungssitz =
+## Versorgungsbau (nicht-leeres `state_capacity_per_level`, gleiches Kriterium
+## wie bei der Staatskapazität). Mehrere -> das höchste Level zählt.
+static func town_hall_level(buildings: Array) -> int:
+	var best: int = 0
+	for node in buildings:
+		var building := node as Building
+		if building != null and building.data != null \
+				and not building.data.state_capacity_per_level.is_empty():
+			best = maxi(best, building.data.level)
+	return best
+
+
+## Gebäudeanzahl je `id` in einer Gebäudeliste. Knoten ohne `Building`/`BuildingData`
+## zählen nicht.
+static func count_buildings_by_id(buildings: Array) -> Dictionary:
+	var counts: Dictionary = {}
+	for node in buildings:
+		var building := node as Building
+		if building != null and building.data != null:
+			var id: StringName = building.data.id
+			counts[id] = int(counts.get(id, 0)) + 1
+	return counts
+
+
+## Sind alle Bedingungen einer `LevelData` erfüllt? Reine Prüfung gegen die
+## übergebenen Werte (kein GameManager-Zugriff), damit sie ohne Autoload testbar ist.
+static func level_requirements_met(
+	data: LevelData, population: int, money: float, knowledge: float, building_counts: Dictionary
+) -> bool:
+	if population < data.min_population:
+		return false
+	if money < data.min_money:
+		return false
+	if knowledge < data.min_knowledge:
+		return false
+	for id in data.required_buildings:
+		if int(building_counts.get(id, 0)) < int(data.required_buildings[id]):
+			return false
+	return true
+
+
+## Höchstes zusammenhängend erreichbares Level ab `base`: geht `levels`
+## (aufsteigend sortiert) durch und steigt Stufe für Stufe auf, solange die
+## nächste `LevelData` direkt anschließt (`level == erreicht + 1`) und ihre
+## Bedingungen erfüllt sind. Eine Lücke stoppt den Aufstieg.
+static func highest_reached_level(
+	base: int, levels: Array, population: int, money: float, knowledge: float,
+	building_counts: Dictionary
+) -> int:
+	var reached: int = base
+	for data in levels:
+		if data.level != reached + 1:
+			continue
+		if level_requirements_met(data, population, money, knowledge, building_counts):
+			reached = data.level
+	return reached
+
+
+## Die `LevelData` mit `level == level` aus einer Liste, sonst `null`.
+static func level_data_for(levels: Array, level: int) -> LevelData:
+	for data in levels:
+		if data.level == level:
+			return data
+	return null
