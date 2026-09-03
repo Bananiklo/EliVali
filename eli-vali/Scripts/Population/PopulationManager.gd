@@ -5,9 +5,13 @@ extends Node
 ## Aktuell nur die Signal-Verdrahtung zum GameManager – noch keine Berechnung.
 ## Kommunikation läuft ausschließlich über Signale, nie über harte Knoten-Pfade.
 
+# Der GameState-Singleton (Autoload-Name "GameManager").
+@onready var _game_state: GameState = get_node("/root/GameManager")
+
+
 func _ready() -> void:
 	# Der Zuzug wird später über die Zufriedenheit moduliert.
-	GameManager.happiness_changed.connect(_on_happiness_changed)
+	_game_state.happiness_changed.connect(_on_happiness_changed)
 
 
 func _on_happiness_changed(_value: float) -> void:

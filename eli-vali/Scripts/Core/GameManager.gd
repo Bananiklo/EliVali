@@ -1,5 +1,11 @@
 extends Node
+class_name GameState
 ## Zentrales Singleton für den globalen Spielzustand ("GameState").
+##
+## Als Autoload trägt dieser Knoten den Namen `GameManager`. Die Klasse heißt
+## bewusst anders (`GameState`), damit Fach-Manager den Singleton typisiert über
+## `get_node("/root/GameManager") as GameState` ansprechen können, ohne beim
+## Parsen von der Autoload-Registrierungsreihenfolge abzuhängen.
 ##
 ## Der GameManager hält ausschließlich Daten und meldet Änderungen per Signal.
 ## Jegliche Berechnungs- und Balancing-Logik gehört in die Fach-Manager

@@ -5,12 +5,16 @@ extends Node
 ## Aktuell nur die Signal-Verdrahtung zum GameManager – noch keine Berechnung.
 ## Kommunikation läuft ausschließlich über Signale, nie über harte Knoten-Pfade.
 
+# Der GameState-Singleton (Autoload-Name "GameManager").
+@onready var _game_state: GameState = get_node("/root/GameManager")
+
+
 func _ready() -> void:
 	# Progression reagiert auf verfügbares Wissen und die Auslastung der
 	# Staatskapazität.
-	GameManager.knowledge_changed.connect(_on_knowledge_changed)
-	GameManager.state_capacity_used_changed.connect(_on_state_capacity_changed)
-	GameManager.state_capacity_max_changed.connect(_on_state_capacity_changed)
+	_game_state.knowledge_changed.connect(_on_knowledge_changed)
+	_game_state.state_capacity_used_changed.connect(_on_state_capacity_changed)
+	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
 
 
 func _on_knowledge_changed(_value: float) -> void:

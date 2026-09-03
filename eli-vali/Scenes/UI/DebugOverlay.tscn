@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3 uid="uid://b8dbgoverlayui01"]
+[gd_scene format=3 uid="uid://bkrmj4gka86bg"]
 
 [ext_resource type="Script" path="res://Scripts/Core/DebugOverlay.gd" id="1_dbgovl"]
 

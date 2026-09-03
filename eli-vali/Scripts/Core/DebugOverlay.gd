@@ -7,7 +7,7 @@ extends CanvasLayer
 ## Gameplay-Szenen verdrahtet werden muss.
 
 ## Taste zum Ein-/Ausblenden des Overlays.
-const TOGGLE_KEY: Key = KEY_F3
+const TOGGLE_KEY := KEY_F3
 
 # Reihenfolge und Beschriftung der angezeigten Zeilen. Der Schlüssel dient nur
 # zur internen Zuordnung, der Text ist die sichtbare Beschriftung.
@@ -21,6 +21,9 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "tax_rate", "label": "Steuersatz"},
 ]
 
+# Der GameState-Singleton (Autoload-Name "GameManager").
+@onready var _game_state: GameState = get_node("/root/GameManager")
+
 # key -> Value-Label
 var _value_labels: Dictionary = {}
 
@@ -29,17 +32,17 @@ func _ready() -> void:
 	layer = 128
 	_build_ui()
 
-	GameManager.money_changed.connect(_on_money_changed)
-	GameManager.population_changed.connect(_on_population_changed)
-	GameManager.happiness_changed.connect(_on_happiness_changed)
-	GameManager.knowledge_changed.connect(_on_knowledge_changed)
-	GameManager.state_level_changed.connect(_on_state_level_changed)
-	GameManager.state_capacity_used_changed.connect(_on_state_capacity_changed)
-	GameManager.state_capacity_max_changed.connect(_on_state_capacity_changed)
-	GameManager.tax_rate_changed.connect(_on_tax_rate_changed)
+	_game_state.money_changed.connect(_on_money_changed)
+	_game_state.population_changed.connect(_on_population_changed)
+	_game_state.happiness_changed.connect(_on_happiness_changed)
+	_game_state.knowledge_changed.connect(_on_knowledge_changed)
+	_game_state.state_level_changed.connect(_on_state_level_changed)
+	_game_state.state_capacity_used_changed.connect(_on_state_capacity_changed)
+	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
+	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
-	GameManager.broadcast_state()
+	_game_state.broadcast_state()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -113,7 +116,7 @@ func _on_state_level_changed(value: int) -> void:
 func _on_state_capacity_changed(_value: int) -> void:
 	_set_value(
 		"state_capacity",
-		"%d / %d" % [GameManager.state_capacity_used, GameManager.state_capacity_max]
+		"%d / %d" % [_game_state.state_capacity_used, _game_state.state_capacity_max]
 	)
 
 

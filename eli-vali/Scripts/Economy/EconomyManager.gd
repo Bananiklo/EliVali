@@ -5,11 +5,16 @@ extends Node
 ## Aktuell nur die Signal-Verdrahtung zum GameManager – noch keine Berechnung.
 ## Kommunikation läuft ausschließlich über Signale, nie über harte Knoten-Pfade.
 
+# Der GameState-Singleton (Autoload-Name "GameManager"). Über den /root-Pfad
+# geholt, damit der Parser nicht von der Autoload-Reihenfolge abhängt.
+@onready var _game_state: GameState = get_node("/root/GameManager")
+
+
 func _ready() -> void:
 	# Die Wirtschaft hängt an Bevölkerung (Arbeitskräfte / Steuerzahler) und am
 	# eingestellten Steuersatz.
-	GameManager.population_changed.connect(_on_population_changed)
-	GameManager.tax_rate_changed.connect(_on_tax_rate_changed)
+	_game_state.population_changed.connect(_on_population_changed)
+	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 
 
 func _on_population_changed(_value: int) -> void:
