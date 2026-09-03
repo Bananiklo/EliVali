@@ -1,14 +1,14 @@
-[gd_resource type="Resource" script_class="BuildingData" format=3]
+[gd_resource type="Resource" script_class="BuildingData" format=3 uid="uid://ddbem75agf76i"]
 
-[ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_83ah8"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/HausLvl1.glb" id="2_lvl1"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl2.glb" id="3_lvl2"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl3.glb" id="4_lvl3"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl4.glb" id="5_lvl4"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl5.glb" id="6_lvl5"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/hauslvl6.glb" id="7_lvl6"]
-[ext_resource type="Texture2D" path="res://Assets/Icons/house.svg" id="8_icon"]
+[ext_resource type="Script" uid="uid://btcq5tqbb4pqu" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="Script" uid="uid://5lteidhyah0u" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_83ah8"]
+[ext_resource type="PackedScene" uid="uid://bfky8jcvnnapw" path="res://Scenes/Buildings/HausLvl1.glb" id="2_lvl1"]
+[ext_resource type="PackedScene" uid="uid://dslkuwdyffvw1" path="res://Scenes/Buildings/hauslvl2.glb" id="3_lvl2"]
+[ext_resource type="PackedScene" uid="uid://dwttf8ag80mtb" path="res://Scenes/Buildings/hauslvl3.glb" id="4_lvl3"]
+[ext_resource type="PackedScene" uid="uid://b6p4dspbd1mvi" path="res://Scenes/Buildings/hauslvl4.glb" id="5_lvl4"]
+[ext_resource type="PackedScene" uid="uid://drhfght12ke4c" path="res://Scenes/Buildings/hauslvl5.glb" id="6_lvl5"]
+[ext_resource type="PackedScene" uid="uid://ncw7tkhnfu7i" path="res://Scenes/Buildings/hauslvl6.glb" id="7_lvl6"]
+[ext_resource type="Texture2D" uid="uid://chgwhwbw5suwd" path="res://Assets/Icons/house.svg" id="8_icon"]
 
 [sub_resource type="Resource" id="Resource_8h040"]
 script = ExtResource("2_83ah8")
@@ -20,7 +20,7 @@ model_scene = ExtResource("2_lvl1")
 
 [sub_resource type="Resource" id="Resource_i05q0"]
 script = ExtResource("2_83ah8")
-upgrade_cost = 150.0
+upgrade_cost = 200.0
 population_capacity = 12
 happiness = 1.0
 state_capacity_cost = 5

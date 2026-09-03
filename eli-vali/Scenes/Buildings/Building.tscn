@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://p1ivv8d32l6c"]
 
-[ext_resource type="Script" path="res://Scripts/Buildings/Building.gd" id="1_building"]
+[ext_resource type="Script" uid="uid://ds26tbegm0c5c" path="res://Scripts/Buildings/Building.gd" id="1_building"]
 
-[node name="Building" type="Node3D"]
+[node name="Building" type="Node3D" unique_id=1954431293]
 script = ExtResource("1_building")
 
-[node name="Mesh" type="MeshInstance3D" parent="."]
+[node name="Mesh" type="MeshInstance3D" parent="." unique_id=1397902296]

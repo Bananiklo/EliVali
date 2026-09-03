@@ -1,14 +1,14 @@
 [gd_resource type="Resource" script_class="BuildingData" format=3 uid="uid://uigbvww1svuj"]
 
-[ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_foacu"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_lvl1"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL2.glb" id="3_lvl2"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL3.glb" id="4_lvl3"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL4.glb" id="5_lvl4"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL5.glb" id="6_lvl5"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL6.glb" id="7_lvl6"]
-[ext_resource type="Texture2D" path="res://Assets/Icons/town_hall.svg" id="8_icon"]
+[ext_resource type="Script" uid="uid://btcq5tqbb4pqu" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
+[ext_resource type="Script" uid="uid://5lteidhyah0u" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_foacu"]
+[ext_resource type="PackedScene" uid="uid://cd2mqnjvg168n" path="res://Scenes/Buildings/VerwaltungsgebaeudeLvl1.glb" id="2_lvl1"]
+[ext_resource type="PackedScene" uid="uid://npg156oa2o1l" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL2.glb" id="3_lvl2"]
+[ext_resource type="PackedScene" uid="uid://bhvgbrio66dn" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL3.glb" id="4_lvl3"]
+[ext_resource type="PackedScene" uid="uid://5u455fmvydx2" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL4.glb" id="5_lvl4"]
+[ext_resource type="PackedScene" uid="uid://cqminj1qlttsn" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL5.glb" id="6_lvl5"]
+[ext_resource type="PackedScene" uid="uid://b7vt16snfbyfa" path="res://Scenes/Buildings/VerwaltungsgebaeudeLVL6.glb" id="7_lvl6"]
+[ext_resource type="Texture2D" uid="uid://6aijuggtlse7" path="res://Assets/Icons/town_hall.svg" id="8_icon"]
 
 [sub_resource type="Resource" id="Resource_swy6e"]
 script = ExtResource("2_foacu")
