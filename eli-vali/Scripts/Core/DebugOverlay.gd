@@ -26,6 +26,7 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "growth_rate", "label": "Zuzug/min"},
 	{"key": "happiness", "label": "Zufriedenheit"},
 	{"key": "knowledge", "label": "Wissen"},
+	{"key": "knowledge_rate", "label": "Wissen/min"},
 	{"key": "state_level", "label": "Staatslevel"},
 	{"key": "state_capacity", "label": "Kapazität"},
 	{"key": "tax_rate", "label": "Steuersatz"},
@@ -43,6 +44,9 @@ const _ROWS: Array[Dictionary] = [
 
 # Der PopulationManager (Autoload-Name "PopulationManager"), für die Wohnkapazität.
 @onready var _population: PopulationRegister = get_node("/root/PopulationManager")
+
+# Der ProgressionManager (Autoload-Name "ProgressionManager"), für die Wissensrate.
+@onready var _progression: ProgressionCore = get_node("/root/ProgressionManager")
 
 # key -> Value-Label
 var _value_labels: Dictionary = {}
@@ -69,6 +73,7 @@ func _ready() -> void:
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 	_population.workforce_changed.connect(_on_workforce_changed)
 	_population.growth_rate_per_minute_changed.connect(_on_growth_rate_changed)
+	_progression.knowledge_per_minute_changed.connect(_on_knowledge_rate_changed)
 
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
@@ -80,6 +85,7 @@ func _ready() -> void:
 	_on_job_coverage_changed(_economy.job_coverage)
 	_on_workforce_changed(_population.workforce)
 	_on_growth_rate_changed(_population.get_growth_rate_per_minute())
+	_on_knowledge_rate_changed(_progression.knowledge_per_minute)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -195,6 +201,10 @@ func _on_happiness_changed(value: float) -> void:
 
 func _on_knowledge_changed(value: float) -> void:
 	_set_value("knowledge", "%.1f" % value)
+
+
+func _on_knowledge_rate_changed(value: float) -> void:
+	_set_value("knowledge_rate", "%.1f" % value)
 
 
 func _on_state_level_changed(value: int) -> void:

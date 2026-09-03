@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/SkillTree.gd" id="1_skilltree"]
+
+[node name="SkillTree" type="CanvasLayer"]
+script = ExtResource("1_skilltree")

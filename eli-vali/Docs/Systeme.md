@@ -38,11 +38,23 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     `StateGround.area_size` und zur Baufläche der `citybuildkarte.glb`.
   - Zustands-API: `is_valid_cell`, `is_free`, `get_cell_state`,
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
-    `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`.
+    `get_building_cell(building)`, `get_occupied_count()`, `reset_grid()`,
+    `get_neighbours(cell, mode)`.
   - Koordinaten-Helper (statisch, seiteneffektfrei, in `GridCoordsTest`
     getestet): `half_extent()`, `world_to_cell(pos)` (liefert `INVALID_CELL`
     außerhalb des Grids), `cell_to_world(cell)` (Zellmittelpunkt, y = 0). Das
     Grid ist um den Ursprung zentriert.
+  - Nachbarschafts-Abfrage (HT-E14, HT-47/#63, in `GridNeighboursTest`
+    getestet): `get_neighbours(cell, mode)` liefert die belegten Nachbarzellen
+    von `cell` als `Array[Neighbour]`; unbelegte oder außerhalb liegende
+    Nachbarn tauchen im Ergebnis gar nicht auf. `mode` (`NeighbourMode.FOUR`
+    für Himmelsrichtungen, `NeighbourMode.EIGHT` inkl. Diagonalen, Default
+    `DEFAULT_NEIGHBOUR_MODE = EIGHT`) wählt zwischen den Konstanten
+    `NEIGHBOUR_OFFSETS_4`/`NEIGHBOUR_OFFSETS_8`. `Neighbour` (innere Klasse)
+    ist eine reine Werteklasse mit `cell: Vector2i` und `building: Node` –
+    keine Synergie-/Effektlogik. `building` bleibt ein roher `Node`, da der
+    GridManager `Building`/`BuildingData` bewusst nicht kennt; Aufrufer casten
+    selbst (`(neighbour.building as Building).data.id`).
   - Signal: `cell_changed(cell: Vector2i, state: CellState)` bei jeder
     Belegung/Freigabe.
 - **`BuildController`** (`Scripts/World/BuildController.gd`, Node in `World.tscn`)
@@ -330,12 +342,111 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
 Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
 (Block „Zufriedenheit (HT-E9)" im `PopulationManager`).
 
+## Säule „Wissen"
+
+### Wissens-Ressource & Schul-Produktion (HT-E11)
+
+Die Ressource, die Eli-Vali klar von einem klassischen City-Builder abhebt:
+Schulen produzieren Wissen pro Minute, das später in den Skill-Tree (HT-E12)
+investiert wird.
+
+- **`GameManager.knowledge: float`** – zentraler Leaderboard-Stat (Start 0,
+  Signal `knowledge_changed`), geklemmt auf `>= 0` (gleiches Muster wie
+  `population`/`state_capacity_*`), damit ein künftiger Abzug nie ins Negative
+  rutscht.
+- **`ProgressionManager`** (Autoload, `Scripts/Progression/ProgressionManager.gd`,
+  `class_name ProgressionCore`) – Fach-Manager des Wissens. Klassenname bewusst
+  abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`,
+  `EconomyLedger`/`EconomyManager`).
+  - **Abzugs-API** – der einzige Schreiber von `GameManager.knowledge` außerhalb
+    von Debug-Werkzeugen (Muster wie `EconomyLedger` bei `money`):
+    - `can_afford_knowledge(amount) -> bool`
+    - `spend_knowledge(amount) -> bool` – bucht ab, wenn das Wissen reicht; gibt
+      sonst `false` zurück, ohne etwas zu ändern (auch bei negativem Betrag).
+    - `earn_knowledge(amount)` – schreibt gut (Wissens-Tick); Beträge <= 0 werden
+      ignoriert.
+  - **`knowledge_per_minute: float`** – Summe der `BuildingData.knowledge`-Werte
+    aller platzierten Gebäude, bei jedem `GridManager.cell_changed` (Bau/Abriss)
+    frisch aus `GridManager.get_all_buildings()` abgeleitet (Neuberechnung statt
+    Delta-Buchhaltung, gleiches Muster wie `income_per_minute`). Signal
+    `knowledge_per_minute_changed(value)`.
+  - **Wissens-Tick** – ein `Timer` (Intervall `TICK_INTERVAL_SECONDS = 1.0`)
+    schreibt pro Tick `knowledge_per_minute * (Intervall / 60)` per
+    `earn_knowledge()` gut. Zeitbasiert und damit unabhängig von der Framerate
+    (gleiches Muster wie der Einnahmen-Tick im `EconomyManager`).
+  - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
+    `sum_knowledge(buildings)`, `tick_knowledge(rate_per_minute,
+    interval_seconds)`.
+  - TODO (Folgeticket): optionaler Bevölkerungs-/Bildungsfaktor auf die Rate,
+    analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
+- **`.tres`** – nur Schule liefert bislang Wissen (`knowledge = 5.0`).
+- **`DebugOverlay`** – neue Zeile „Wissen/min" direkt unter „Wissen".
+
+Kein Balancing-Anspruch: `knowledge` der Schule ist ein grober Platzhalter.
+
+### Skill-Tree (HT-E12)
+
+Ein kleiner Skill-Tree mit drei Einstiegs-Skills (Wissen, Wirtschaft,
+Bevölkerung), die Wissen und Geld in dauerhafte globale Modifikatoren
+umwandeln – der Langzeit-Grund, weiterzuspielen.
+
+- **`SkillData`** (`Scripts/Progression/SkillData.gd`, `extends Resource`) –
+  reine Datenbeschreibung eines Skills, keine Logik (Muster wie
+  `BuildingData`). Felder: `id`, `display_name`, `description`,
+  `cost_knowledge`, `cost_money`, `effect_type` (freier `StringName`-Schlüssel
+  statt Enum, z. B. `&"income_multiplier"`), `effect_value`,
+  `requires: Array[StringName]` (Voraussetzungs-ids, leer = keine – erlaubt
+  Skill-Ketten und -Bäume).
+- **`SkillManager`** (Autoload, `Scripts/Progression/SkillManager.gd`,
+  `class_name SkillLedger`) – Fach-Manager der Skill-Käufe. Klassenname bewusst
+  abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`).
+  - Lädt beim Start alle `.tres` aus `res://Data/Skills/` (Muster wie
+    `BuildingCatalog`): `get_all()`, `get_data(id)`, `reload()`.
+  - **Status-API** fürs UI: `is_purchased(id)`, `requirements_met(id)`,
+    `can_afford(id)`, `can_purchase(id)`, `get_status(id) -> Status`
+    (`LOCKED` / `PURCHASABLE` / `PURCHASED`).
+  - **`purchase(id) -> bool`** – prüft `can_purchase`, zieht `cost_knowledge`
+    über `ProgressionManager.spend_knowledge()` und `cost_money` über
+    `EconomyManager.spend()` ab (bucht das Wissen zurück, falls der
+    Geld-Abzug scheitert), markiert den Skill als gekauft und wendet den
+    Effekt sofort an. Signal `skill_purchased(id)`.
+  - **Effekt-Dispatch** – `effect_type` wird auf einen Multiplikator im
+    Zielsystem abgebildet: `&"income_multiplier"` →
+    `EconomyManager.set_income_multiplier()`, `&"knowledge_multiplier"` →
+    `ProgressionManager.set_knowledge_multiplier()`, `&"growth_multiplier"` →
+    `PopulationManager.set_growth_multiplier()`. Mehrere Skills mit demselben
+    `effect_type` summieren sich (`1.0 + Σ effect_value`).
+  - Reiner, seiteneffektfreier Helfer (in `SkillManagerTest` getestet):
+    `prerequisites_met(requires, purchased)`.
+- **Multiplikator-Hooks** – `EconomyLedger.income_multiplier`,
+  `ProgressionCore.knowledge_multiplier`, `PopulationRegister.growth_multiplier`
+  (je 1.0 = kein Bonus, einziger Schreiber `SkillManager`), gehen direkt in
+  `_recompute_income()`, `_recompute_knowledge_per_minute()` bzw.
+  `get_growth_rate_per_minute()` ein – der Effekt wirkt dadurch sofort messbar.
+- **`Data/Skills/*.tres`** – 3 Einstiegs-Skills, je einer pro Ast:
+  `ResearchBasics` (+10 % Wissen, 50 Wissen), `TradeEfficiency` (+5 %
+  Einkommen, 30 Wissen + 200 Geld), `CommunityWelcome` (+10 % Zuzug, 30 Wissen
+  + 100 Geld). Alle ohne Voraussetzung.
+- **`SkillTree`** (Autoload, `Scenes/UI/SkillTree.tscn` +
+  `Scripts/UI/SkillTree.gd`, `extends CanvasLayer`) – provisorische Übersicht
+  oben rechts (HT-43), mit `F4` ein-/ausblendbar, startet sichtbar. Zeigt pro
+  Skill Name, Beschreibung, Kosten und Status; der Kaufen-Button ist nur bei
+  `PURCHASABLE` aktiv. Zeichnet sich nach jedem Kauf sowie bei jeder
+  Geld-/Wissensänderung neu (Button wird aktiv, sobald die Ressourcen
+  reichen).
+
+Kein Balancing-Anspruch: Kosten und Effekt-Werte der drei Skills sind
+Platzhalter.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** `GridManager.get_occupied_count()` liefert die
   Anzahl belegter Zellen.
-- **Positions-/Synergie-Effizienz (HT-E14):** Nachbarschafts-Abfragen setzen auf
-  dem `GridManager`-Zellzustand auf (noch nicht implementiert).
+- **Positions-/Synergie-Effizienz (HT-E14):** Die Nachbarschafts-Abfrage
+  (HT-47/#63) ist umgesetzt – `GridManager.get_neighbours(cell, mode)` liefert
+  die belegten Nachbarzellen (4er/8er, siehe Abschnitt „Grid- & Bausystem").
+  Offen bleiben die eigentlichen Synergie-Regeln (HT-48/#64) und die Anwendung
+  ihrer Effekte auf Wirtschaft/Zufriedenheit (HT-49/#65).
 - **Wirtschaft (HT-E6 / HT-E8 / HT-E10):** umgesetzt – siehe Abschnitt „Säule
   Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz und der
   Einkommens-Skalierung über den Job-Deckungsgrad. Offen bleibt die Modulation
@@ -345,10 +456,15 @@ Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
   Zuzug und der Arbeitskräfte-Ableitung (`workforce`). Offen bleibt der
   Wissens-Modulator auf `get_growth_rate_per_minute()` (HT-E11).
 - **Zufriedenheit (HT-E9):** umgesetzt – siehe Abschnitt „Zufriedenheit (HT-E9)".
-- **Wissen:** `BuildingData.knowledge` ist gepflegt (Schule 5); die Progression
-  kann über `BuildingRegistry` bzw. `Building.data_assigned` andocken.
+- **Wissen (HT-E11):** umgesetzt – siehe Abschnitt „Säule Wissen". Offen bleibt
+  der Wissens-Modulator auf `PopulationManager.get_growth_rate_per_minute()`
+  und der Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute` (beide als
+  TODO markiert).
 - **Upgrades (HT-E16):** Jede `Building`-Instanz hat eine eigene `BuildingData`;
   `level` / `upgrade_cost` sind vorbereitet.
+- **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
+  Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
+  vorbereitete `requires`-Feld.
 
 ## Debug
 
@@ -357,8 +473,9 @@ Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
 „Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9), die
 Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
-`PopulationManager.workforce_changed` (HT-E10) sowie „Bebaut: n / 144" aus
-`GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
+`PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
+`ProgressionManager.knowledge_per_minute_changed` (HT-E11) sowie „Bebaut: n / 144"
+aus `GridManager.cell_changed`. Die Steuersatz-Zeile hat zwei
 Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8).
 
 ## Tests
@@ -366,6 +483,12 @@ Buttons `–` / `+`, die den Satz zur Laufzeit durch die Stufen schalten (HT-E8)
 Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 
 - `Tests/GridCoordsTest.gd` – Grid-Koordinaten-Funktionen.
+- `Tests/GridNeighboursTest.gd` – Nachbarschafts-Abfrage
+  (`get_neighbours`, HT-E14/HT-47): leeres Grid an Eck-, Rand- und
+  Mittelzellen, vollständig umgebene Mittel-, Eck- und Randzellen (inkl.
+  Selbstausschluss), gemischt belegte/freie Nachbarn, 4er- vs. 8er-Modus,
+  ungültige Ursprungszelle sowie der Default-Modus gegen ein explizites
+  `EIGHT`.
 - `Tests/BuildingRegistryTest.gd` – Vollzähligkeit der 6 Test-Gebäude,
   Menü-Reihenfolge nach `sort_order`, Rollen-Plausibilität der Werte,
   Verhalten bei unbekannter `id`.
@@ -385,5 +508,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   (`tax_happiness_malus`), Wohnraummangel-Malus (`housing_shortage_malus`), das
   geklemmte Zusammenspiel (`compute_happiness`) und der Zufriedenheits-Faktor auf
   den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern.
+- `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
+  Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11).
+- `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,
+  Rollen-Plausibilität der Werte (passender `effect_type` je Ast, positiver
+  Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`
+  sowie die reine Voraussetzungs-Prüfung (`prerequisites_met`) inkl.
+  Skill-Ketten (HT-E12).
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`
