@@ -7,11 +7,21 @@ class_name EconomyLedger
 ##    Schreiber von `GameManager.money` außerhalb von Debug-Werkzeugen.
 ##  - `income_per_minute`: Summe der `income`-Werte aller platzierten Gebäude,
 ##    bei jeder Grid-Änderung frisch aus der Gebäudeliste abgeleitet.
+##  - Einnahmen-Tick: ein `Timer` schreibt die Minutenrate anteilig auf `money`,
+##    zeitbasiert und damit unabhängig von der Framerate.
 ##
 ## Die Klasse heißt bewusst anders als der Autoload (gleiches Muster wie
 ## GameState/GameManager), damit andere Systeme sie typisiert über
 ## `get_node("/root/EconomyManager") as EconomyLedger` ansprechen können, ohne
 ## beim Parsen von der Autoload-Reihenfolge abzuhängen.
+
+## Abstand zwischen zwei Einnahmen-Gutschriften in Sekunden. Kleiner = flüssiger
+## steigendes Geld, größer = weniger Timer-Aufrufe. Bewusst als Konstante, damit
+## der Wert beim Balancing an einer Stelle liegt.
+const TICK_INTERVAL_SECONDS: float = 1.0
+
+## Sekunden pro Minute – `BuildingData.income` ist als Rate "pro Minute" definiert.
+const SECONDS_PER_MINUTE: float = 60.0
 
 ## Feuert, wenn sich die Einkommensrate ändert (Bau / Abriss). Wert ist Geld pro
 ## Minute.
@@ -28,11 +38,20 @@ var income_per_minute: float = 0.0
 @onready var _game_state: GameState = get_node("/root/GameManager")
 @onready var _grid: GridState = get_node("/root/GridManager")
 
+var _tick_timer: Timer
+
 
 func _ready() -> void:
 	# Bei jeder Belegung / Freigabe die Einkommensrate neu aus dem Grid ableiten.
 	_grid.cell_changed.connect(_on_cell_changed)
 	_recompute_income()
+
+	_tick_timer = Timer.new()
+	_tick_timer.name = "IncomeTick"
+	_tick_timer.wait_time = TICK_INTERVAL_SECONDS
+	_tick_timer.autostart = true
+	add_child(_tick_timer)
+	_tick_timer.timeout.connect(_on_income_tick)
 
 
 # --- Kauf- / Erstattungs-API ---------------------------------------------------
@@ -51,7 +70,7 @@ func spend(amount: float) -> bool:
 	return true
 
 
-## Schreibt `amount` dem Geld gut (Abriss-Erstattung, später Einnahmen-Tick und
+## Schreibt `amount` dem Geld gut (Abriss-Erstattung, Einnahmen-Tick, später
 ## Steuereinnahmen). Beträge <= 0 werden ignoriert.
 func earn(amount: float) -> void:
 	if amount <= 0.0:
@@ -75,6 +94,10 @@ func _recompute_income() -> void:
 	income_per_minute_changed.emit(income_per_minute)
 
 
+func _on_income_tick() -> void:
+	earn(tick_earnings(income_per_minute, TICK_INTERVAL_SECONDS))
+
+
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
 ## Summe der `income`-Werte einer Gebäudeliste. Knoten, die kein `Building` sind
@@ -86,3 +109,8 @@ static func sum_income(buildings: Array) -> float:
 		if building != null and building.data != null:
 			total += building.data.income
 	return total
+
+
+## Anteiliger Geldbetrag, den eine Minutenrate in `interval_seconds` abwirft.
+static func tick_earnings(income_per_minute_rate: float, interval_seconds: float) -> float:
+	return income_per_minute_rate * (interval_seconds / SECONDS_PER_MINUTE)
