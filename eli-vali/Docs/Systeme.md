@@ -878,6 +878,23 @@ Neustart überleben – noch ohne Online-/Cloud-Anbindung.
 
 Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
 
+### Overall-Score-Formel (HT-87, Epic HT-E23)
+
+- **`LeaderboardLedger.overall_score(population, money, knowledge, state_level,
+  weights)`** – reiner, seiteneffektfreier Helfer (in `LeaderboardTest.gd`
+  getestet): gewichtete Summe der vier Fortschrittswerte. `weights` ist ein
+  `Dictionary` mit denselben Kategorie-ids wie `CATEGORIES`; ein fehlender
+  Eintrag zählt als Gewicht 0.
+- **`DEFAULT_WEIGHTS`** – die Gewichte an einer Stelle konfigurierbar
+  (`POPULATION` 10, `MONEY` 1, `KNOWLEDGE` 5, `STATE_LEVEL` 500). Staatslevel ist
+  eine kleine ganze Zahl (aktuell 1–6) und bekäme sonst gegenüber vier- bis
+  fünfstelligem Geld keinerlei Gewicht in der Summe – der hohe Faktor gleicht
+  die Größenordnung grob aus. Kein Balancing-Anspruch, reine Platzhalter.
+- **`LeaderboardLedger`** nutzt den Helfer jetzt für die Kategorie `OVERALL`:
+  `get_current(OVERALL)` rechnet ihn aus den vier aktuellen `GameState`-Werten,
+  und dieselben vier Signale, die `POPULATION`/`MONEY`/`KNOWLEDGE`/
+  `STATE_LEVEL` aktualisieren, stoßen zusätzlich `_record(OVERALL, …)` an.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
@@ -1451,9 +1468,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   `entry_origin` an fehlenden/zu kurzen Zell-Werten.
 - `Tests/LeaderboardTest.gd` – die reinen Leaderboard-Helfer (HT-86/HT-87,
   Epic HT-E23): `is_new_record` (höherer Wert = Rekord, Gleichstand/niedrigerer
-  Wert nicht) und `updated_best` (steigt auf den höheren Wert, fällt nie unter
-  den Bestwert). Die signal-gebundene Verdrahtung und die Persistenz prüft
-  `SaveRoundTripTest.gd` an der echten `World.tscn`.
+  Wert nicht), `updated_best` (steigt auf den höheren Wert, fällt nie unter den
+  Bestwert) und `overall_score` (gewichtete Summe, fehlende Gewichte zählen als
+  0, ein Staatslevel-Punkt wiegt in `DEFAULT_WEIGHTS` mehr als 100 Geld). Die
+  signal-gebundene Verdrahtung und die Persistenz prüft `SaveRoundTripTest.gd`
+  an der echten `World.tscn`.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße

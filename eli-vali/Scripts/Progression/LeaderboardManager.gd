@@ -7,7 +7,8 @@ class_name LeaderboardLedger
 ## GameState/GameManager, EconomyLedger/EconomyManager, SkillLedger/SkillManager.
 ##
 ## Reine Datenhaltung: pro Kategorie (Bevölkerung, Wirtschaft/Geld, Wissen,
-## Staatslevel, Overall – HT-87) den höchsten je erreichten Wert. Ein Bestwert
+## Staatslevel, gewichteter Overall-Score – HT-87) den höchsten je erreichten
+## Wert. Ein Bestwert
 ## steigt nur, er fällt nie – auch nicht bei "Neues Spiel" (HT-E20), denn genau
 ## das ist der Sinn eines Leaderboards: eine Bestmarke, die den Neustart
 ## überlebt. `SaveManager` liest/schreibt die Bestwerte zusätzlich zum
@@ -19,9 +20,8 @@ class_name LeaderboardLedger
 ## Aktualisierung ausschließlich über die vorhandenen `GameManager`-Signale –
 ## dieser Manager schreibt selbst nichts in den `GameState`.
 
-## Kategorie-ids (datengetrieben als Liste, HT-86). `OVERALL` bekommt seinen
-## aktuellen Wert erst mit HT-87 (Overall-Score-Formel); bis dahin bleibt sein
-## Bestwert 0.
+## Kategorie-ids (datengetrieben als Liste, HT-86). `OVERALL` ist der
+## gewichtete Score aus `overall_score()` (HT-87).
 const POPULATION: StringName = &"population"
 const MONEY: StringName = &"money"
 const KNOWLEDGE: StringName = &"knowledge"
@@ -30,6 +30,18 @@ const OVERALL: StringName = &"overall"
 
 ## Alle Kategorien in Anzeige-Reihenfolge (HT-88 nutzt dieselbe Liste).
 const CATEGORIES: Array[StringName] = [POPULATION, MONEY, KNOWLEDGE, STATE_LEVEL, OVERALL]
+
+## Gewichte der Overall-Score-Formel (HT-87), an einer Stelle konfigurierbar.
+## Staatslevel ist eine kleine ganze Zahl (aktuell 1–6) und bekäme gegenüber
+## vier- bis fünfstelligem Geld sonst kein Gewicht in der Summe – der hohe
+## Faktor gleicht die Größenordnung grob aus. Kein Balancing-Anspruch, reine
+## Platzhalter.
+const DEFAULT_WEIGHTS: Dictionary = {
+	POPULATION: 10.0,
+	MONEY: 1.0,
+	KNOWLEDGE: 5.0,
+	STATE_LEVEL: 500.0,
+}
 
 ## Feuert bei einem echten neuen Bestwert (nicht bei jedem intern geprüften
 ## Wert, der keine Verbesserung ist). Andockpunkt fürs UI-Feedback (HT-88).
@@ -56,6 +68,7 @@ func _ready() -> void:
 	_record(MONEY, _game_state.money)
 	_record(KNOWLEDGE, _game_state.knowledge)
 	_record(STATE_LEVEL, float(_game_state.state_level))
+	_record(OVERALL, get_current(OVERALL))
 
 
 ## Bisheriger Bestwert einer Kategorie. Unbekannte id -> 0.0.
@@ -64,7 +77,8 @@ func get_best(category: StringName) -> float:
 
 
 ## Aktueller (nicht bester) Wert einer Kategorie – direkt aus dem `GameState`
-## gelesen. `OVERALL` liefert bis HT-87 immer 0.0.
+## abgeleitet. `OVERALL` rechnet `overall_score()` aus den vier anderen Werten
+## (HT-87).
 func get_current(category: StringName) -> float:
 	match category:
 		POPULATION:
@@ -76,7 +90,10 @@ func get_current(category: StringName) -> float:
 		STATE_LEVEL:
 			return float(_game_state.state_level)
 		OVERALL:
-			return 0.0 # TODO(HT-87): Overall-Score-Formel
+			return overall_score(
+				_game_state.population, _game_state.money, _game_state.knowledge,
+				_game_state.state_level, DEFAULT_WEIGHTS
+			)
 		_:
 			return 0.0
 
@@ -99,21 +116,27 @@ func capture_bests() -> Dictionary:
 
 
 # --- Signal-Handler ----------------------------------------------------------
+# Alle vier speisen zusätzlich den Overall-Score (HT-87): er hängt von jedem
+# der vier Werte ab, darum stößt jede Änderung auch seine Neuprüfung an.
 
 func _on_population_changed(value: int) -> void:
 	_record(POPULATION, float(value))
+	_record(OVERALL, get_current(OVERALL))
 
 
 func _on_money_changed(value: float) -> void:
 	_record(MONEY, value)
+	_record(OVERALL, get_current(OVERALL))
 
 
 func _on_knowledge_changed(value: float) -> void:
 	_record(KNOWLEDGE, value)
+	_record(OVERALL, get_current(OVERALL))
 
 
 func _on_state_level_changed(value: int) -> void:
 	_record(STATE_LEVEL, float(value))
+	_record(OVERALL, get_current(OVERALL))
 
 
 ## Prüft `value` gegen den Bestwert von `category` und schreibt/feuert nur bei
@@ -138,3 +161,18 @@ static func is_new_record(best: float, value: float) -> bool:
 ## nie).
 static func updated_best(best: float, value: float) -> float:
 	return maxf(best, value)
+
+
+## Gewichtete Gesamtpunktzahl aus den vier Fortschrittswerten (HT-87). `weights`
+## ist ein Dictionary mit denselben Kategorie-ids wie `CATEGORIES`
+## (`DEFAULT_WEIGHTS` ist die Standardbelegung); ein fehlender Eintrag zählt als
+## Gewicht 0.
+static func overall_score(
+	population: float, money: float, knowledge: float, state_level: float, weights: Dictionary
+) -> float:
+	return (
+		population * float(weights.get(POPULATION, 0.0))
+		+ money * float(weights.get(MONEY, 0.0))
+		+ knowledge * float(weights.get(KNOWLEDGE, 0.0))
+		+ state_level * float(weights.get(STATE_LEVEL, 0.0))
+	)

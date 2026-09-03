@@ -121,6 +121,11 @@ func _setup_and_save() -> void:
 		is_equal_approx(_leaderboard.get_best(LeaderboardLedger.MONEY), 100000.0),
 		"Leaderboard haelt den Geld-Bestwert fest (ist %.0f)" % _leaderboard.get_best(LeaderboardLedger.MONEY)
 	)
+	# Der Overall-Score (HT-87) haengt am Geld und zieht mit ihm nach.
+	_check(
+		_leaderboard.get_best(LeaderboardLedger.OVERALL) > 0.0,
+		"der Overall-Bestwert zieht mit dem Geld-Rekord nach"
+	)
 
 	# Einmal früh speichern, damit der zweite Aufruf unten den bestehenden
 	# Spielstand ersetzen muss (atomares Rename über eine vorhandene Datei).
