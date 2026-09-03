@@ -1,6 +1,7 @@
-[gd_scene load_steps=5 format=3 uid="uid://dqcnljfwhheee"]
+[gd_scene load_steps=6 format=3 uid="uid://dqcnljfwhheee"]
 
 [ext_resource type="PackedScene" uid="uid://bq2w0y8k3nx1a" path="res://Scenes/World/StateGround.tscn" id="1_ground"]
+[ext_resource type="PackedScene" uid="uid://c4m8r0v6yq2do" path="res://Scenes/World/CameraRig.tscn" id="2_rig"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
 sky_top_color = Color(0.38, 0.45, 0.55, 1)
@@ -28,3 +29,5 @@ transform = Transform3D(0.819152, 0.439385, -0.368688, 0, 0.642788, 0.766044, 0.
 shadow_enabled = true
 
 [node name="StateGround" parent="." instance=ExtResource("1_ground")]
+
+[node name="CameraRig" parent="." instance=ExtResource("2_rig")]
