@@ -55,6 +55,15 @@ static func offline_seconds(saved_at: float, now: float, cap: float) -> float:
 	return clampf(now - saved_at, 0.0, maxf(0.0, cap))
 
 
+## Wirkungsgrad der Offline-Zeit samt Skill-Bonus (HT-164,
+## `offline_yield_multiplier`): der Sockel mal `1 + bonus`, gedeckelt auf 1.0.
+## Kein Skill soll die Abwesenheit **besser** stellen als aktives Spielen – der
+## Bonus schließt den Abstand, er dreht ihn nicht um. Ein negativer Bonus
+## (Datenfehler) zählt als keiner.
+static func efficiency_with_bonus(bonus: float) -> float:
+	return minf(OFFLINE_EFFICIENCY * (1.0 + maxf(bonus, 0.0)), 1.0)
+
+
 ## Ertrag einer Minutenrate über `seconds`, abgeschwächt um `efficiency`.
 ## Negative Raten oder Zeiten liefern 0 – Offline-Zeit kostet nie etwas.
 static func offline_gain(rate_per_minute: float, seconds: float, efficiency: float) -> float:

@@ -105,6 +105,13 @@ const KNOWLEDGE_GROWTH_HALF_POINT: float = 200.0
 ## angenähert, nie exakt erreicht.
 const KNOWLEDGE_GROWTH_FACTOR_MAX: float = 1.5
 
+## Wie weit die Bevölkerung die Wohnkapazität überschreiten darf, wenn
+## `overcrowding_growth` (HT-164) gekauft ist: 1.25 = bis 125 % Auslastung.
+## Ohne den Skill bleibt die Kapazität eine harte Grenze. Der Deckel gehört
+## hierher und nicht in den Skill: der Skill entscheidet, **ob** überbelegt
+## werden darf, das Spiel, **wie weit**.
+const OVERCROWDING_CAPACITY_LIMIT: float = 1.25
+
 # --- Arbeitskräfte (HT-E10) -----------------------------------------------
 # Ein fester Anteil der Bevölkerung zählt als Arbeitskräfte. Bewusst als
 # Konstante an einer Stelle fürs Balancing; spätere Modifikatoren (Wissen,
@@ -180,6 +187,11 @@ var _last_growth_rate: float = -1.0
 
 var _growth_timer: Timer
 
+# Der SkillManager (Autoload-Name "SkillManager") als **einzige** Quelle der
+# aktiven Skill-Modifikatoren (HT-165). Wie im `EconomyLedger` aufgeschoben
+# verbunden: er steht in der Autoload-Reihenfolge hinter diesem Manager.
+var _skills: SkillLedger = null
+
 
 func _ready() -> void:
 	_population_exact = float(_game_state.population)
@@ -212,6 +224,42 @@ func _ready() -> void:
 	add_child(_growth_timer)
 	_growth_timer.timeout.connect(_on_growth_tick)
 
+	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
+	_connect_skills.call_deferred()
+
+
+# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+
+## Verbindet sich mit dem `SkillManager` und leitet einmal mit dessen Effekten
+## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
+func _connect_skills() -> void:
+	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
+	if _skills == null:
+		return
+	_skills.effect_changed.connect(_on_effect_changed)
+	_refresh_from_buildings()
+	_broadcast_growth_rate()
+
+
+## Ein Skill ist wirksam geworden. Wohnraum-Bonus, Steuertoleranz und
+## Reichweiten-Bonus hängen alle an den Gebäuden – daher die volle Neuableitung.
+func _on_effect_changed(_effect_type: StringName) -> void:
+	_refresh_from_buildings()
+	_broadcast_growth_rate()
+
+
+## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+func _effect(effect_type: StringName, target: StringName = &"") -> float:
+	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+
+
+## Obergrenze, bis zu der die Bevölkerung wachsen darf: die Wohnkapazität, und
+## mit `overcrowding_growth` (HT-164) ein Stück darüber hinaus.
+func growth_limit() -> float:
+	if not (_skills != null and _skills.has_effect(SkillEffects.OVERCROWDING_GROWTH)):
+		return float(housing_capacity)
+	return float(housing_capacity) * OVERCROWDING_CAPACITY_LIMIT
+
 
 # --- Zuzugsrate --------------------------------------------------------------
 
@@ -224,7 +272,9 @@ func get_growth_rate_per_minute() -> float:
 	return (
 		BASE_GROWTH_PER_MINUTE
 		* tax_growth_factor(_game_state.tax_rate)
-		* happiness_growth_factor(_game_state.happiness)
+		* happiness_growth_factor(
+			_game_state.happiness, _effect(SkillEffects.GROWTH_HAPPINESS_TOLERANCE)
+		)
 		* knowledge_growth_factor(_game_state.knowledge)
 		* growth_multiplier
 	)
@@ -318,7 +368,9 @@ func _refresh_from_buildings() -> void:
 ## statt Delta-Buchhaltung, damit der Wert nie von der Gebäudeliste abdriftet
 ## (gleiches Muster wie `EconomyLedger._recompute_income`).
 func _recompute_housing_capacity() -> void:
-	var total: int = sum_population_capacity(_grid.get_all_buildings())
+	var total: int = sum_population_capacity(
+		_grid.get_all_buildings(), int(_effect(SkillEffects.HOUSING_BONUS_PER_HOUSE))
+	)
 	if total != housing_capacity:
 		housing_capacity = total
 		housing_capacity_changed.emit(housing_capacity)
@@ -359,7 +411,8 @@ func get_synergy_happiness_sum() -> float:
 
 
 func _recompute_synergy_happiness() -> void:
-	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid)
+	var bonuses: Dictionary = _skills.range_bonus_by_building() if _skills != null else {}
+	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid, bonuses)
 	var next: float = _synergy.sum_effect_for_pairs(pairs, &"happiness")
 	if is_equal_approx(next, _synergy_happiness_sum):
 		return
@@ -375,7 +428,7 @@ func _recompute_happiness() -> void:
 		BASE_HAPPINESS,
 		_building_happiness_sum,
 		_synergy_happiness_sum,
-		tax_happiness_malus(_game_state.tax_rate),
+		tax_happiness_malus(_game_state.tax_rate, _effect(SkillEffects.TAX_TOLERANCE_BONUS)),
 		housing_shortage_malus(_game_state.population, housing_capacity)
 	)
 
@@ -385,9 +438,11 @@ func _recompute_happiness() -> void:
 func _on_growth_tick() -> void:
 	_population_exact = grow_toward(
 		_population_exact,
-		float(housing_capacity),
+		growth_limit(),
 		get_growth_rate_per_minute(),
-		GROWTH_TICK_INTERVAL_SECONDS
+		GROWTH_TICK_INTERVAL_SECONDS,
+		float(housing_capacity),
+		_effect(SkillEffects.OVERCROWDING_GROWTH)
 	)
 	_write_population()
 
@@ -406,17 +461,20 @@ func apply_offline_growth(seconds: float, efficiency: float) -> int:
 	var before: int = _game_state.population
 	_population_exact = grow_toward(
 		_population_exact,
-		float(housing_capacity),
+		growth_limit(),
 		get_growth_rate_per_minute() * efficiency,
-		seconds
+		seconds,
+		float(housing_capacity),
+		_effect(SkillEffects.OVERCROWDING_GROWTH)
 	)
 	_write_population()
 	return _game_state.population - before
 
 
 func _clamp_population_to_capacity() -> void:
-	if _population_exact > float(housing_capacity):
-		_population_exact = float(housing_capacity)
+	var limit: float = growth_limit()
+	if _population_exact > limit:
+		_population_exact = limit
 		_write_population()
 
 
@@ -430,12 +488,20 @@ func _write_population() -> void:
 
 ## Summe der `population_capacity`-Werte einer Gebäudeliste. Knoten, die kein
 ## `Building` sind oder keine `BuildingData` tragen, zählen als 0.
-static func sum_population_capacity(buildings: Array) -> int:
+## `bonus_per_building` (HT-164, `housing_bonus_per_house`) legt auf jedes
+## Wohngebäude - jedes mit `population_capacity > 0` - noch Wohnraum drauf.
+## Gebäude ohne Wohnraum bleiben außen vor: der Skill baut Dachgeschosse aus,
+## keine Büros um.
+static func sum_population_capacity(buildings: Array, bonus_per_building: int = 0) -> int:
 	var total: int = 0
 	for node in buildings:
 		var building := node as Building
-		if building != null and building.data != null:
-			total += building.data.get_population_capacity()
+		if building == null or building.data == null:
+			continue
+		var capacity: int = building.data.get_population_capacity()
+		if capacity <= 0:
+			continue
+		total += capacity + maxi(bonus_per_building, 0)
 	return total
 
 
@@ -450,12 +516,35 @@ static func workforce_from_population(population: int, share: float) -> int:
 ## `rate_per_minute` anteilig zum Intervall Richtung `capacity` und stoppt exakt
 ## dort. Ist die Kapazität schon erreicht (oder wegen Abriss unterschritten),
 ## bleibt der Wert unverändert – Schrumpfen übernimmt der Kapazitäts-Clamp.
+##
+## `comfortable` ist die Wohnkapazität, `capacity` die Obergrenze samt erlaubter
+## Überbelegung (HT-164). Oberhalb von `comfortable` läuft der Zuzug nur noch mit
+## `overflow_share` der Rate weiter - Zuzug auch bei voller Auslastung, aber
+## langsamer. Ohne den Skill sind beide Grenzen gleich und `overflow_share` ist
+## 0; dann verhält sich die Funktion wie vorher.
 static func grow_toward(
-	current: float, capacity: float, rate_per_minute: float, interval_seconds: float
+	current: float,
+	capacity: float,
+	rate_per_minute: float,
+	interval_seconds: float,
+	comfortable: float = -1.0,
+	overflow_share: float = 0.0
 ) -> float:
 	if current >= capacity:
 		return current
-	var step: float = rate_per_minute * (interval_seconds / SECONDS_PER_MINUTE)
+
+	var limit: float = comfortable if comfortable >= 0.0 else capacity
+	var rate: float = rate_per_minute
+	if current >= limit:
+		rate *= clampf(overflow_share, 0.0, 1.0)
+		if rate <= 0.0:
+			return current
+
+	var step: float = rate * (interval_seconds / SECONDS_PER_MINUTE)
+	# Nie in einem Schritt über die bequeme Grenze hinaus: sonst spränge ein Tick
+	# mit voller Rate an der Bremse vorbei.
+	if current < limit:
+		return minf(current + step, minf(limit, capacity))
 	return minf(current + step, capacity)
 
 
@@ -486,8 +575,11 @@ static func sum_building_happiness(buildings: Array) -> float:
 ## `TAX_HAPPINESS_REFERENCE_RATE`, darüber linear mit
 ## `TAX_HAPPINESS_MALUS_PER_RATE`. Nie negativ – niedrige Steuern geben keinen
 ## Happiness-Bonus, sie beschleunigen nur den Zuzug (`tax_growth_factor`).
-static func tax_happiness_malus(tax_rate: float) -> float:
-	return maxf(0.0, tax_rate - TAX_HAPPINESS_REFERENCE_RATE) * TAX_HAPPINESS_MALUS_PER_RATE
+## `tolerance` (HT-164, `tax_tolerance_bonus`) verschiebt die freie Spanne nach
+## oben: mit +0.10 bleibt ein Steuersatz bis 20 % ohne Abzug.
+static func tax_happiness_malus(tax_rate: float, tolerance: float = 0.0) -> float:
+	var free_rate: float = TAX_HAPPINESS_REFERENCE_RATE + maxf(tolerance, 0.0)
+	return maxf(0.0, tax_rate - free_rate) * TAX_HAPPINESS_MALUS_PER_RATE
 
 
 ## Happiness-Abzug durch Wohnraummangel (HT-E9): 0 unterhalb von
@@ -519,7 +611,12 @@ static func compute_happiness(
 ##  - <= `HAPPINESS_STAGNATION_THRESHOLD` -> 0.0 (die Bevölkerung stagniert)
 ##  - dort bis `HAPPINESS_GROWTH_REFERENCE` -> Rampe 0.0 .. 1.0
 ##  - darüber bis `GameState.MAX_HAPPINESS` -> Rampe 1.0 .. `HAPPINESS_GROWTH_FACTOR_MAX`
-static func happiness_growth_factor(happiness: float) -> float:
+## `tolerance` (HT-164, `growth_happiness_tolerance`) rechnet den Zuzug so, als
+## wäre die Bevölkerung um so viele Punkte zufriedener - die erste
+## Unzufriedenheitsstufe wird also übersprungen. Die Zufriedenheit selbst ändert
+## sich dadurch nicht, nur ihre Wirkung auf den Zuzug.
+static func happiness_growth_factor(happiness: float, tolerance: float = 0.0) -> float:
+	happiness = minf(happiness + maxf(tolerance, 0.0), GameState.MAX_HAPPINESS)
 	if happiness <= HAPPINESS_STAGNATION_THRESHOLD:
 		return 0.0
 	if happiness < HAPPINESS_GROWTH_REFERENCE:

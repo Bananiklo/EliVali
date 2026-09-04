@@ -55,6 +55,30 @@ const COLOR_WARNING: Color = Color(1.0, 0.624, 0.039)
 ## Trennlinien und feine Rahmen.
 const COLOR_BORDER: Color = Color(1.0, 1.0, 1.0, 0.10)
 
+# --- Ast-Farben des Skill-Baums (HT-160) ------------------------------------
+# Vier Äste plus Bau sahen bisher alle gleich aus - eine graue Kartenmenge, in
+# der man den eigenen Weg nicht wiederfindet. Jeder Ast bekommt deshalb eine
+# eigene Farbe aus der iOS-Systempalette; sie taucht am Reiter, am Kartenrand
+# und an der Kante auf, damit Zugehörigkeit ohne Lesen erkennbar ist.
+#
+# Die Zuordnung steht hier und nicht im Skill-Tree-Code: Farbe ist ein Token,
+# kein Bildschirm-Detail. Welche Äste es gibt, sagen weiterhin die Daten
+# (`SkillData.branch`) - ein Ast ohne Eintrag bekommt `COLOR_TEXT_MUTED`.
+const COLOR_BRANCH_KNOWLEDGE: Color = Color(0.039, 0.518, 1.0)
+const COLOR_BRANCH_ECONOMY: Color = Color(1.0, 0.800, 0.039)
+const COLOR_BRANCH_POPULATION: Color = Color(0.188, 0.820, 0.847)
+const COLOR_BRANCH_STATE: Color = Color(0.686, 0.322, 0.871)
+const COLOR_BRANCH_BUILD: Color = Color(1.0, 0.584, 0.0)
+
+## Ast-Schlüssel (`SkillData.branch`) -> Farbe.
+const COLOR_BRANCH: Dictionary = {
+	&"knowledge": COLOR_BRANCH_KNOWLEDGE,
+	&"economy": COLOR_BRANCH_ECONOMY,
+	&"population": COLOR_BRANCH_POPULATION,
+	&"state": COLOR_BRANCH_STATE,
+	&"build": COLOR_BRANCH_BUILD,
+}
+
 # --- Glas ------------------------------------------------------------------
 # Alles, was frei über der 3D-Welt schwebt (HUD-Chips, Icon-Buttons,
 # Bau-Karten, Benachrichtigungen), steht auf einer dieser beiden Flächen statt
@@ -128,6 +152,12 @@ const TOUCH_MIN: int = 48
 const ANIM_FAST: float = 0.12
 ## Standard-Übergang (Panels ein-/ausblenden).
 const ANIM_MED: float = 0.20
+
+
+## Farbe eines Skill-Baum-Astes (HT-160). Ein Ast ohne eigene Farbe bekommt die
+## gedämpfte Textfarbe - er verschwindet dadurch nicht, hebt sich nur nicht ab.
+static func branch_color(branch: StringName) -> Color:
+	return COLOR_BRANCH.get(branch, COLOR_TEXT_MUTED)
 
 
 ## Die fünf Kernfarben in Rollen-Reihenfolge. Nur für Tests / Debug-Ausgaben.

@@ -82,20 +82,29 @@ func _process(_delta: float) -> bool:
 	if _frames < 2:
 		return false # eine Runde, damit alle `_ready` durch sind
 
-	_collect_nodes()
-	_test_hud_values()
-	_test_rate_strip()
-	_test_build_menu()
-	_test_placement_flow()
-	_test_building_panel()
-	_test_context_menu()
-	_test_tax_panel()
+	if _frames == 2:
+		_collect_nodes()
+		_test_hud_values()
+		_test_rate_strip()
+		_test_build_menu()
+		_test_placement_flow()
+		_test_building_panel()
+		_test_context_menu()
+		_test_tax_panel()
+		_test_leaderboard_panel()
+		_test_offline_report()
+		_test_achievement_panel()
+		_test_toasts()
+		_test_safe_area()
+
+		# Der Skill-Tree wird hier nur geoeffnet. Ein Overlay wird erst
+		# ausgelegt, wenn es sichtbar ist - seine Zeichenflaeche bekommt ihre
+		# Groesse also erst im naechsten Frame, und ohne die laesst sich
+		# "passt der Baum hinein?" (HT-161) nicht pruefen.
+		_open_skill_tree()
+		return false
+
 	_test_skill_tree()
-	_test_leaderboard_panel()
-	_test_offline_report()
-	_test_achievement_panel()
-	_test_toasts()
-	_test_safe_area()
 
 	if _failures == 0:
 		print("GameUiTest: alle Checks bestanden.")
@@ -154,6 +163,18 @@ func _test_ui_format() -> void:
 		"skill_effect Wissen"
 	)
 	_check_text(UiFormat.skill_effect(&"unbekannt", 1.0), "", "skill_effect unbekannter Schluessel")
+	_check_text(
+		UiFormat.skill_effect(&"build_cost_multiplier", -0.1), "−10 % Baukosten",
+		"skill_effect Kostensenkung"
+	)
+	_check_text(
+		UiFormat.skill_effect(&"housing_bonus_per_house", 1.0), "+1 Wohnraum je Wohngebäude",
+		"skill_effect absolute Zahl"
+	)
+	_check_text(
+		UiFormat.skill_effect(&"capacity_free_building", 1.0), "",
+		"skill_effect ohne Zahl-Aussage"
+	)
 
 	# Dauer für den Offline-Bericht (HT-94): grob, aber nie falsch gerundet.
 	_check_text(UiFormat.duration(0.0), "0 s", "duration(0)")
@@ -590,6 +611,23 @@ func _test_tax_panel() -> void:
 	_game_state.tax_rate = GameState.START_TAX_RATE
 
 
+## Drueckt einen Knopf im Skill-Tree, falls es ihn gibt.
+func _press(skill_tree: SkillTreeUI, button_name: String) -> void:
+	var button := skill_tree.find_child(button_name, true, false) as Button
+	if button != null:
+		button.pressed.emit()
+
+
+## Oeffnet den Skill-Tree einen Frame vor den eigentlichen Pruefungen.
+func _open_skill_tree() -> void:
+	var skill_tree := root.get_node("SkillTree") as SkillTreeUI
+	if skill_tree == null:
+		return
+	_check(not skill_tree.visible, "der Skill-Tree startet geschlossen")
+	skill_tree.open()
+	_check(skill_tree.visible, "der Skill-Tree oeffnet")
+
+
 ## Der Skill-Tree zeigt jede Karte mit ihrem Status und kauft über den Manager.
 func _test_skill_tree() -> void:
 	var skill_tree := root.get_node("SkillTree") as SkillTreeUI
@@ -598,9 +636,10 @@ func _test_skill_tree() -> void:
 	if skill_tree == null or skills == null:
 		return
 
-	_check(not skill_tree.visible, "der Skill-Tree startet geschlossen")
-	skill_tree.open()
-	_check(skill_tree.visible, "der Skill-Tree oeffnet")
+	# Bekannter Ausgangszustand: Reiter und Filter kommen aus den `Settings` und
+	# haengen sonst am Ergebnis des vorigen Laufs.
+	_press(skill_tree, "Tab_all")
+	_press(skill_tree, "Filter_%d" % int(SkillTreeUI.Filter.ALL))
 
 	var all := skills.get_all()
 	_check(all.size() > 0, "es gibt Skills")
@@ -627,7 +666,8 @@ func _test_skill_tree() -> void:
 	_check(buy.disabled and buy.text == "Gekauft", "gekaufte Karte zeigt ihren Zustand")
 
 	_test_skill_tree_layout(skill_tree, skills)
-	_test_skill_tree_zoom(skill_tree)
+	_test_skill_tree_navigation(skill_tree)
+	_test_skill_tree_tabs(skill_tree, skills)
 	_test_skill_tree_states(skill_tree, skills)
 
 	skill_tree.close()
@@ -697,8 +737,9 @@ func _test_skill_tree_layout(skill_tree: SkillTreeUI, skills: SkillLedger) -> vo
 		_check(edges.size.x > 0.0 and edges.size.y > 0.0, "sie ist auf den Baum aufgespannt")
 
 
-## Zoom (HT-143): geklemmt an beiden Enden, die Buttons gehen beide Wege.
-func _test_skill_tree_zoom(skill_tree: SkillTreeUI) -> void:
+## Navigation (HT-161): Zoom geklemmt, Einpassen holt den ganzen Baum auf den
+## Bildschirm, und die Karten schalten bei kleinem Zoom auf die Übersicht um.
+func _test_skill_tree_navigation(skill_tree: SkillTreeUI) -> void:
 	skill_tree.set_zoom(1.0)
 	_check(is_equal_approx(skill_tree.get_zoom(), 1.0), "Zoom laesst sich setzen")
 
@@ -713,41 +754,114 @@ func _test_skill_tree_zoom(skill_tree: SkillTreeUI) -> void:
 		"nach unten geklemmt (ist %.2f)" % skill_tree.get_zoom()
 	)
 
-	skill_tree.set_zoom(1.0)
-	var zoom_in := skill_tree.find_child("ZoomInButton", true, false) as Button
-	var zoom_out := skill_tree.find_child("ZoomOutButton", true, false) as Button
-	_check(zoom_in != null and zoom_out != null, "beide Zoom-Buttons vorhanden")
-	if zoom_in == null or zoom_out == null:
+	# Der Einpassen-Knopf holt den ganzen Baum zurueck auf den Bildschirm.
+	var fit_button := skill_tree.find_child("FitButton", true, false) as Button
+	_check(fit_button != null, "der Einpassen-Knopf ist da")
+	var viewport := skill_tree.find_child("TreeViewport", true, false) as Control
+	_check(viewport != null, "die Zeichenflaeche ist da")
+	if fit_button == null or viewport == null:
 		return
+
+	_check(viewport.clip_contents, "die Zeichenflaeche schneidet zu")
+
+	skill_tree.set_zoom(SkillTreeUI.MAX_ZOOM)
+	fit_button.pressed.emit()
+	var bounds: Rect2 = skill_tree.visible_bounds()
+	var zoom: float = skill_tree.get_zoom()
 	_check(
-		zoom_in.custom_minimum_size.y >= UiTokens.TOUCH_MIN,
-		"die Zoom-Buttons haben Touch-Groesse"
+		bounds.size.x * zoom <= viewport.size.x + 1.0
+		and bounds.size.y * zoom <= viewport.size.y + 1.0,
+		"nach dem Einpassen passt der Baum in die Flaeche (%.0fx%.0f in %.0fx%.0f)"
+			% [bounds.size.x * zoom, bounds.size.y * zoom, viewport.size.x, viewport.size.y]
 	)
 
-	zoom_in.pressed.emit()
-	_check(skill_tree.get_zoom() > 1.0, "der Plus-Button vergroessert")
-	zoom_out.pressed.emit()
-	zoom_out.pressed.emit()
-	_check(skill_tree.get_zoom() < 1.0, "der Minus-Button verkleinert")
+	# Auf jedem der geforderten Seitenverhaeltnisse passt der Baum hinein.
+	for ratio in [Vector2(4, 3), Vector2(16, 9), Vector2(19.5, 9), Vector2(20, 9)]:
+		var available := Vector2(1000.0, 1000.0 * ratio.y / ratio.x)
+		var fitted: float = SkillTreeUI.fit_zoom(
+			bounds.size, available, SkillTreeUI.MIN_ZOOM, SkillTreeUI.MAX_ZOOM
+		)
+		_check(
+			bounds.size.x * fitted <= available.x + 1.0
+			and bounds.size.y * fitted <= available.y + 1.0,
+			"eingepasst auf %.1f:%.0f" % [ratio.x, ratio.y]
+		)
 
-	# Die skalierte Ebene darf nicht direkt im ScrollContainer haengen: ein
-	# `Container` setzt Rotation und Skalierung seiner **direkten** Kinder bei
-	# jedem Layout-Durchlauf zurueck – der Zoom waere beim naechsten Frame weg.
-	var zoom_root := skill_tree.find_child("ZoomRoot", true, false) as Control
-	var scroll := skill_tree.find_child("TreeScroll", true, false) as ScrollContainer
-	_check(zoom_root != null and scroll != null, "Zoom-Ebene und Scrollbereich vorhanden")
-	if zoom_root != null and scroll != null:
-		_check(
-			zoom_root.get_parent() != scroll,
-			"die Zoom-Ebene haengt nicht direkt im ScrollContainer"
-		)
-		_check(
-			is_equal_approx(zoom_root.scale.x, skill_tree.get_zoom()),
-			"die Skalierung der Zoom-Ebene entspricht dem Zoom (%.2f vs %.2f)"
-				% [zoom_root.scale.x, skill_tree.get_zoom()]
-		)
+	# Bei kleinem Zoom bleibt nur noch Icon, Name und Ast-Farbe stehen (HT-161).
+	var card := skill_tree.find_child("Card_research_basics", true, false) as SkillCard
+	if card != null:
+		var buy := card.find_child("BuyButton", true, false) as Button
+		skill_tree.set_zoom(SkillTreeUI.MIN_ZOOM)
+		_check(buy != null and not buy.visible, "bei kleinem Zoom verschwindet der Kaufen-Knopf")
+		skill_tree.set_zoom(1.0)
+		_check(buy != null and buy.visible, "bei vollem Zoom ist er wieder da")
 
 	skill_tree.set_zoom(1.0)
+
+
+## Reiter, Filter und Empfehlung (HT-160 / HT-163).
+func _test_skill_tree_tabs(skill_tree: SkillTreeUI, skills: SkillLedger) -> void:
+	# Je Ast ein Reiter, dazu die Gesamtsicht - und die Aeste kommen aus den Daten.
+	var all_tab := skill_tree.find_child("Tab_all", true, false) as Button
+	_check(all_tab != null, "der Reiter 'Alle' ist da")
+	for branch in skills.get_branches():
+		var tab := skill_tree.find_child("Tab_%s" % branch, true, false) as Button
+		_check(tab != null, "Reiter fuer den Ast '%s'" % branch)
+		if tab != null:
+			_check(
+				tab.text.contains("/"),
+				"der Reiter '%s' zaehlt gekauft/gesamt (ist '%s')" % [branch, tab.text]
+			)
+
+	# Ein Ast-Reiter zeigt nur seine eigenen Karten.
+	var knowledge_tab := skill_tree.find_child("Tab_knowledge", true, false) as Button
+	if knowledge_tab != null:
+		knowledge_tab.pressed.emit()
+		var foreign := skill_tree.find_child("Card_trade_efficiency", true, false) as SkillCard
+		var own := skill_tree.find_child("Card_research_basics", true, false) as SkillCard
+		_check(own != null and own.visible, "der Wissens-Reiter zeigt seine eigenen Karten")
+		_check(foreign != null and not foreign.visible, "und keine aus anderen Aesten")
+
+	# Zurueck auf die Gesamtsicht.
+	if all_tab != null:
+		all_tab.pressed.emit()
+		var foreign := skill_tree.find_child("Card_trade_efficiency", true, false) as SkillCard
+		_check(foreign != null and foreign.visible, "'Alle' zeigt wieder alles")
+
+	# Der Filter 'nur bezahlbar' laesst nur kaufbare Karten stehen.
+	var affordable_filter := skill_tree.find_child(
+		"Filter_%d" % int(SkillTreeUI.Filter.AFFORDABLE), true, false
+	) as Button
+	_check(affordable_filter != null, "der Filter 'Nur bezahlbar' ist da")
+	if affordable_filter != null:
+		affordable_filter.pressed.emit()
+		var wrong: int = 0
+		for data in skills.get_all():
+			var card := skill_tree.find_child("Card_%s" % data.id, true, false) as SkillCard
+			if card == null:
+				continue
+			var purchasable: bool = (
+				skills.get_status(data.id) == SkillLedger.Status.PURCHASABLE
+			)
+			if card.visible != purchasable:
+				wrong += 1
+		_check(wrong == 0, "der Filter laesst genau die bezahlbaren stehen (%d falsch)" % wrong)
+
+		var all_filter := skill_tree.find_child(
+			"Filter_%d" % int(SkillTreeUI.Filter.ALL), true, false
+		) as Button
+		if all_filter != null:
+			all_filter.pressed.emit()
+
+	# Die Empfehlung nennt einen Skill, den es wirklich gibt.
+	var suggestion: Dictionary = skills.recommendation()
+	var id: StringName = StringName(suggestion.get("id", &""))
+	_check(id == &"" or skills.get_data(id) != null, "die Empfehlung nennt einen bekannten Skill")
+	if id != &"":
+		_check(
+			not skills.is_purchased(id) and skills.requirements_met(id),
+			"und einen, der ueberhaupt offen ist"
+		)
 
 
 ## Die Karte zeigt die neuen Zustände: Ausschluss mit Grund (HT-141) und ein

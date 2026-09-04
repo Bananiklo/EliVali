@@ -92,6 +92,11 @@ var knowledge_multiplier: float = 1.0
 @onready var _game_state: GameState = get_node("/root/GameManager")
 @onready var _grid: GridState = get_node("/root/GridManager")
 
+# Der SkillManager (Autoload-Name "SkillManager") als einzige Quelle der aktiven
+# Skill-Modifikatoren (HT-165). Aufgeschoben verbunden: er steht in der
+# Autoload-Reihenfolge hinter diesem Manager.
+var _skills: SkillLedger = null
+
 var _tick_timer: Timer
 
 # --- Staatslevel (HT-E15) --------------------------------------------------
@@ -136,10 +141,36 @@ func _ready() -> void:
 	add_child(_tick_timer)
 	_tick_timer.timeout.connect(_on_knowledge_tick)
 
+	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
+	_connect_skills.call_deferred()
+
 
 ## Wissen, Geld oder Bevölkerung haben sich geändert – das kann eine
 ## Level-Bedingung erfüllen (HT-E15). Die Gebäude-Bedingung liegt gecacht vor,
 ## daher genügt hier die reine Neuprüfung.
+# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+
+## Verbindet sich mit dem `SkillManager` und leitet einmal mit dessen Effekten
+## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
+func _connect_skills() -> void:
+	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
+	if _skills == null:
+		return
+	_skills.effect_changed.connect(_on_effect_changed)
+	_refresh_from_grid()
+
+
+## Ein Skill ist wirksam geworden: Wissensrate, Staatskapazität und die
+## Level-Schwellen können sich alle drei verschoben haben.
+func _on_effect_changed(_effect_type: StringName) -> void:
+	_refresh_from_grid()
+
+
+## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+func _effect(effect_type: StringName, target: StringName = &"") -> float:
+	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+
+
 func _on_progress_stat_changed(_value: Variant) -> void:
 	_recompute_state_level()
 
@@ -219,9 +250,14 @@ func _refresh_from_grid() -> void:
 ## damit der Wert nie von der Gebäudeliste abdriftet.
 func _recompute_knowledge_per_minute() -> void:
 	var total: float = (
-		sum_knowledge(_grid.get_all_buildings())
+		(
+			sum_knowledge(_grid.get_all_buildings())
+			* population_knowledge_factor(_game_state.population)
+			+ civic_knowledge(
+				_game_state.population, _effect(SkillEffects.KNOWLEDGE_FROM_POPULATION)
+			)
+		)
 		* knowledge_multiplier
-		* population_knowledge_factor(_game_state.population)
 	)
 	if is_equal_approx(total, knowledge_per_minute):
 		return
@@ -245,7 +281,10 @@ func _on_knowledge_tick() -> void:
 func _recompute_state_capacity() -> void:
 	var buildings: Array = _grid.get_all_buildings()
 	_game_state.state_capacity_used = sum_capacity_cost(buildings)
-	_game_state.state_capacity_max = sum_capacity_supply(buildings)
+	_game_state.state_capacity_max = int(
+		float(sum_capacity_supply(buildings))
+		* (1.0 + _effect(SkillEffects.STATE_CAPACITY_MULTIPLIER))
+	)
 
 
 ## Passt ein zusätzlicher Verbrauch von `additional_cost` noch in die freie
@@ -306,7 +345,8 @@ func _recompute_state_level() -> void:
 		_game_state.population,
 		_game_state.money,
 		_game_state.knowledge,
-		_building_counts
+		_building_counts,
+		1.0 + _effect(SkillEffects.LEVEL_THRESHOLD_MULTIPLIER)
 	)
 	if target <= _game_state.state_level:
 		return
@@ -346,6 +386,19 @@ static func sum_knowledge(buildings: Array) -> float:
 
 ## Anteiliges Wissen, das eine Minutenrate in `interval_seconds` abwirft
 ## (gleiches Muster wie `EconomyLedger.tick_earnings`).
+## Wissen pro Minute, das die Bevölkerung selbst erzeugt (HT-164,
+## `knowledge_from_population`): `per_capita` je Einwohner. Ohne den Skill exakt
+## 0 - Wissen kommt dann weiterhin nur aus Bildungsgebäuden.
+##
+## Bewusst **nicht** über `population_knowledge_factor` geführt: der Faktor
+## beschreibt, wie gut eine Bevölkerung vorhandene Schulen ausnutzt. Dieser Skill
+## macht die Bevölkerung selbst zur Quelle, das ist eine andere Aussage.
+static func civic_knowledge(population: int, per_capita: float) -> float:
+	if per_capita <= 0.0 or population <= 0:
+		return 0.0
+	return float(population) * per_capita
+
+
 static func tick_knowledge(rate_per_minute: float, interval_seconds: float) -> float:
 	return rate_per_minute * (interval_seconds / SECONDS_PER_MINUTE)
 
@@ -369,14 +422,17 @@ static func population_knowledge_factor(population: int) -> float:
 	return lerpf(1.0, KNOWLEDGE_POPULATION_FACTOR_MAX, t)
 
 
-## Summe der `state_capacity_cost`-Werte einer Gebäudeliste (HT-45/#61). Knoten,
+## Summe der Kapazitätskosten einer Gebäudeliste (HT-45/#61). Sie kommen über
+## `BuildingCosts`, weil ein Skill einen ganzen Gebäudetyp davon befreien kann
+## (HT-165) – diese Funktion bleibt trotzdem statisch: `BuildingCosts` holt sich
+## den `SkillManager` selbst und liefert ohne ihn die Listenwerte. Knoten,
 ## die kein `Building` sind oder keine `BuildingData` tragen, zählen als 0.
 static func sum_capacity_cost(buildings: Array) -> int:
 	var total: int = 0
 	for node in buildings:
 		var building := node as Building
 		if building != null and building.data != null:
-			total += building.data.get_state_capacity_cost()
+			total += BuildingCosts.capacity_cost(building.data)
 	return total
 
 
@@ -438,14 +494,19 @@ static func count_buildings_by_id(buildings: Array) -> Dictionary:
 
 ## Sind alle Bedingungen einer `LevelData` erfüllt? Reine Prüfung gegen die
 ## übergebenen Werte (kein GameManager-Zugriff), damit sie ohne Autoload testbar ist.
+## `threshold_factor` (HT-164, `level_threshold_multiplier`) senkt die drei
+## Zahl-Schwellen - 0.9 heißt: alle Schwellen 10 % niedriger. Die geforderten
+## **Gebäude** bleiben davon unberührt: ein halbes Rathaus gibt es nicht.
 static func level_requirements_met(
-	data: LevelData, population: int, money: float, knowledge: float, building_counts: Dictionary
+	data: LevelData, population: int, money: float, knowledge: float,
+	building_counts: Dictionary, threshold_factor: float = 1.0
 ) -> bool:
-	if population < data.min_population:
+	var factor: float = maxf(threshold_factor, 0.0)
+	if float(population) < float(data.min_population) * factor:
 		return false
-	if money < data.min_money:
+	if money < data.min_money * factor:
 		return false
-	if knowledge < data.min_knowledge:
+	if knowledge < data.min_knowledge * factor:
 		return false
 	for id in data.required_buildings:
 		if int(building_counts.get(id, 0)) < int(data.required_buildings[id]):
@@ -459,13 +520,15 @@ static func level_requirements_met(
 ## Bedingungen erfüllt sind. Eine Lücke stoppt den Aufstieg.
 static func highest_reached_level(
 	base: int, levels: Array, population: int, money: float, knowledge: float,
-	building_counts: Dictionary
+	building_counts: Dictionary, threshold_factor: float = 1.0
 ) -> int:
 	var reached: int = base
 	for data in levels:
 		if data.level != reached + 1:
 			continue
-		if level_requirements_met(data, population, money, knowledge, building_counts):
+		if level_requirements_met(
+			data, population, money, knowledge, building_counts, threshold_factor
+		):
 			reached = data.level
 	return reached
 

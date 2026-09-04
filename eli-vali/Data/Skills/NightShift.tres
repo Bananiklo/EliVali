@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"night_shift"
+display_name = "Nachtschicht"
+branch = &"economy"
+sort_order = 22
+description = "Der Ertrag während der Abwesenheit steigt um 25 %. Schließt die Steuerreform aus."
+cost_knowledge = 100.0
+cost_money = 600.0
+effect_type = &"offline_yield_multiplier"
+effect_value = 0.25
+requires = Array[StringName]([&"trade_efficiency"])

@@ -601,11 +601,11 @@ func get_status_for_cell(cell: Vector2i) -> StringName:
 		return PLACEMENT_NO_TARGET
 	if not _grid.is_free(cell):
 		return PLACEMENT_OCCUPIED
-	if _placement_data.unlock_level > _game_state.state_level:
+	if BuildingCosts.unlock_level(_placement_data) > _game_state.state_level:
 		return PLACEMENT_LOCKED
-	if not _economy.can_afford(_placement_data.get_cost()):
+	if not _economy.can_afford(BuildingCosts.build_cost(_placement_data)):
 		return PLACEMENT_NO_MONEY
-	if not _progression.has_capacity_for(_placement_data.get_state_capacity_cost()):
+	if not _progression.has_capacity_for(BuildingCosts.capacity_cost(_placement_data)):
 		return PLACEMENT_NO_CAPACITY
 	return PLACEMENT_OK
 
@@ -638,7 +638,7 @@ func confirm_placement() -> bool:
 
 	# Erst nach erfolgreicher Belegung abbuchen; die Prüfung oben stellt sicher,
 	# dass das Geld reicht.
-	_economy.spend(_placement_data.get_cost())
+	_economy.spend(BuildingCosts.build_cost(_placement_data))
 
 	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
@@ -806,13 +806,19 @@ func _notify_placement_blocked(status: StringName) -> void:
 		PLACEMENT_OCCUPIED:
 			_toast.show_message("Dieses Feld ist schon belegt")
 		PLACEMENT_LOCKED:
-			_toast.show_message("%s braucht Staatslevel %d" % [name_text, _placement_data.unlock_level])
+			_toast.show_message(
+				"%s braucht Staatslevel %d"
+					% [name_text, BuildingCosts.unlock_level(_placement_data)]
+			)
 		PLACEMENT_NO_MONEY:
-			_toast.show_message("Nicht genug Geld für %s (%.0f)" % [name_text, _placement_data.get_cost()])
+			_toast.show_message(
+				"Nicht genug Geld für %s (%.0f)"
+					% [name_text, BuildingCosts.build_cost(_placement_data)]
+			)
 		PLACEMENT_NO_CAPACITY:
 			_toast.show_message(
 				"Nicht genug Staatskapazität für %s (%d)"
-				% [name_text, _placement_data.get_state_capacity_cost()]
+				% [name_text, BuildingCosts.capacity_cost(_placement_data)]
 			)
 		_:
 			_toast.show_message("Zuerst ein freies Feld antippen")
@@ -850,8 +856,9 @@ func get_selected_building() -> Building:
 
 # --- Abreißen (HT-68) -----------------------------------------------------
 
-## Reißt das ausgewählte Gebäude ab und erstattet `refund_ratio` der Baukosten.
-## Einzigartige Gebäude (Rathaus, HT-E17) prallen mit Hinweis ab.
+## Reißt das ausgewählte Gebäude ab und erstattet `refund_ratio` der Baukosten –
+## zuzüglich der Skill-Boni, die `BuildingCosts.refund_ratio()` daraufschlägt
+## (HT-165). Einzigartige Gebäude (Rathaus, HT-E17) prallen mit Hinweis ab.
 func demolish_selected() -> bool:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
 		return false
@@ -862,7 +869,7 @@ func demolish_selected() -> bool:
 			_toast.show_message("%s kann nicht abgerissen werden" % building.data.display_name)
 		return false
 
-	var refund := _building_cost(_selected_building) * refund_ratio
+	var refund := _building_cost(_selected_building) * BuildingCosts.refund_ratio(refund_ratio)
 	_economy.earn(refund)
 
 	_grid.free_cell(_selected_cell)
@@ -893,7 +900,7 @@ func upgrade_selected() -> bool:
 		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.effective_max_level()])
 		return false
 
-	var price := data.get_next_upgrade_cost()
+	var price := BuildingCosts.upgrade_cost(data)
 	if not _economy.can_afford(price):
 		_notify("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
 		return false
@@ -915,12 +922,14 @@ func _notify(message: String) -> void:
 		_toast.show_message(message)
 
 
-## Baukosten eines Gebäudes (aus seiner `BuildingData`). Grundlage für die
-## Abriss-Erstattung über den `EconomyManager` (HT-E6).
+## Baukosten eines Gebäudes (aus seiner `BuildingData`, mit den aktiven
+## Skill-Effekten). Grundlage für die Abriss-Erstattung über den
+## `EconomyManager` (HT-E6).
 func _building_cost(building: Node) -> float:
-	if building is Building:
-		return (building as Building).get_cost()
-	return 0.0
+	var node := building as Building
+	if node == null:
+		return 0.0
+	return BuildingCosts.build_cost(node.data)
 
 
 # --- Marker-Aufbau ----------------------------------------------------

@@ -24,6 +24,20 @@ class_name SkillLedger
 ##    wird der **absolute** Fertigstellungs-Zeitpunkt, darum laufen Projekte
 ##    auch weiter, während das Spiel geschlossen ist (offline-tauglich, HT-92).
 ##
+## Ab HT-E41 trägt der Baum Effekte, die weit über die drei Start-Multiplikatoren
+## hinausgehen (Baukosten, Kapazität, Forschungstempo, Nachbarschaftsweite …):
+##  - **Effekt-Katalog (HT-165)**: welche `effect_type`-Schlüssel es gibt, steht
+##    in `SkillEffects`. Ein unbekannter Schlüssel warnt beim Anwenden, statt
+##    still wirkungslos zu bleiben.
+##  - **Eine Quelle der Modifikatoren (HT-165)**: dieser Manager hält die Summen
+##    (`effect_total()`, `effect_multiplier()`, `has_effect()`); die Fach-Manager
+##    **fragen** ihn und rechnen nicht selbst mit. Die drei ältesten Effekte
+##    behalten zusätzlich ihren Push-Weg (`set_income_multiplier()` & Co.) – dort
+##    ist der Manager-Wert nur ein Zwischenspeicher derselben Summe.
+##  - **Kostenkurve (HT-166)**: Kosten und Laufzeit hängen allein an der Tiefe im
+##    Baum. `cost_knowledge_for_depth()` & Co. sind die Formel, `SkillBalanceTest`
+##    hält die `.tres` dagegen – kein Skill wird mehr einzeln geraten.
+##
 ## Die Klasse heißt bewusst anders als der Autoload (gleiches Muster wie
 ## GameState/GameManager), damit andere Systeme sie typisiert über
 ## `get_node("/root/SkillManager") as SkillLedger` ansprechen können.
@@ -34,7 +48,92 @@ const SKILLS_DIR: String = "res://Data/Skills"
 ## Anzeige-Reihenfolge der Äste (HT-140). Bewusst hier und nicht als Zahl in
 ## jeder `.tres`: die Reihenfolge ist eine Eigenschaft des Baums, nicht des
 ## einzelnen Skills. Ein unbekannter Ast landet hinten, alphabetisch.
-const BRANCH_ORDER: Array[StringName] = [&"knowledge", &"economy", &"population", &"state"]
+const BRANCH_ORDER: Array[StringName] = [
+	&"knowledge", &"economy", &"population", &"state", &"build"
+]
+
+## Anzeigename je Ast (HT-160). Hier und nicht in der UI, damit ein Reiter nicht
+## davon abhängt, dass jemand eine zweite Liste pflegt. Ein Ast ohne Eintrag
+## zeigt seinen Schlüssel – sichtbar falsch statt unsichtbar fehlend.
+const BRANCH_LABELS: Dictionary = {
+	&"knowledge": "Wissen",
+	&"economy": "Wirtschaft",
+	&"population": "Bevölkerung",
+	&"state": "Staat",
+	&"build": "Bau",
+}
+
+## Icon-Schlüssel je Ast (HT-160), aus dem Satz in `Assets/Icons/`. Steht neben
+## dem Label, weil beides dasselbe beschreibt: die Identität eines Astes. Die
+## Farbe dazu liegt bei den Tokens (`UiTokens.branch_color`), weil Farbe im
+## ganzen Spiel von dort kommt.
+const BRANCH_ICONS: Dictionary = {
+	&"knowledge": &"knowledge",
+	&"economy": &"money",
+	&"population": &"population",
+	&"state": &"state_level",
+	&"build": &"house",
+}
+
+# --- Kostenkurve & Laufzeiten (HT-166) --------------------------------------
+# Eine Regel statt 35 Einzelmeinungen: Kosten und Laufzeit eines Skills hängen
+# allein an seiner Tiefe im Baum (`depth_of`). Wer einen Skill hinzufügt, sucht
+# sich also keinen Preis aus – er wählt eine Tiefe. `SkillBalanceTest` prüft
+# jede `.tres` gegen genau diese Tabelle.
+
+## Wissenskosten der ersten Stufe. Bemessen an der frühen Wissensrate: ein Staat
+## mit zwei Schulen macht rund 14 Wissen/min, der erste Skill ist damit nach
+## etwa drei Minuten erreichbar (siehe `Docs/Systeme.md`, Balancing-Tabelle).
+const COST_KNOWLEDGE_BASE: float = 40.0
+
+## Wachstum der Wissenskosten je Stufe. 2.4 heißt: jede Stufe kostet etwa das
+## 2,4-fache der vorigen – der Baum bleibt bis zum Schluss ein Ziel, ohne dass
+## die letzte Stufe unerreichbar wird.
+const COST_KNOWLEDGE_GROWTH: float = 2.4
+
+## Geldkosten als Vielfaches der Wissenskosten. Die erste Stufe ist bewusst
+## gratis: Geld ist am Anfang das knappere Gut und gehört in Gebäude.
+const COST_MONEY_PER_KNOWLEDGE: float = 6.0
+
+## Ab dieser Tiefe kostet ein Skill zusätzlich Geld (darunter nur Wissen).
+const COST_MONEY_FROM_DEPTH: int = 1
+
+## Ab dieser Tiefe wird aus dem Kauf ein Forschungsprojekt mit Laufzeit
+## (HT-142). Früher wäre es eine Bremse ohne Aussage – der Spieler soll die
+## ersten Stufen im Fluss kaufen können.
+const RESEARCH_FROM_DEPTH: int = 3
+
+## Laufzeit der ersten wartenden Stufe in Sekunden, und was jede weitere
+## draufsetzt. Bewusst gedeckelt: keine Laufzeit darf eine Sitzung leer laufen
+## lassen.
+const RESEARCH_SECONDS_BASE: float = 180.0
+const RESEARCH_SECONDS_PER_DEPTH: float = 120.0
+const RESEARCH_SECONDS_MAX: float = 420.0
+
+## Auf wie viel die Forschungszeit höchstens gedrückt werden kann (Anteil der
+## Grundlaufzeit). Ohne die Grenze könnte eine Kette aus Tempo-Skills die
+## Laufzeit auf null bringen und die Forschungsprojekte entwerten.
+const RESEARCH_TIME_FACTOR_MIN: float = 0.25
+
+# --- Empfehlung (HT-163) -----------------------------------------------------
+# Ein Baum mit 35 Karten braucht einen Einstiegspunkt. Die Regel dafür steht
+# hier und nicht in der UI: sie ist eine Spielaussage ("das fehlt deinem Staat
+# gerade am meisten"), keine Darstellungsfrage - und so ohne Szene testbar.
+
+## Richtwert je Ast: die Rate, bei der ein Kennwert als "in Ordnung" gilt.
+## Verglichen wird nicht absolut (Geld und Einwohner pro Minute sind keine
+## vergleichbaren Zahlen), sondern jeder Kennwert als Anteil seines Richtwerts -
+## der kleinste Anteil ist der schwächste Kennwert.
+const RECOMMENDATION_REFERENCE: Dictionary = {
+	&"economy": 120.0,
+	&"knowledge": 30.0,
+	&"population": 6.0,
+}
+
+## Gleichzeitig laufende Forschungsprojekte ohne Skill (HT-164: ein Skill hebt
+## das auf zwei). Ein Projekt nach dem anderen ist die Voreinstellung – sonst
+## wäre die Laufzeit keine Entscheidung, sondern nur eine Verzögerung.
+const RESEARCH_SLOTS_BASE: int = 1
 
 ## Abstand zwischen zwei Fortschritts-Prüfungen laufender Forschungsprojekte
 ## (Sekunden, HT-142). Kleiner = flüssigerer Balken, größer = weniger
@@ -45,10 +144,11 @@ const RESEARCH_TICK_SECONDS: float = 1.0
 ## Anzeige-Status eines Skills fürs UI (HT-43, erweitert in HT-141/HT-142).
 ##  - `LOCKED`: Voraussetzung fehlt oder die Kasse reicht nicht.
 ##  - `BLOCKED`: ein gekaufter Skill schließt diesen dauerhaft aus (HT-141).
+##  - `BUSY`: alles erfüllt, aber alle Forschungsplätze sind belegt (HT-164).
 ##  - `PURCHASABLE`: kaufbar – die einzige offene Aktion.
 ##  - `RESEARCHING`: gekauft und bezahlt, läuft noch (HT-142).
 ##  - `PURCHASED`: fertig, Effekt aktiv.
-enum Status { LOCKED, BLOCKED, PURCHASABLE, RESEARCHING, PURCHASED }
+enum Status { LOCKED, BLOCKED, BUSY, PURCHASABLE, RESEARCHING, PURCHASED }
 
 ## Feuert, wenn ein Skill wirksam geworden ist – bei Skills ohne Laufzeit direkt
 ## beim Kauf, bei Forschungsprojekten (HT-142) erst nach Ablauf. Andockpunkt
@@ -59,6 +159,13 @@ signal skill_purchased(id: StringName)
 ## wirksam. Andockpunkt fürs UI, um den Fortschritt anzuzeigen.
 signal research_started(id: StringName)
 
+## Feuert, wenn sich die Summe eines Effekt-Typs geändert hat (HT-165) – beim
+## Wirksamwerden eines Skills und beim Laden eines Spielstands. Andockpunkt für
+## die Fach-Manager, die ihre Kennwerte daraufhin neu ableiten. Bewusst mit dem
+## Schlüssel als Argument, damit ein Manager nur auf seine eigenen Effekte
+## reagieren muss.
+signal effect_changed(effect_type: StringName)
+
 # id (StringName) -> SkillData
 var _by_id: Dictionary = {}
 
@@ -68,8 +175,14 @@ var _ordered: Array[SkillData] = []
 # Menge der bereits gekauften ids (id -> true).
 var _purchased: Dictionary = {}
 
-# Summe der `effect_value` je `effect_type` über alle gekauften Skills.
-# Grundlage der an die Ziel-Manager geschriebenen Multiplikatoren (1.0 + Summe).
+# Summe der `effect_value` je `effect_type` über alle gekauften Skills, nach
+# Ziel getrennt: effect_type -> { effect_target -> Summe }. Der Schlüssel &""
+# steht für „gilt für den ganzen Staat" – nur Effekte wie
+# `cluster_income_bonus` tragen dort einen Gebäude-Typ (HT-165).
+#
+# **Die** Quelle aller aktiven Modifikatoren: die Fach-Manager lesen sie über
+# `effect_total()` / `effect_multiplier()` / `has_effect()`, sie rechnen nicht
+# selbst mit gekauften Skills.
 var _effect_totals: Dictionary = {}
 
 # Laufende Forschungsprojekte (HT-142): id -> Fertigstellungs-Zeitpunkt als
@@ -160,6 +273,30 @@ func get_all() -> Array[SkillData]:
 	return _ordered.duplicate()
 
 
+## Alle Skills eines Astes in Anzeige-Reihenfolge (HT-160). Leerer Ast -> leere
+## Liste; die Zugehörigkeit kommt allein aus `SkillData.branch`.
+func get_branch(branch: StringName) -> Array[SkillData]:
+	var out: Array[SkillData] = []
+	for data in _ordered:
+		if data.branch == branch:
+			out.append(data)
+	return out
+
+
+## Die Äste, die im geladenen Katalog **tatsächlich vorkommen**, in
+## `BRANCH_ORDER`-Reihenfolge (HT-160). Grundlage der Reiter: ein neuer Ast in
+## den Daten bekommt seinen Reiter, ohne dass die UI etwas davon wissen muss.
+func get_branches() -> Array[StringName]:
+	var seen: Dictionary = {}
+	var out: Array[StringName] = []
+	for data in _ordered:
+		if seen.has(data.branch):
+			continue
+		seen[data.branch] = true
+		out.append(data.branch)
+	return out
+
+
 ## Platz jedes Skills im Baum-Raster: id -> `Vector2i(spalte, zeile)` (HT-143).
 ## Bequemer Zugriff auf `layout_slots()` mit dem eigenen Katalog – die UI muss
 ## den nicht kennen.
@@ -167,9 +304,23 @@ func get_layout_slots() -> Dictionary:
 	return layout_slots(_ordered, _by_id)
 
 
+## Dasselbe für eine **Teilmenge** der Skills (HT-160): ein Kategorie-Reiter legt
+## nur seinen eigenen Ast aus. Die Tiefe bleibt dabei die im Gesamtbaum – ein
+## Skill, dessen Voraussetzung in einem anderen Ast liegt, rückt also nicht
+## künstlich nach vorn und behält seinen Platz in der Kette.
+func get_layout_slots_for(skills: Array) -> Dictionary:
+	return layout_slots(skills, _by_id)
+
+
 ## SkillData zu einer id oder `null`, wenn unbekannt.
 func get_data(id: StringName) -> SkillData:
 	return _by_id.get(id) as SkillData
+
+
+## Tiefe eines Skills im Baum (HT-140). Bequemer Zugriff auf `depth_of()` mit
+## dem eigenen Katalog – Aufrufer müssen ihn nicht durchreichen.
+func get_depth(id: StringName) -> int:
+	return depth_of(id, _by_id)
 
 
 ## Ist der Skill bereits gekauft?
@@ -221,12 +372,45 @@ func is_blocked(id: StringName) -> bool:
 
 
 ## Kann `id` jetzt gekauft werden: noch nicht gekauft, nicht laufend, nicht durch
-## eine exklusive Entscheidung gesperrt, Voraussetzungen erfüllt und Ressourcen
-## reichen aus.
+## eine exklusive Entscheidung gesperrt, Voraussetzungen erfüllt, Ressourcen
+## reichen aus – und, falls es ein Forschungsprojekt ist, ist noch ein
+## Forschungsplatz frei (HT-164).
 func can_purchase(id: StringName) -> bool:
 	if is_purchased(id) or is_researching(id) or is_blocked(id):
 		return false
-	return requirements_met(id) and can_afford(id)
+	if not (requirements_met(id) and can_afford(id)):
+		return false
+	return has_free_research_slot(id)
+
+
+## Gleichzeitig mögliche Forschungsprojekte (HT-164): der Sockel plus die
+## Plätze, die gekaufte Skills dazugeben.
+func research_slots() -> int:
+	return RESEARCH_SLOTS_BASE + int(effect_total(SkillEffects.RESEARCH_SLOTS))
+
+
+## Ist für `id` noch ein Forschungsplatz frei? Skills ohne Laufzeit brauchen
+## keinen – sie wirken sofort und belegen nichts.
+func has_free_research_slot(id: StringName) -> bool:
+	var data := get_data(id)
+	if data == null or research_duration(data) <= 0.0:
+		return true
+	return _research.size() < research_slots()
+
+
+## Tatsächliche Laufzeit eines Forschungsprojekts (HT-164): die Grundlaufzeit aus
+## den Daten, gedrückt um `research_time_multiplier` und nie unter
+## `RESEARCH_TIME_FACTOR_MIN` der Grundlaufzeit. Ein Skill ohne Laufzeit bleibt
+## bei 0 – kein Tempo-Skill macht daraus ein Projekt.
+func research_duration(data: SkillData) -> float:
+	if data == null or data.research_time <= 0.0:
+		return 0.0
+	var factor: float = clampf(
+		effect_multiplier(SkillEffects.RESEARCH_TIME_MULTIPLIER),
+		RESEARCH_TIME_FACTOR_MIN,
+		1.0
+	)
+	return data.research_time * factor
 
 
 ## Anzeige-Status eines Skills fürs UI (HT-43/HT-141/HT-142).
@@ -239,6 +423,11 @@ func get_status(id: StringName) -> Status:
 		return Status.BLOCKED
 	if can_purchase(id):
 		return Status.PURCHASABLE
+	# Alles erfüllt und bezahlbar, nur die Forschungsplätze sind belegt: das ist
+	# kein „gesperrt", sondern ein „gleich" – und muss sich auf der Karte auch so
+	# lesen (HT-162).
+	if requirements_met(id) and can_afford(id) and not has_free_research_slot(id):
+		return Status.BUSY
 	return Status.LOCKED
 
 
@@ -260,8 +449,9 @@ func purchase(id: StringName) -> bool:
 		_progression.earn_knowledge(data.cost_knowledge)
 		return false
 
-	if data.research_time > 0.0:
-		_research[id] = Time.get_unix_time_from_system() + data.research_time
+	var duration: float = research_duration(data)
+	if duration > 0.0:
+		_research[id] = Time.get_unix_time_from_system() + duration
 		research_started.emit(id)
 		return true
 
@@ -291,7 +481,7 @@ func research_progress(id: StringName) -> float:
 	var data := get_data(id)
 	if data == null or not _research.has(id):
 		return 0.0
-	return progress_from_remaining(research_remaining_seconds(id), data.research_time)
+	return progress_from_remaining(research_remaining_seconds(id), research_duration(data))
 
 
 ## Prüft alle laufenden Projekte und macht die abgelaufenen wirksam. Öffentlich,
@@ -316,9 +506,21 @@ func _complete_research(id: StringName) -> void:
 	if data == null:
 		return
 	_purchased[id] = true
+	# Erst den Effekt anwenden, dann erstatten: ein Skill, der die Erstattung
+	# selbst einführt, gilt damit schon für sein eigenes Projekt.
 	_apply_effect(data)
+	_refund_research(data)
 	skill_purchased.emit(id)
 	_show_completion_toast(data)
+
+
+## Zahlt einen Teil der Geldkosten eines abgeschlossenen Projekts zurück
+## (HT-164, `research_refund`). Ohne den Skill passiert nichts.
+func _refund_research(data: SkillData) -> void:
+	var share: float = effect_total(SkillEffects.RESEARCH_REFUND)
+	if share <= 0.0 or data.cost_money <= 0.0:
+		return
+	_economy.earn(data.cost_money * share)
 
 
 ## Meldet die Fertigstellung in der Ereignis-Form (HT-71) – ein abgeschlossenes
@@ -370,6 +572,11 @@ func restore_purchased(ids: Array) -> void:
 		_apply_effect(data)
 		skill_purchased.emit(id)
 
+	# Beim Laden können Effekte auch **verschwunden** sein (anderer Spielstand,
+	# neues Spiel). Ein Reset-Signal mit leerem Schlüssel heißt „alles neu
+	# bewerten" – sonst behielte ein Fach-Manager den Wert des vorigen Stands.
+	effect_changed.emit(&"")
+
 
 ## Setzt die laufenden Forschungsprojekte aus einem Spielstand (`SaveManager`,
 ## HT-142). Erwartet id -> Fertigstellungs-Zeitpunkt (Unix-Zeit). **Nach**
@@ -400,25 +607,160 @@ func capture_research() -> Dictionary:
 	return out
 
 
+# --- Aktive Effekte (HT-165) ------------------------------------------------
+# Dieser Manager ist die **einzige** Quelle der aktiven Modifikatoren. Die
+# Fach-Manager fragen hier nach, statt selbst über gekaufte Skills zu laufen –
+# so gibt es je Effekt genau eine Summe und genau eine Auswertungsstelle.
+
+## Summe aller `effect_value` eines Effekt-Typs über die wirksamen Skills.
+## `target` grenzt auf einen Gebäude-Typ ein (z. B. &"office" bei
+## `cluster_income_bonus`); der Standard &"" ist der staatsweite Eintrag.
+## Nichts gekauft -> 0.0, der Aufrufer muss also nichts prüfen.
+func effect_total(effect_type: StringName, target: StringName = &"") -> float:
+	var per_target: Dictionary = _effect_totals.get(effect_type, {})
+	return float(per_target.get(target, 0.0))
+
+
+## Dieselbe Summe als Multiplikator (`1.0 + Summe`) – die Form, in der die
+## Fach-Manager sie meist brauchen. Nichts gekauft -> exakt 1.0.
+func effect_multiplier(effect_type: StringName, target: StringName = &"") -> float:
+	return 1.0 + effect_total(effect_type, target)
+
+
+## Ist dieser Effekt überhaupt aktiv? Für Effekte, deren Wirkung im Vorhandensein
+## steckt (`SkillEffects.KIND_FLAG`) – dort steht der Wert nur als 1.0 in den
+## Daten, damit „vorhanden" und „Summe > 0" dasselbe bedeuten.
+func has_effect(effect_type: StringName, target: StringName = &"") -> bool:
+	return effect_total(effect_type, target) > 0.0
+
+
+## Alle Gebäude-Typen, für die ein zielgerichteter Effekt gerade aktiv ist
+## (HT-165). Leere Liste, wenn kein Skill dieses Typs gekauft ist.
+func effect_targets(effect_type: StringName) -> Array:
+	var out: Array = []
+	var per_target: Dictionary = _effect_totals.get(effect_type, {})
+	for target in per_target:
+		if target != &"" and float(per_target[target]) > 0.0:
+			out.append(target)
+	return out
+
+
+## Zusätzliche Wirkungsweite je Gebäude-Typ (HT-165, `synergy_range_bonus`):
+## Gebäude-id -> zusätzliche Zellen. Leeres Dictionary, solange kein solcher
+## Skill wirkt. Direkt in der Form, die `SynergyCatalog` erwartet – so muss
+## keiner der beiden Fach-Manager sie selbst zusammenbauen.
+func range_bonus_by_building() -> Dictionary:
+	var out: Dictionary = {}
+	var per_target: Dictionary = _effect_totals.get(SkillEffects.SYNERGY_RANGE_BONUS, {})
+	for target in per_target:
+		var cells: int = int(float(per_target[target]))
+		if target != &"" and cells > 0:
+			out[target] = cells
+	return out
+
+
+# --- Empfehlung (HT-163) ----------------------------------------------------
+
+## Was der Spieler als Nächstes kaufen sollte, als fertige Auskunft fürs UI:
+##   `id`                – der empfohlene Skill (&"" wenn es keinen gibt)
+##   `affordable`        – reicht die Kasse dafür jetzt?
+##   `missing_knowledge` – wie viel Wissen noch fehlt (0, wenn es reicht)
+##   `missing_money`     – wie viel Geld noch fehlt (0, wenn es reicht)
+##
+## Die Regel: unter allen Skills, deren Voraussetzungen erfüllt sind, gewinnt der
+## **günstigste** aus dem Ast, dessen Kennwert dem Staat gerade am meisten fehlt.
+## Ist dort nichts offen, entscheidet allein der Preis. Bezahlbare Skills haben
+## Vorrang vor unbezahlbaren – erst wenn gar nichts bezahlbar ist, nennt die
+## Empfehlung das nächstliegende Ziel samt Fehlbetrag (HT-163).
+func recommendation() -> Dictionary:
+	var open: Array[SkillData] = []
+	for data in _ordered:
+		if is_purchased(data.id) or is_researching(data.id) or is_blocked(data.id):
+			continue
+		if requirements_met(data.id):
+			open.append(data)
+
+	if open.is_empty():
+		return {"id": &"", "affordable": false, "missing_knowledge": 0.0, "missing_money": 0.0}
+
+	var weakest: StringName = weakest_branch(current_rates(), RECOMMENDATION_REFERENCE)
+
+	var affordable: Array[SkillData] = []
+	for data in open:
+		if can_afford(data.id):
+			affordable.append(data)
+
+	var pick := cheapest_skill(affordable if not affordable.is_empty() else open, weakest)
+	if pick == null:
+		return {"id": &"", "affordable": false, "missing_knowledge": 0.0, "missing_money": 0.0}
+
+	return {
+		"id": pick.id,
+		"affordable": not affordable.is_empty(),
+		"missing_knowledge": maxf(pick.cost_knowledge - _game_knowledge(), 0.0),
+		"missing_money": maxf(pick.cost_money - _game_money(), 0.0),
+	}
+
+
+## Die aktuellen Raten des Staates je Ast – Grundlage der Empfehlung. Getrennt
+## gehalten, damit `weakest_branch()` ohne Autoloads geprüft werden kann.
+func current_rates() -> Dictionary:
+	return {
+		&"economy": _economy.get_total_income_per_minute(),
+		&"knowledge": _progression.knowledge_per_minute,
+		&"population": _population.get_growth_rate_per_minute(),
+	}
+
+
+func _game_knowledge() -> float:
+	var state := get_node_or_null("/root/GameManager") as GameState
+	return state.knowledge if state != null else 0.0
+
+
+func _game_money() -> float:
+	var state := get_node_or_null("/root/GameManager") as GameState
+	return state.money if state != null else 0.0
+
+
 func _apply_effect(data: SkillData) -> void:
-	var total: float = float(_effect_totals.get(data.effect_type, 0.0)) + data.effect_value
-	_effect_totals[data.effect_type] = total
+	if not SkillEffects.is_known(data.effect_type):
+		push_warning(
+			"SkillLedger: '%s' nennt den unbekannten effect_type '%s' – der Skill bleibt wirkungslos."
+				% [data.id, data.effect_type]
+		)
+		return
+	if data.effect_type.is_empty():
+		return
+	if SkillEffects.needs_target(data.effect_type) and data.effect_target == &"":
+		push_warning(
+			"SkillLedger: '%s' braucht ein effect_target für '%s' – der Skill bleibt wirkungslos."
+				% [data.id, data.effect_type]
+		)
+		return
+
+	var per_target: Dictionary = _effect_totals.get(data.effect_type, {})
+	var total: float = float(per_target.get(data.effect_target, 0.0)) + data.effect_value
+	per_target[data.effect_target] = total
+	_effect_totals[data.effect_type] = per_target
+
 	_dispatch_multiplier(data.effect_type, 1.0 + total)
+	effect_changed.emit(data.effect_type)
 
 
 ## Schreibt einen aktualisierten Effekt-Multiplikator ins passende Zielsystem.
-## Unbekannte `effect_type`-Schlüssel werden nur gewarnt, damit ein Tippfehler
-## in einer `.tres` das Spiel nicht zum Absturz bringt.
+## Nur die drei ältesten Effekte (HT-42) gehen diesen Push-Weg – dort ist der
+## Wert im Fach-Manager ein Zwischenspeicher derselben Summe. Alle seit HT-165
+## dazugekommenen Effekte werden über `effect_total()` **abgefragt**; sie
+## brauchen hier keinen Zweig und bekommen auch keine Warnung (unbekannte
+## Schlüssel meldet `_apply_effect`).
 func _dispatch_multiplier(effect_type: StringName, multiplier: float) -> void:
 	match effect_type:
-		&"income_multiplier":
+		SkillEffects.INCOME_MULTIPLIER:
 			_economy.set_income_multiplier(multiplier)
-		&"knowledge_multiplier":
+		SkillEffects.KNOWLEDGE_MULTIPLIER:
 			_progression.set_knowledge_multiplier(multiplier)
-		&"growth_multiplier":
+		SkillEffects.GROWTH_MULTIPLIER:
 			_population.set_growth_multiplier(multiplier)
-		_:
-			push_warning("SkillLedger: unbekannter effect_type '%s'." % effect_type)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
@@ -435,6 +777,109 @@ static func prerequisites_met(requires: Array[StringName], purchased: Dictionary
 static func branch_rank(branch: StringName) -> int:
 	var index: int = BRANCH_ORDER.find(branch)
 	return index if index >= 0 else BRANCH_ORDER.size()
+
+
+## Anzeigename eines Astes (HT-160). Ein Ast ohne Eintrag in `BRANCH_LABELS`
+## zeigt seinen Schlüssel – ein fehlendes Label soll auffallen, nicht verschwinden.
+static func branch_label(branch: StringName) -> String:
+	return String(BRANCH_LABELS.get(branch, String(branch)))
+
+
+## Icon-Schlüssel eines Astes (HT-160), sonst das allgemeine Skill-Icon.
+static func branch_icon(branch: StringName) -> StringName:
+	return StringName(BRANCH_ICONS.get(branch, &"skills"))
+
+
+# --- Reine Helfer: Empfehlung (HT-163) --------------------------------------
+
+## Der Ast, dessen Kennwert am weitesten hinter seinem Richtwert zurückliegt.
+## `rates` und `references` sind Ast -> Zahl. Verglichen wird der **Anteil**
+## `rate / reference`, weil Geld, Wissen und Einwohner pro Minute sonst nicht
+## vergleichbar wären. Ein Richtwert <= 0 wird übersprungen (kaputte
+## Konfiguration), eine leere Schnittmenge liefert &"".
+static func weakest_branch(rates: Dictionary, references: Dictionary) -> StringName:
+	var worst: StringName = &""
+	var worst_share: float = INF
+	for branch in references:
+		var reference: float = float(references[branch])
+		if reference <= 0.0 or not rates.has(branch):
+			continue
+		var share: float = float(rates[branch]) / reference
+		if share < worst_share:
+			worst_share = share
+			worst = branch
+	return worst
+
+
+## Der günstigste Skill aus `candidates`, bei Gleichstand der aus
+## `preferred_branch`. Preis heißt hier: Wissen zuerst, Geld als Stichentscheid –
+## Wissen ist die Währung des Baums, Geld nur seine Nebenbedingung.
+##
+## Skills aus dem bevorzugten Ast gewinnen **vor** dem Preis: die Empfehlung soll
+## dem Staat das geben, was ihm fehlt, und nicht das Billigste überhaupt.
+## `null`, wenn die Liste leer ist.
+static func cheapest_skill(candidates: Array, preferred_branch: StringName) -> SkillData:
+	var best: SkillData = null
+	for data in candidates:
+		if best == null or _is_better_recommendation(data, best, preferred_branch):
+			best = data
+	return best
+
+
+## Ist `data` die bessere Empfehlung als `best`? Erst der bevorzugte Ast, dann
+## die Wissenskosten, dann die Geldkosten, zuletzt die id – damit die Auswahl bei
+## völlig gleichwertigen Karten trotzdem bei jedem Aufruf dieselbe ist.
+static func _is_better_recommendation(
+	data: SkillData, best: SkillData, preferred_branch: StringName
+) -> bool:
+	var data_preferred: bool = data.branch == preferred_branch
+	var best_preferred: bool = best.branch == preferred_branch
+	if data_preferred != best_preferred:
+		return data_preferred
+	if not is_equal_approx(data.cost_knowledge, best.cost_knowledge):
+		return data.cost_knowledge < best.cost_knowledge
+	if not is_equal_approx(data.cost_money, best.cost_money):
+		return data.cost_money < best.cost_money
+	return String(data.id) < String(best.id)
+
+
+# --- Reine Helfer: Kostenkurve (HT-166) -------------------------------------
+# Die Formel, nach der jeder Skill seinen Preis bekommt. Bewusst statisch und
+# ohne Katalog-Zugriff: der Balancing-Test rechnet damit gegen die `.tres`, und
+# die Doku-Tabelle in `Docs/Systeme.md` ist nichts als ihre Ausgabe.
+
+## Wissenskosten eines Skills auf `depth`: `COST_KNOWLEDGE_BASE` mal
+## `COST_KNOWLEDGE_GROWTH` hoch der Tiefe, auf 10 gerundet – runde Preise lesen
+## sich auf der Karte besser als 553.
+static func cost_knowledge_for_depth(depth: int) -> float:
+	var raw: float = COST_KNOWLEDGE_BASE * pow(COST_KNOWLEDGE_GROWTH, float(maxi(depth, 0)))
+	return round_to_ten(raw)
+
+
+## Geldkosten eines Skills auf `depth`: ein festes Vielfaches der Wissenskosten,
+## erst ab `COST_MONEY_FROM_DEPTH`. Die erste Stufe kostet nur Wissen.
+static func cost_money_for_depth(depth: int) -> float:
+	if depth < COST_MONEY_FROM_DEPTH:
+		return 0.0
+	return round_to_ten(cost_knowledge_for_depth(depth) * COST_MONEY_PER_KNOWLEDGE)
+
+
+## Laufzeit eines Skills auf `depth` in Sekunden (HT-142 × HT-166): 0 bis
+## `RESEARCH_FROM_DEPTH`, darüber linear steigend und bei
+## `RESEARCH_SECONDS_MAX` gedeckelt.
+static func research_time_for_depth(depth: int) -> float:
+	if depth < RESEARCH_FROM_DEPTH:
+		return 0.0
+	var extra: float = float(depth - RESEARCH_FROM_DEPTH) * RESEARCH_SECONDS_PER_DEPTH
+	return minf(RESEARCH_SECONDS_BASE + extra, RESEARCH_SECONDS_MAX)
+
+
+## Rundet auf volle Zehner. Kleinere Beträge (unter 10) bleiben unverändert,
+## damit ein bewusst winziger Preis nicht auf 0 fällt.
+static func round_to_ten(value: float) -> float:
+	if value < 10.0:
+		return value
+	return round(value / 10.0) * 10.0
 
 
 ## Welcher bereits entschiedene Skill sperrt `id` (HT-141)? Liefert dessen id,

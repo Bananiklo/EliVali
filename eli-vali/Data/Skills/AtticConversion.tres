@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"attic_conversion"
+display_name = "Dachgeschossausbau"
+branch = &"population"
+sort_order = 22
+description = "Jedes Wohngebäude bietet einen Wohnraum mehr. Schließt die Offenen Türen aus."
+cost_knowledge = 100.0
+cost_money = 600.0
+effect_type = &"housing_bonus_per_house"
+effect_value = 1.0
+requires = Array[StringName]([&"community_welcome"])

@@ -287,7 +287,14 @@ func _apply_offline_progress(seconds: float) -> Dictionary:
 	if seconds <= 0.0:
 		return report
 
-	var efficiency: float = OfflineProgress.OFFLINE_EFFICIENCY
+	# Der Wirkungsgrad ist Balancing (HT-95); ein Skill kann ihn heben (HT-164,
+	# `offline_yield_multiplier`). Beides trifft sich an dieser einen Stelle, statt
+	# in jeder der drei Ressourcen-Hochrechnungen.
+	var skills := _skill_ledger()
+	var bonus: float = (
+		skills.effect_total(SkillEffects.OFFLINE_YIELD_MULTIPLIER) if skills != null else 0.0
+	)
+	var efficiency: float = OfflineProgress.efficiency_with_bonus(bonus)
 
 	var economy := _economy_ledger()
 	if economy != null:

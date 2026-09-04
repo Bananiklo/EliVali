@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"patent_office"
+display_name = "Patentamt"
+branch = &"knowledge"
+sort_order = 60
+description = "Jedes abgeschlossene Forschungsprojekt zahlt 30 % seiner Geldkosten zurück."
+cost_knowledge = 1330.0
+cost_money = 7980.0
+effect_type = &"research_refund"
+effect_value = 0.3
+requires = Array[StringName]([&"research_institute"])
+research_time = 300.0

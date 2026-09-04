@@ -17,6 +17,10 @@ class_name SynergyCatalog
 ## Ordner mit den Synergie-Ressourcen.
 const SYNERGIES_DIR: String = "res://Data/Synergies"
 
+## Reichweite einer Synergie in Zellen ohne jeden Skill: die direkte
+## Nachbarschaft. `synergy_range_bonus` (HT-165) legt darauf drauf.
+const BASE_RANGE: int = 1
+
 # id (StringName) -> SynergyRuleData
 var _by_id: Dictionary = {}
 
@@ -111,14 +115,20 @@ func sum_effect_for_pairs(adjacent_pairs: Array, effect_name: StringName) -> flo
 # --- Reine Helfer (statisch, seiteneffektfrei) ------------------------------
 
 ## Sammelt aus dem Grid jedes benachbarte Gebäudepaar genau einmal als
-## `[id_x, id_y]` (Gebäude-ids). Nutzt `GridState.get_neighbours()` mit dem
-## projektweiten Standard-Nachbarschaftsmodus und entdoppelt über die beiden
-## Zellen (A–B und B–A sind dasselbe Paar). Knoten ohne `Building`/`BuildingData`
-## werden übersprungen.
+## `[id_x, id_y]` (Gebäude-ids). Standard-Reichweite ist die direkte
+## Nachbarschaft; entdoppelt wird über die beiden Zellen (A–B und B–A sind
+## dasselbe Paar). Knoten ohne `Building`/`BuildingData` werden übersprungen.
+##
+## `range_bonus` (HT-165) vergrößert die Reichweite **einzelner Gebäudetypen**:
+## `{&"hospital": 1}` lässt jedes Krankenhaus eine Zelle weiter wirken. Die
+## Reichweite ist damit eine Eigenschaft des ausgehenden Gebäudes – ein
+## Krankenhaus erreicht ein Haus zwei Zellen weit, das Haus von sich aus aber
+## nicht. Weil beide Richtungen denselben Zellen-Schlüssel ergeben, entsteht das
+## Paar trotzdem nur einmal.
 ##
 ## Getrennt vom `PopulationManager` gehalten, damit die Nachbarschafts-Iteration
 ## an einer Stelle liegt und ohne Autoloads testbar bleibt.
-static func collect_adjacent_type_pairs(grid: GridState) -> Array:
+static func collect_adjacent_type_pairs(grid: GridState, range_bonus: Dictionary = {}) -> Array:
 	var pairs: Array = []
 	var seen: Dictionary = {}
 
@@ -127,23 +137,41 @@ static func collect_adjacent_type_pairs(grid: GridState) -> Array:
 		if building_a == null or building_a.data == null:
 			continue
 
-		for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
+		var radius: int = BASE_RANGE + maxi(int(range_bonus.get(building_a.data.id, 0)), 0)
+		for other_cell in cells_within(cell, radius):
+			var building_b := grid.get_building(other_cell) as Building
 			# Ein Mehrfeld-Gebäude (Rathaus, HT-E17) ist über seine eigenen Zellen
 			# sein eigener Nachbar – das ist kein Synergie-Paar.
-			if neighbour.building == building_a:
+			if building_b == null or building_b == building_a:
 				continue
 
-			var key := _cell_pair_key(cell, neighbour.cell)
+			var key := _cell_pair_key(cell, other_cell)
 			if seen.has(key):
 				continue
 			seen[key] = true
 
-			var building_b := neighbour.building as Building
-			if building_b == null or building_b.data == null:
+			if building_b.data == null:
 				continue
 			pairs.append([building_a.data.id, building_b.data.id])
 
 	return pairs
+
+
+## Alle gültigen Zellen im Quadrat mit `radius` um `cell`, ohne `cell` selbst.
+## Bei `radius == 1` ist das genau die Acht-Nachbarschaft – die Reichweiten-Boni
+## aus HT-165 sind also nur eine Vergrößerung desselben Musters, keine zweite
+## Nachbarschafts-Definition. Rein rechnerisch (ohne Grid-Zugriff), damit die
+## Reichweite ohne Szene prüfbar ist.
+static func cells_within(cell: Vector2i, radius: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for dx in range(-radius, radius + 1):
+		for dy in range(-radius, radius + 1):
+			if dx == 0 and dy == 0:
+				continue
+			var other := cell + Vector2i(dx, dy)
+			if GridState.is_valid_cell(other):
+				out.append(other)
+	return out
 
 
 ## Die Nachbarschafts-Paare, die entstünden, wenn `id` auf `cell` gebaut würde

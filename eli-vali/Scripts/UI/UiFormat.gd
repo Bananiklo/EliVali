@@ -29,14 +29,10 @@ const SECONDS_PER_MINUTE: int = 60
 const MINUTES_PER_HOUR: int = 60
 const HOURS_PER_DAY: int = 24
 
-# Effekt-Schlüssel der Skills (`SkillData.effect_type`) -> lesbare Wirkung. Der
-# Wert wird als Prozentsatz eingesetzt, weil alle bisherigen Effekte
-# Multiplikatoren sind.
-const _EFFECT_LABELS: Dictionary = {
-	&"income_multiplier": "Einkommen",
-	&"knowledge_multiplier": "Wissen",
-	&"growth_multiplier": "Zuzug",
-}
+## Minuszeichen für Wirkungs-Texte. Bewusst das typografische Minus und nicht
+## der Bindestrich: "−15 % Ausbaukosten" liest sich als Zahl, "-15 %" als
+## Aufzählungspunkt.
+const MINUS: String = "−"
 
 
 ## Kompakte Zahl ohne Vorzeichen-Zwang: 940 -> "940", 1234 -> "1234",
@@ -119,15 +115,27 @@ static func duration(seconds: float) -> String:
 	return "%d d %d h" % [days, rest_hours]
 
 
-## Wirkung eines Skills als kurzer Satzteil: "+10 % Einkommen". Unbekannte
-## Effekt-Schlüssel liefern einen leeren String – der Aufrufer zeigt dann nur die
-## Beschreibung aus der `SkillData`.
+## Wirkung eines Skills als kurzer Satzteil: "+18 % Einkommen",
+## "−15 % Ausbaukosten", "+1 Wohnraum je Wohngebäude". Kennwert und Lesart des
+## Werts kommen aus dem `SkillEffects`-Katalog, damit ein neuer Effekt-Typ nur an
+## einer Stelle beschrieben werden muss.
+##
+## Leerer String bei einem unbekannten Schlüssel **und** bei Effekten, deren
+## Wirkung sich nicht als Zahl sagen lässt (`SkillEffects.KIND_FLAG`) – der
+## Aufrufer zeigt dann die Beschreibung aus der `SkillData`, die es immer gibt.
 static func skill_effect(effect_type: StringName, value: float) -> String:
-	var label: String = _EFFECT_LABELS.get(effect_type, "")
+	var label: String = SkillEffects.label(effect_type)
 	if label.is_empty():
 		return ""
-	var sign_prefix: String = "+" if value >= 0.0 else "−"
-	return "%s%.0f %% %s" % [sign_prefix, absf(value) * 100.0, label]
+
+	var kind: StringName = SkillEffects.kind(effect_type)
+	if kind == SkillEffects.KIND_FLAG:
+		return ""
+
+	var sign_prefix: String = "+" if value >= 0.0 else MINUS
+	if kind == SkillEffects.KIND_PERCENT:
+		return "%s%.0f %% %s" % [sign_prefix, absf(value) * 100.0, label]
+	return "%s%s %s" % [sign_prefix, _trim_zero("%.2f" % absf(value)), label]
 
 
 ## Kurzwert mit Einheit, ohne überflüssige ".0" ("12.4k", "124k", "2M").
@@ -137,8 +145,9 @@ static func _short_unit(value: float, unit: String) -> String:
 	return _trim_zero("%.1f" % value) + unit
 
 
-## Entfernt eine überflüssige Null-Nachkommastelle ("12.0" -> "12").
+## Entfernt überflüssige Null-Nachkommastellen ("12.0" -> "12", "0.30" -> "0.3").
 static func _trim_zero(text: String) -> String:
-	if text.ends_with(".0"):
-		return text.substr(0, text.length() - 2)
-	return text
+	if not text.contains("."):
+		return text
+	text = text.rstrip("0")
+	return text.trim_suffix(".")

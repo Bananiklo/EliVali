@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"civic_education"
+display_name = "Volksbildung"
+branch = &"knowledge"
+sort_order = 30
+description = "Jeder Einwohner erzeugt 0.03 Wissen pro Minute - auch ohne Schule. Schließt die Angewandte Forschung aus."
+cost_knowledge = 230.0
+cost_money = 1380.0
+effect_type = &"knowledge_from_population"
+effect_value = 0.03
+requires = Array[StringName]([&"scientific_method"])
+excludes = Array[StringName]([&"applied_research"])

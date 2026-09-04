@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"public_education_act"
+display_name = "Bildungsgesetz"
+branch = &"state"
+sort_order = 20
+description = "Schulen kosten keine Staatskapazität mehr. Schließt die Dezentralisierung aus."
+cost_knowledge = 100.0
+cost_money = 600.0
+effect_type = &"capacity_free_building"
+effect_value = 1.0
+effect_target = &"school"
+requires = Array[StringName]([&"administrative_reform"])
+excludes = Array[StringName]([&"decentralisation"])

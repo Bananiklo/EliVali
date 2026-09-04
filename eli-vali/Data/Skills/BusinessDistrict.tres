@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"business_district"
+display_name = "Bürostadt"
+branch = &"economy"
+sort_order = 32
+description = "Jedes Büro mit mindestens zwei Büro-Nachbarn bringt 20 % mehr Einkommen."
+cost_knowledge = 230.0
+cost_money = 1380.0
+effect_type = &"cluster_income_bonus"
+effect_value = 0.2
+effect_target = &"office"
+requires = Array[StringName]([&"logistics"])

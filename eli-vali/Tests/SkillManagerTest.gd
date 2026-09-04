@@ -19,20 +19,44 @@ extends SceneTree
 ## `SkillResearchTest` deckt Kauf, Laufzeit und Spielstand gegen die echte
 ## World.tscn ab.
 
-## Alle erwarteten Skills je Ast, in Anzeige-Reihenfolge.
+## Alle erwarteten Skills je Ast, in Anzeige-Reihenfolge (HT-164: 35 Skills in
+## fuenf Kategorien).
 const BRANCHES: Dictionary = {
 	&"knowledge": [
-		&"research_basics", &"scientific_method", &"public_libraries", &"research_institute"
+		&"research_basics", &"scientific_method", &"civic_education", &"applied_research",
+		&"public_libraries", &"research_institute", &"parallel_research", &"patent_office",
 	],
 	&"economy": [
-		&"trade_efficiency", &"logistics", &"heavy_industry", &"green_economy",
-		&"stock_exchange", &"circular_economy"
+		&"trade_efficiency", &"logistics", &"tax_reform", &"night_shift",
+		&"heavy_industry", &"green_economy", &"business_district",
+		&"stock_exchange", &"circular_economy", &"state_holdings",
 	],
 	&"population": [
-		&"community_welcome", &"healthcare_reform", &"urban_planning", &"immigration_office"
+		&"community_welcome", &"healthcare_reform", &"open_doors", &"attic_conversion",
+		&"mobile_clinics", &"urban_planning", &"shared_housing", &"immigration_office",
 	],
-	&"state": [&"constitution_reform"],
+	&"state": [
+		&"administrative_reform", &"public_education_act", &"decentralisation",
+		&"pioneer_permits", &"constitution_reform",
+	],
+	&"build": [
+		&"standard_parts", &"modular_construction", &"recycling_yard", &"starter_grants",
+	],
 }
+
+## Weichen (HT-164): Paare, die sich gegenseitig ausschliessen. Verlangt wird,
+## dass beide Seiten auf **verschiedene** Kennwerte wirken - sonst waere die
+## Wahl eine Rechenaufgabe und keine Entscheidung.
+const EXCLUSIVE_PAIRS: Array = [
+	[&"civic_education", &"applied_research"],
+	[&"tax_reform", &"night_shift"],
+	[&"open_doors", &"attic_conversion"],
+	[&"public_education_act", &"decentralisation"],
+	[&"heavy_industry", &"green_economy"],
+]
+
+## Hoechste erlaubte Tiefe: kein Ast wird tiefer als sechs Stufen (HT-164).
+const MAX_DEPTH: int = 5
 
 var _failures: int = 0
 
@@ -71,6 +95,14 @@ func _check(condition: bool, message: String) -> void:
 		printerr("  FEHLGESCHLAGEN: ", message)
 
 
+## Der Katalog als id -> SkillData, wie ihn die statischen Helfer erwarten.
+func _by_id(ledger: SkillLedger) -> Dictionary:
+	var out: Dictionary = {}
+	for data in ledger.get_all():
+		out[data.id] = data
+	return out
+
+
 ## Alle ids aus `BRANCHES` zusammen, in Ast-Reihenfolge.
 func _expected_ids() -> Array:
 	var ids: Array = []
@@ -90,18 +122,23 @@ func _test_catalog_complete(ledger: SkillLedger) -> void:
 		all.size() == expected.size(),
 		"genau %d Skills geladen (ist %d)" % [expected.size(), all.size()]
 	)
-	_check(all.size() >= 12, "der Baum hat mindestens 12 Skills (Ticket-Vorgabe)")
+	_check(all.size() >= 35, "der Baum hat mindestens 35 Skills (HT-164)")
 	for id in expected:
 		_check(ledger.get_data(id) != null, "get_data('%s') liefert Daten" % id)
 
 	for data in all:
 		_check(not data.display_name.is_empty(), "'%s' hat einen Anzeigenamen" % data.id)
 		_check(not data.description.is_empty(), "'%s' hat eine Beschreibung" % data.id)
-		_check(data.effect_value > 0.0, "'%s' hat einen positiven Effekt" % data.id)
+		_check(not is_zero_approx(data.effect_value), "'%s' hat eine Wirkung" % data.id)
 		_check(data.cost_knowledge > 0.0, "'%s' kostet Wissen" % data.id)
 		_check(
-			data.effect_type in [&"knowledge_multiplier", &"income_multiplier", &"growth_multiplier"],
-			"'%s' wirkt auf ein bekanntes Ziel (ist '%s')" % [data.id, data.effect_type]
+			SkillEffects.is_known(data.effect_type) and data.effect_type != &"",
+			"'%s' wirkt auf einen bekannten effect_type (ist '%s')" % [data.id, data.effect_type]
+		)
+		# Ein zielgerichteter Effekt ohne Ziel bliebe still wirkungslos (HT-165).
+		_check(
+			not SkillEffects.needs_target(data.effect_type) or data.effect_target != &"",
+			"'%s' nennt sein effect_target" % data.id
 		)
 
 
@@ -122,8 +159,8 @@ func _test_branches_and_order(ledger: SkillLedger) -> void:
 			if data != null:
 				_check(data.branch == branch, "'%s' gehoert zum Ast '%s'" % [id, branch])
 
-	# Je Einstiegs-Skill genau einer ohne Voraussetzung pro Säulen-Ast.
-	for branch in [&"knowledge", &"economy", &"population"]:
+	# Je Einstiegs-Skill genau einer ohne Voraussetzung pro Ast.
+	for branch in BRANCHES:
 		var roots: int = 0
 		for id in BRANCHES[branch]:
 			var data := ledger.get_data(id)
@@ -166,27 +203,40 @@ func _test_requires_chains(ledger: SkillLedger) -> void:
 	)
 
 
-## Die exklusive Weiche Industrie gegen Ökologie (HT-141).
+## Die Weichen des Baums (HT-141, ausgebaut in HT-164). Verlangt wird nicht nur,
+## dass sie existieren: beide Seiten müssen an derselben Voraussetzung hängen
+## (sonst wäre es keine Wahl, sondern eine Reihenfolge) und auf **verschiedene**
+## Kennwerte wirken (sonst wäre es eine Rechenaufgabe).
 func _test_exclusive_branch(ledger: SkillLedger) -> void:
-	var industry := ledger.get_data(&"heavy_industry")
-	var green := ledger.get_data(&"green_economy")
+	_check(EXCLUSIVE_PAIRS.size() >= 4, "es gibt mindestens vier Weichen")
 
-	_check(
-		industry.excludes.has(&"green_economy"),
-		"die Schwerindustrie schliesst die Oekologische Wende aus"
-	)
-	_check(
-		green.excludes.is_empty(),
-		"die Gegenseite muss es nicht wiederholen (blocked_by prueft beide Richtungen)"
-	)
-	_check(
-		industry.requires == green.requires,
-		"beide Seiten der Weiche haengen an derselben Voraussetzung"
-	)
-	_check(
-		industry.effect_type != green.effect_type,
-		"die beiden Seiten wirken auf verschiedene Ziele – die Wahl macht einen Unterschied"
-	)
+	for pair in EXCLUSIVE_PAIRS:
+		var left := ledger.get_data(pair[0])
+		var right := ledger.get_data(pair[1])
+		_check(left != null and right != null, "beide Seiten von %s existieren" % [pair])
+		if left == null or right == null:
+			continue
+
+		_check(
+			left.excludes.has(right.id) or right.excludes.has(left.id),
+			"'%s' und '%s' schliessen sich aus" % [left.id, right.id]
+		)
+		_check(
+			left.requires == right.requires,
+			"'%s' und '%s' haengen an derselben Voraussetzung" % [left.id, right.id]
+		)
+		_check(
+			left.effect_type != right.effect_type,
+			"'%s' und '%s' wirken auf verschiedene Kennwerte" % [left.id, right.id]
+		)
+		_check(
+			SkillLedger.blocked_by(right.id, _by_id(ledger), {left.id: true}) == left.id,
+			"ein gekauftes '%s' sperrt '%s'" % [left.id, right.id]
+		)
+		_check(
+			SkillLedger.blocked_by(left.id, _by_id(ledger), {right.id: true}) == right.id,
+			"und umgekehrt genauso"
+		)
 
 	# Kein Skill schließt sich selbst aus, und kein Ausschluss zeigt ins Leere.
 	for data in ledger.get_all():
@@ -198,30 +248,37 @@ func _test_exclusive_branch(ledger: SkillLedger) -> void:
 			)
 
 
-## Forschungsprojekte tragen eine Laufzeit, normale Skills nicht (HT-142).
+## Forschungsprojekte tragen eine Laufzeit, flache Skills nicht (HT-142 × HT-166).
+## Massgeblich ist allein die Tiefe: ab `RESEARCH_FROM_DEPTH` wartet man, darunter
+## nie. Das ist dieselbe Regel wie fuer die Kosten - nichts wird je Karte geraten.
 func _test_research_projects(ledger: SkillLedger) -> void:
-	var expected_projects := [
-		&"research_institute", &"stock_exchange", &"circular_economy",
-		&"immigration_office", &"constitution_reform",
-	]
-	for id in expected_projects:
-		var data := ledger.get_data(id)
-		_check(data != null and data.research_time > 0.0, "'%s' ist ein Forschungsprojekt" % id)
+	var by_id: Dictionary = _by_id(ledger)
+	var projects: int = 0
 
+	for data in ledger.get_all():
+		var depth: int = SkillLedger.depth_of(data.id, by_id)
+		var expected: float = SkillLedger.research_time_for_depth(depth)
+		_check(
+			is_equal_approx(data.research_time, expected),
+			"'%s' (Tiefe %d) hat die Laufzeit der Kurve: %.0f s (ist %.0f s)"
+				% [data.id, depth, expected, data.research_time]
+		)
+		if data.research_time > 0.0:
+			projects += 1
+			_check(
+				depth >= SkillLedger.RESEARCH_FROM_DEPTH,
+				"das Projekt '%s' liegt nicht direkt am Einstieg" % data.id
+			)
+			_check(
+				data.research_time <= SkillLedger.RESEARCH_SECONDS_MAX,
+				"'%s' laesst keine Sitzung leer laufen" % data.id
+			)
+
+	_check(projects > 0, "es gibt ueberhaupt Forschungsprojekte (sind %d)" % projects)
 	_check(
 		ledger.get_data(&"research_basics").research_time == 0.0,
 		"ein Einstiegs-Skill wirkt sofort (research_time 0)"
 	)
-
-	# Projekte liegen bewusst tief im Baum: Wartezeit ist eine Spätspiel-Mechanik.
-	var by_id: Dictionary = {}
-	for data in ledger.get_all():
-		by_id[data.id] = data
-	for id in expected_projects:
-		_check(
-			SkillLedger.depth_of(id, by_id) >= 2,
-			"das Projekt '%s' liegt nicht direkt am Einstieg" % id
-		)
 
 
 ## Eine unbekannte id liefert null.
@@ -257,9 +314,17 @@ func _test_layout_slots(ledger: SkillLedger) -> void:
 	_check(industry.y != green.y, "aber auf verschiedenen Zeilen")
 
 	# Die Einstiegs-Skills stehen alle in Spalte 0.
-	for branch in [&"knowledge", &"economy", &"population"]:
+	for branch in BRANCHES:
 		var root: StringName = BRANCHES[branch][0]
 		_check((slots[root] as Vector2i).x == 0, "'%s' steht in Spalte 0" % root)
+
+	# Der Baum bleibt lesbar: kein Ast wird tiefer als sechs Stufen (HT-164).
+	for id in slots:
+		_check(
+			(slots[id] as Vector2i).x <= MAX_DEPTH,
+			"'%s' liegt hoechstens auf Stufe %d (ist %d)"
+				% [id, MAX_DEPTH, (slots[id] as Vector2i).x]
+		)
 
 	# Äste liegen untereinander: kein Ast teilt eine Zeile mit einem anderen.
 	var rows_by_branch: Dictionary = {}

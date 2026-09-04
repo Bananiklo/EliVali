@@ -199,7 +199,7 @@ func _on_building_discovered(id: StringName) -> void:
 func _refresh_locks() -> void:
 	for card in _cards:
 		var data := card.get_data()
-		var locked: bool = data.unlock_level > _game_state.state_level
+		var locked: bool = BuildingCosts.unlock_level(data) > _game_state.state_level
 		if locked and data == _selected_data:
 			clear_selection()
 			building_selected.emit(null)
@@ -208,4 +208,4 @@ func _refresh_locks() -> void:
 
 func _refresh_affordability() -> void:
 	for card in _cards:
-		card.set_affordable(_economy.can_afford(card.get_data().get_cost()))
+		card.set_affordable(_economy.can_afford(BuildingCosts.build_cost(card.get_data())))

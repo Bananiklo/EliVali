@@ -161,12 +161,13 @@ func set_locked(locked: bool) -> void:
 
 	if locked:
 		_foot_icon.texture = UiBuild.icon_texture(&"lock")
-		_foot_label.text = "Ab Level %d" % _data.unlock_level
+		var level: int = BuildingCosts.unlock_level(_data)
+		_foot_label.text = "Ab Level %d" % level
 		_set_foot_color(UiTokens.COLOR_TEXT_MUTED)
-		tooltip_text = "%s – ab Staatslevel %d" % [_data.display_name, _data.unlock_level]
+		tooltip_text = "%s – ab Staatslevel %d" % [_data.display_name, level]
 	else:
 		_foot_icon.texture = UiBuild.icon_texture(&"money")
-		_foot_label.text = UiFormat.compact_number(_data.get_cost())
+		_foot_label.text = UiFormat.compact_number(BuildingCosts.build_cost(_data))
 		_set_foot_color(UiTokens.COLOR_TEXT_MUTED)
 		tooltip_text = _data.display_name
 

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"state_holdings"
+display_name = "Staatsbeteiligungen"
+branch = &"economy"
+sort_order = 42
+description = "Jede Staatsstufe über der ersten gibt 4 % mehr Einkommen."
+cost_knowledge = 550.0
+cost_money = 3300.0
+effect_type = &"income_per_state_level"
+effect_value = 0.04
+requires = Array[StringName]([&"business_district"])
+research_time = 180.0

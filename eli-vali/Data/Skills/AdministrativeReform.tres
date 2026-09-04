@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"administrative_reform"
+display_name = "Verwaltungsreform"
+branch = &"state"
+sort_order = 10
+description = "Die Staatskapazität steigt um 10 %."
+cost_knowledge = 40.0
+effect_type = &"state_capacity_multiplier"
+effect_value = 0.1

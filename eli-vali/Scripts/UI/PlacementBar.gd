@@ -223,9 +223,10 @@ func show_for(data: BuildingData) -> void:
 
 	_icon.texture = data.icon
 	_name_label.text = data.display_name
-	_cost_chip.set_value(UiFormat.compact_number(data.get_cost()))
-	_capacity_chip.set_value(str(data.get_state_capacity_cost()))
-	_capacity_chip.visible = data.get_state_capacity_cost() > 0
+	_cost_chip.set_value(UiFormat.compact_number(BuildingCosts.build_cost(data)))
+	var capacity: int = BuildingCosts.capacity_cost(data)
+	_capacity_chip.set_value(str(capacity))
+	_capacity_chip.visible = capacity > 0
 	set_status(BuildController.PLACEMENT_NO_TARGET)
 	set_impact(BuildController.empty_impact())
 	visible = true
@@ -342,7 +343,7 @@ func _status_text(status: StringName) -> String:
 		BuildController.PLACEMENT_OCCUPIED:
 			return "Dieses Feld ist schon belegt."
 		BuildController.PLACEMENT_LOCKED:
-			var level: int = _data.unlock_level if _data != null else 0
+			var level: int = BuildingCosts.unlock_level(_data) if _data != null else 0
 			return "Erst ab Staatslevel %d verfügbar." % level
 		BuildController.PLACEMENT_NO_MONEY:
 			return "Nicht genug Geld."

@@ -45,8 +45,15 @@ class_name SkillData
 @export var effect_type: StringName = &""
 
 ## Stärke des Effekts, Bedeutung abhängig von `effect_type` (z. B. 0.05 = +5 %
-## bei einem Multiplikator).
+## bei einem Multiplikator). Wie der Wert zu lesen ist, steht im
+## `SkillEffects`-Katalog (`KIND_PERCENT`, `KIND_FLAT`, `KIND_POINTS`).
 @export var effect_value: float = 0.0
+
+## Gebäude-Typ, auf den der Effekt zielt (HT-165) – z. B. &"office" bei
+## "drei Bürogebäude nebeneinander" oder &"school" bei "kostet keine
+## Staatskapazität". Bleibt leer bei allen Effekten, die den ganzen Staat
+## betreffen; `SkillEffects.needs_target()` sagt, welche einen brauchen.
+@export var effect_target: StringName = &""
 
 ## Ids der Skills, die vor diesem gekauft sein müssen (leer = keine
 ## Voraussetzung). Mehrere Einträge erlauben Skill-Ketten und -Bäume; sie dürfen

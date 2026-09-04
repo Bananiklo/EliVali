@@ -42,6 +42,22 @@ const KEY_QUICK_BUILD: StringName = &"quick_build"
 ## Bau-Karten (HT-193) sie schon respektieren soll.
 const KEY_REDUCE_MOTION: StringName = &"reduce_motion"
 
+# --- Skill-Tree (HT-160 / HT-163) -------------------------------------------
+# Wo der Spieler im Baum zuletzt war, gehört zu ihm und nicht zum Staat: nach
+# einem "Neues Spiel" soll er seinen Reiter und seinen Filter wiederfinden.
+
+## Zuletzt gewählter Kategorie-Reiter im Skill-Tree (Ast-Schlüssel, leer =
+## Gesamtsicht "Alle").
+const KEY_SKILL_TAB: StringName = &"skill_tab"
+
+## Zuletzt gewählter Filter im Skill-Tree: 0 = alles, 1 = nur verfügbar,
+## 2 = nur bezahlbar (siehe `SkillTreeUI.Filter`).
+const KEY_SKILL_FILTER: StringName = &"skill_filter"
+
+## Ist die Empfehlungs-Zeile im Skill-Tree ausgeblendet? Die Empfehlung ist
+## Hilfe, kein Zwang - wer sie wegklickt, soll sie weggeklickt lassen können.
+const KEY_SKILL_HINT_HIDDEN: StringName = &"skill_hint_hidden"
+
 ## Eine Einstellung hat sich geändert. Zuhörer (Platzier-Leiste, Pause-Menü)
 ## ziehen daraufhin nach – so bleibt die Einstellung eine Quelle der Wahrheit,
 ## auch wenn sie an zwei Stellen bedienbar ist.
@@ -66,6 +82,9 @@ static func defaults() -> Dictionary:
 	return {
 		String(KEY_QUICK_BUILD): false,
 		String(KEY_REDUCE_MOTION): false,
+		String(KEY_SKILL_TAB): "",
+		String(KEY_SKILL_FILTER): 0,
+		String(KEY_SKILL_HINT_HIDDEN): false,
 	}
 
 

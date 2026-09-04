@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"recycling_yard"
+display_name = "Wertstoffhof"
+branch = &"build"
+sort_order = 21
+description = "Ein Abriss erstattet 50 % der Baukosten zurück."
+cost_knowledge = 100.0
+cost_money = 600.0
+effect_type = &"demolish_refund_bonus"
+effect_value = 0.5
+requires = Array[StringName]([&"standard_parts"])

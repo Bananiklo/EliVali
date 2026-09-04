@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"starter_grants"
+display_name = "Anschubförderung"
+branch = &"build"
+sort_order = 30
+description = "Die erste Ausbaustufe jedes Gebäudes kostet nur die Hälfte."
+cost_knowledge = 230.0
+cost_money = 1380.0
+effect_type = &"first_upgrade_discount"
+effect_value = 0.5
+requires = Array[StringName]([&"modular_construction"])

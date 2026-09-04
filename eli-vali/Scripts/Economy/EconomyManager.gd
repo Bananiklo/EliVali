@@ -109,6 +109,12 @@ var job_coverage: float = 1.0
 ## &"income_multiplier"). 1.0 = kein Bonus. Einziger Schreiber: `SkillManager`.
 var income_multiplier: float = 1.0
 
+## Wie viele gleichartige Nachbarn ein Gebäude braucht, damit der
+## Verbund-Bonus (HT-164, `cluster_income_bonus`) für es gilt. Zwei Nachbarn
+## heißt: drei Gebäude desselben Typs stehen zusammen. Bewusst eine Konstante –
+## der Skill bestimmt die Höhe des Bonus, nicht die Regel dahinter.
+const CLUSTER_MIN_NEIGHBOURS: int = 2
+
 ## Summe der Nachbarschafts-Synergien auf die Produktivität in Prozentpunkten
 ## (HT-91), mit Vorzeichen. Wie `jobs_total` nur bei Bau / Abriss / Upgrade frisch
 ## abgeleitet, nicht bei jedem Einnahmen-Tick. Nur intern geschrieben;
@@ -129,6 +135,13 @@ var synergy_productivity_sum: float = 0.0
 # Der Synergie-Katalog (Autoload-Name "SynergyRegistry", HT-E14) als Quelle der
 # Produktivitäts-Regeln (HT-91). Gleiches Muster wie im `PopulationManager`.
 @onready var _synergy: SynergyCatalog = get_node("/root/SynergyRegistry")
+
+# Der SkillManager (Autoload-Name "SkillManager") als **einzige** Quelle der
+# aktiven Skill-Modifikatoren (HT-165). Bewusst kein `@onready`: er steht in der
+# Autoload-Reihenfolge hinter diesem Manager und existiert beim `_ready()` noch
+# nicht. Bis er verbunden ist, rechnet dieser Manager ohne Boni – das ist genau
+# der Zustand eines frischen Spielstands.
+var _skills: SkillLedger = null
 
 var _tick_timer: Timer
 
@@ -155,6 +168,36 @@ func _ready() -> void:
 	_tick_timer.autostart = true
 	add_child(_tick_timer)
 	_tick_timer.timeout.connect(_on_income_tick)
+
+	# Einkommen skaliert ab HT-164 auch mit dem Staatslevel.
+	_game_state.state_level_changed.connect(_on_state_level_changed)
+
+	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
+	_connect_skills.call_deferred()
+
+
+# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+
+## Verbindet sich mit dem `SkillManager` und rechnet einmal mit dessen Effekten
+## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim
+## Listenwert.
+func _connect_skills() -> void:
+	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
+	if _skills == null:
+		return
+	_skills.effect_changed.connect(_on_effect_changed)
+	_refresh_from_buildings()
+
+
+## Ein Skill ist wirksam geworden (oder ein Spielstand wurde geladen). Der
+## Verbund-Bonus hängt an der Nachbarschaft, die Reichweiten-Boni an denselben
+## Paaren – deshalb die volle Neuableitung statt nur `_recompute_income()`.
+func _on_effect_changed(_effect_type: StringName) -> void:
+	_refresh_from_buildings()
+
+
+func _on_state_level_changed(_value: int) -> void:
+	_recompute_income()
 
 
 # --- Kauf- / Erstattungs-API ---------------------------------------------------
@@ -253,7 +296,7 @@ func _refresh_from_buildings() -> void:
 ## Upgrade aufgerufen, nicht bei jedem Einnahmen-Tick, und meldet echte
 ## Änderungen fürs Overlay. Die Einkommens-Neuberechnung stößt der Aufrufer an.
 func _recompute_synergy_productivity() -> void:
-	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid)
+	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid, _range_bonuses())
 	var next: float = _synergy.sum_effect_for_pairs(pairs, &"productivity")
 	if is_equal_approx(next, synergy_productivity_sum):
 		return
@@ -288,10 +331,14 @@ func _recompute_coverage() -> void:
 ## Neuberechnung statt Delta-Buchhaltung, damit der Wert nie von der
 ## Gebäudeliste abdriftet.
 func _recompute_income() -> void:
+	var buildings: Array = _grid.get_all_buildings()
 	var total: float = (
-		effective_income(_grid.get_all_buildings(), job_coverage)
+		(effective_income(buildings, job_coverage) + _cluster_bonus_income())
 		* income_multiplier
 		* synergy_income_factor(synergy_productivity_sum)
+		* state_level_income_factor(
+			_game_state.state_level, _effect(SkillEffects.INCOME_PER_STATE_LEVEL)
+		)
 	)
 	if is_equal_approx(total, income_per_minute):
 		return
@@ -306,6 +353,35 @@ func _recompute_tax_income() -> void:
 		return
 	tax_income_per_minute = total
 	tax_income_per_minute_changed.emit(tax_income_per_minute)
+
+
+## Zusätzliches Einkommen aus dem Verbund-Bonus (HT-164): jeder Gebäudetyp, für
+## den ein `cluster_income_bonus` gekauft ist, wird einzeln ausgewertet. Ohne
+## einen solchen Skill kostet das genau eine leere Schleife.
+func _cluster_bonus_income() -> float:
+	if _skills == null:
+		return 0.0
+	var total: float = 0.0
+	for target in _skills.effect_targets(SkillEffects.CLUSTER_INCOME_BONUS):
+		total += cluster_bonus_income(
+			_grid,
+			StringName(target),
+			job_coverage,
+			_skills.effect_total(SkillEffects.CLUSTER_INCOME_BONUS, StringName(target)),
+			CLUSTER_MIN_NEIGHBOURS
+		)
+	return total
+
+
+## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+func _effect(effect_type: StringName, target: StringName = &"") -> float:
+	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+
+
+## Zusätzliche Wirkungsweite je Gebäudetyp (HT-165), oder ein leeres Dictionary
+## ohne `SkillManager`.
+func _range_bonuses() -> Dictionary:
+	return _skills.range_bonus_by_building() if _skills != null else {}
 
 
 ## Gesamte Einnahmenrate pro Minute: Gebäude-Einkommen plus Steuereinnahmen.
@@ -377,6 +453,57 @@ static func effective_income(buildings: Array, coverage: float) -> float:
 		if building != null and building.data != null:
 			total += building_income(building.data, coverage)
 	return total
+
+
+## Multiplikator aufs Gebäude-Einkommen aus dem Staatslevel (HT-164,
+## `income_per_state_level`): jede Stufe **über** dem Startlevel gibt
+## `per_level` dazu. Ohne den Skill (`per_level == 0`) exakt 1.0 – ein Staat
+## ohne diesen Skill soll auf Level 8 genauso rechnen wie vorher.
+static func state_level_income_factor(state_level: int, per_level: float) -> float:
+	return 1.0 + per_level * float(maxi(state_level - GameState.START_STATE_LEVEL, 0))
+
+
+## Zusätzliches Einkommen aus einem Gebäude-Verbund (HT-164,
+## `cluster_income_bonus`): jedes Gebäude vom Typ `target`, das mindestens
+## `min_neighbours` Nachbarn desselben Typs hat, wirft `share` seines eigenen
+## Einkommens zusätzlich ab. Zwei Nachbarn heißt: drei stehen zusammen.
+##
+## Das ist bewusst **keine** Wege-Rechnung, sondern eine Anordnungs-Regel im
+## Sinne der Game-DNA: der Spieler entscheidet, ob er seine Büros bündelt oder
+## sie über den Staat verteilt, wo sie andere Synergien bedienen.
+static func cluster_bonus_income(
+	grid: GridState, target: StringName, coverage: float, share: float, min_neighbours: int
+) -> float:
+	if target.is_empty() or share <= 0.0:
+		return 0.0
+
+	var total: float = 0.0
+	var counted: Dictionary = {}
+	for cell in grid.get_occupied_cells():
+		var building := grid.get_building(cell) as Building
+		if building == null or building.data == null or building.data.id != target:
+			continue
+		# Ein Mehrfeld-Gebäude belegt mehrere Zellen und darf trotzdem nur
+		# einmal zählen.
+		if counted.has(building):
+			continue
+		counted[building] = true
+		if same_type_neighbours(grid, cell, building) >= min_neighbours:
+			total += building_income(building.data, coverage) * share
+	return total
+
+
+## Anzahl der **verschiedenen** Nachbargebäude desselben Typs wie `building`.
+## Ein Mehrfeld-Nachbar zählt einmal, das Gebäude selbst nie.
+static func same_type_neighbours(grid: GridState, cell: Vector2i, building: Building) -> int:
+	var seen: Dictionary = {}
+	for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
+		var other := neighbour.building as Building
+		if other == null or other == building or other.data == null:
+			continue
+		if other.data.id == building.data.id:
+			seen[other] = true
+	return seen.size()
 
 
 ## Anteiliger Geldbetrag, den eine Minutenrate in `interval_seconds` abwirft.

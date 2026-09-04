@@ -303,7 +303,7 @@ func _refresh_stats(data: BuildingData) -> void:
 	if supply > 0:
 		_add_stat(&"state_capacity", "Staatskapazität", "+%d" % supply, UiTokens.COLOR_POSITIVE)
 
-	var capacity_cost: int = data.get_state_capacity_cost()
+	var capacity_cost: int = BuildingCosts.capacity_cost(data)
 	if capacity_cost != 0:
 		_add_stat(&"state_capacity", "Kapazitätsbedarf", str(capacity_cost))
 
@@ -330,7 +330,7 @@ func _refresh_upgrade(data: BuildingData) -> void:
 		_set_hint(_upgrade_hint, "Stufe %d von %d erreicht." % [data.level, data.effective_max_level()], UiTokens.COLOR_TEXT_MUTED)
 		return
 
-	var price: float = data.get_next_upgrade_cost()
+	var price: float = BuildingCosts.upgrade_cost(data)
 	var extra_capacity: int = data.capacity_cost_delta_for_next_level()
 	_upgrade_button.text = "Ausbauen · %s" % UiFormat.compact_number(price)
 
@@ -375,7 +375,7 @@ func _set_hint(label: Label, text: String, color: Color) -> void:
 func _on_demolish_pressed() -> void:
 	if _building == null:
 		return
-	var refund: float = _building.get_cost() * _refund_ratio
+	var refund: float = BuildingCosts.build_cost(_building.data) * BuildingCosts.refund_ratio(_refund_ratio)
 	if refund > 0.0:
 		_refund_label.text = "Wirklich abreißen? Erstattung: %s" % UiFormat.compact_number(refund)
 	else:

@@ -1047,18 +1047,11 @@ statt nur zu sammeln.
   Mindesthöhe nicht.
 - **`SkillTreeEdges`** (`Scripts/UI/SkillTreeEdges.gd`, `extends Control`) –
   reine Zeichenfläche unter den Karten. Sie kennt keine Skills, nur fertige
-  Segmente: Voraussetzungs-Kanten rechtwinklig in gedämpfter Textfarbe,
-  Ausschluss-Kanten als Klammer in der Negativ-Farbe (ohne Pfeil – die
-  Beziehung hat keine Richtung).
-- **Pan & Zoom:** Pan über den `ScrollContainer` (zieht auf dem Handy mit dem
-  Finger mit), Zoom über zwei Buttons in Touch-Größe im Kopf plus Strg + Mausrad
-  am Desktop. `set_zoom()` / `get_zoom()` klemmen auf `[MIN_ZOOM, MAX_ZOOM]`.
-  - **Knoten-Reihenfolge zählt:** die skalierte Ebene (`ZoomRoot`) hängt
-    absichtlich **nicht** direkt im `ScrollContainer`, sondern in einem
-    einfachen `Control` (`TreeSizer`). Ein `Container` setzt Rotation und
-    Skalierung seiner direkten Kinder bei jedem Layout-Durchlauf zurück – der
-    Zoom wäre sonst im nächsten Frame wieder weg. `TreeSizer` meldet über seine
-    Mindestgröße zugleich die Größe des Scrollbereichs (Baumgröße × Zoom).
+  Segmente: Voraussetzungs-Kanten rechtwinklig, Ausschluss-Kanten als Klammer in
+  der Negativ-Farbe (ohne Pfeil – die Beziehung hat keine Richtung).
+- **Pan & Zoom** lagen zunächst auf einem `ScrollContainer` mit zwei
+  Zoom-Buttons. Beides ist mit HT-161 abgelöst (freies Ziehen, Pinch, Einpassen)
+  – siehe „Skill-Tree-Rework" weiter unten.
 - **`SkillCard`** zeigt die neuen Zustände: „Ausgeschlossen" mit rotem Schloss
   und dem Gegen-Skill im Klartext (endgültig, darum Negativ-Farbe) sowie
   „Läuft …" mit Fortschrittsbalken und Restzeit (`UiFormat.duration`).
@@ -1075,8 +1068,228 @@ Kanten, Zoom-Klemmung und die beiden neuen Kartenzustände ab.
 
 Verifikationsscreenshot: `Docs/Screenshots/HT-143/skill_tree_1280x720.png`.
 
-Kein Balancing-Anspruch: Kosten, Effekt-Werte und Laufzeiten aller 15 Skills
-sind Platzhalter in den `.tres`.
+Kosten, Effekt-Werte und Laufzeiten waren zu diesem Zeitpunkt Platzhalter. Der
+Balancing-Pass dazu steht im nächsten Abschnitt (HT-166).
+
+### Skill-Tree-Rework: Kategorien, Übersicht & Sog (Epic HT-E41)
+
+Der Skill-Tree ist laut Game-DNA der Grund weiterzuspielen – und war der
+unübersichtlichste Bildschirm im Spiel: 15 Karten in vier untereinander
+gestapelten Ast-Blöcken, sechs davon auf denselben Kennwert, alles auf einer
+Fläche deutlich größer als der Bildschirm, mitten hineingezoomt. Der Rework
+setzt an drei Stellen an: **was drinsteht** (HT-164/HT-165), **was es kostet**
+(HT-166) und **wie man es sieht** (HT-160 bis HT-163).
+
+#### Effekt-Katalog (HT-165)
+
+**`SkillEffects`** (`Scripts/Progression/SkillEffects.gd`, `extends RefCounted`)
+– die **einzige** Liste der bekannten `SkillData.effect_type`-Schlüssel. Der
+Schlüssel bleibt ein freier `StringName` (ein neuer Effekt soll ohne Änderung an
+der Resource-Klasse dazukommen), genau deshalb braucht es die Gegenliste: der
+`SkillLedger` prüft beim Anwenden gegen `is_known()` und **warnt** bei einem
+Tippfehler, statt still wirkungslos zu bleiben. Je Eintrag stehen dort
+`label` (der Kennwert im Klartext), `kind` (wie der Wert zu schreiben ist:
+`KIND_PERCENT`, `KIND_FLAT`, `KIND_POINTS`, `KIND_FLAG`), `target` (braucht der
+Effekt einen Gebäudetyp?) und `where` (wo er ausgewertet wird – nur Doku).
+
+Zweiter Konsument ist `UiFormat.skill_effect()`: der kurze Wirkungs-Satzteil auf
+der Karte („+18 % Einkommen", „−15 % Ausbaukosten", „+1 Wohnraum je
+Wohngebäude") entsteht aus `label` und `kind`. Ein neuer Effekt wird damit an
+**einer** Stelle beschrieben und ist überall lesbar.
+
+**`SkillData.effect_target`** (neu) nennt den Gebäudetyp, auf den ein Effekt
+zielt (`&"office"` beim Verbund-Bonus, `&"school"` bei „kostet keine
+Staatskapazität"). Fehlt er, wo er gebraucht wird, warnt der Ledger.
+
+#### Eine Quelle der Modifikatoren (HT-165)
+
+Der `SkillLedger` hält die Summen, die Fach-Manager **fragen** ihn – nicht
+umgekehrt, und keiner von ihnen läuft selbst über gekaufte Skills:
+
+- `effect_total(type, target = &"")` – Summe der `effect_value` über alle
+  wirksamen Skills. Nichts gekauft → 0.0.
+- `effect_multiplier(type, target)` – dieselbe Summe als `1.0 + Summe`.
+- `has_effect(type, target)` – für Effekte, deren Wirkung im Vorhandensein
+  steckt (`KIND_FLAG`; ihr Wert steht als 1.0 in den Daten).
+- `effect_targets(type)` / `range_bonus_by_building()` – die Gebäudetypen, für
+  die ein zielgerichteter Effekt gerade aktiv ist.
+- Signal `effect_changed(effect_type)` – feuert beim Wirksamwerden und beim
+  Laden eines Spielstands; der leere Schlüssel heißt „alles neu bewerten".
+
+Die drei ältesten Effekte (`income_multiplier`, `knowledge_multiplier`,
+`growth_multiplier`, HT-42) behalten zusätzlich ihren Push-Weg
+(`set_income_multiplier()` & Co.); der Wert im Fach-Manager ist dort ein
+Zwischenspeicher derselben Summe.
+
+Die Fach-Manager verbinden sich **aufgeschoben** (`_connect_skills.call_deferred()`):
+`SkillManager` steht in der Autoload-Reihenfolge hinter ihnen und existiert im
+`_ready()` noch nicht. Ohne den Autoload (Unit-Tests ohne Szene) rechnen sie mit
+den Listenwerten weiter.
+
+#### Was die neuen Effekte tun und wo sie ausgewertet werden
+
+| `effect_type` | Wirkung | Auswertung |
+| --- | --- | --- |
+| `build_cost_multiplier` | Baukosten | `BuildingCosts.build_cost` |
+| `upgrade_cost_multiplier` | Ausbaukosten | `BuildingCosts.upgrade_cost` |
+| `first_upgrade_discount` | Rabatt auf Stufe 1 → 2 | `BuildingCosts.upgrade_cost` |
+| `demolish_refund_bonus` | Abriss-Erstattung | `BuildingCosts.refund_ratio` |
+| `capacity_free_building` | Gebäudetyp ohne Kapazitätskosten | `BuildingCosts.capacity_cost` |
+| `unlock_level_bonus` | frühere Freischaltung | `BuildingCosts.unlock_level` |
+| `tax_tolerance_bonus` | steuerfreie Spanne | `PopulationRegister.tax_happiness_malus` |
+| `growth_happiness_tolerance` | Zuzug trotz Unzufriedenheit | `PopulationRegister.happiness_growth_factor` |
+| `housing_bonus_per_house` | Wohnraum je Wohngebäude | `PopulationRegister.sum_population_capacity` |
+| `overcrowding_growth` | Zuzug über die Kapazität hinaus | `PopulationRegister.grow_toward` |
+| `synergy_range_bonus` | Wirkungsweite eines Gebäudetyps | `SynergyCatalog.collect_adjacent_type_pairs` |
+| `cluster_income_bonus` | Einkommen im Verbund | `EconomyLedger.cluster_bonus_income` |
+| `income_per_state_level` | Einkommen je Staatsstufe | `EconomyLedger.state_level_income_factor` |
+| `offline_yield_multiplier` | Offline-Ertrag | `OfflineProgress.efficiency_with_bonus` |
+| `research_time_multiplier` | Forschungszeit | `SkillLedger.research_duration` |
+| `research_slots` | gleichzeitige Projekte | `SkillLedger.research_slots` |
+| `research_refund` | Geld zurück nach einem Projekt | `SkillLedger._complete_research` |
+| `knowledge_from_population` | Wissen je Einwohner | `ProgressionCore.civic_knowledge` |
+| `state_capacity_multiplier` | Staatskapazität | `ProgressionCore._recompute_state_capacity` |
+| `level_threshold_multiplier` | Staatslevel-Schwellen | `ProgressionCore.level_requirements_met` |
+
+Drei Entscheidungen dahinter sind erwähnenswert:
+
+- **`BuildingCosts`** (`Scripts/Buildings/BuildingCosts.gd`) ist neu und die
+  **einzige** Stelle, an der Listenpreis und Skill-Effekt zusammenkommen.
+  `BuildingData` liefert weiter den Listenpreis; was der Spieler zahlt, fragen
+  Bau-Leiste, Bau-Menü, Gebäude-Panel, Kontextmenü und `BuildController`
+  einheitlich hier ab. Vorher hätte jeder Aufrufer denselben Abzug selbst
+  rechnen müssen – genau das verlangt HT-165 ausdrücklich nicht. Ohne
+  `SkillManager` (Unit-Test) liefert die Klasse die Listenpreise unverändert.
+- **Der Verbund-Bonus ist keine Wege-Rechnung.** `cluster_bonus_income()` zählt
+  je Gebäude die **verschiedenen** Nachbarn desselben Typs; ab zwei (also drei
+  Gebäude zusammen) gibt es den Aufschlag. Das ist eine Anordnungs-Regel im
+  Sinne der Game-DNA: bündeln oder verteilen ist eine Entscheidung, kein
+  kürzester Weg.
+- **Überbelegung hat einen Deckel im Spiel, nicht im Skill.**
+  `overcrowding_growth` entscheidet **ob** über die Wohnkapazität hinaus
+  zugezogen wird, `PopulationRegister.OVERCROWDING_CAPACITY_LIMIT` (1.25)
+  entscheidet **wie weit**. `grow_toward()` bekommt dafür die bequeme Grenze und
+  die Obergrenze getrennt und bremst dazwischen auf den Anteil aus dem Skill.
+
+#### Der Katalog: 35 Skills in fünf Ästen (HT-164)
+
+Aus 15 Skills werden 35, aus vier Ästen fünf – neu ist **Bau**. Wichtiger als
+die Zahl ist die Art: es gibt jetzt Skills, die eine **Regel ändern, einen Preis
+kippen oder eine Reichweite vergrößern**, nicht nur eine Prozentzahl erhöhen.
+
+| Ast | Skills | Tiefen |
+| --- | --- | --- |
+| Wissen | Grundlagenforschung, Wissenschaftliche Methode, Volksbildung, Angewandte Forschung, Öffentliche Bibliotheken, Forschungsinstitut, Parallelforschung, Patentamt | 0–4 |
+| Wirtschaft | Handelsabkommen, Logistiknetz, Steuerreform, Nachtschicht, Schwerindustrie, Ökologische Wende, Bürostadt, Börsenplatz, Kreislaufwirtschaft, Staatsbeteiligungen | 0–3 |
+| Bevölkerung | Willkommenskultur, Gesundheitsreform, Offene Türen, Dachgeschossausbau, Mobile Sprechstunden, Stadtplanung, Wohngemeinschaften, Einwanderungsbehörde | 0–3 |
+| Staat | Verwaltungsreform, Bildungsgesetz, Dezentralisierung, Sondergenehmigungen, Verfassungsreform | 0–4 |
+| Bau | Normbauteile, Modulbauweise, Wertstoffhof, Anschubförderung | 0–2 |
+
+Kein Ast wird tiefer als fünf Stufen (Vorgabe: höchstens sechs) – geprüft in
+`SkillManagerTest`.
+
+**Fünf Weichen** (`excludes`), und jede ist eine echte Entscheidung: beide Seiten
+hängen an derselben Voraussetzung und wirken auf **verschiedene** Kennwerte.
+
+| Weiche | die eine Seite | die andere Seite |
+| --- | --- | --- |
+| Volksbildung ⟷ Angewandte Forschung | Wissen aus der Bevölkerung | kürzere Forschungszeit |
+| Steuerreform ⟷ Nachtschicht | steuerfreie Spanne | Offline-Ertrag |
+| Offene Türen ⟷ Dachgeschossausbau | Zuzug trotz Unzufriedenheit | mehr Wohnraum |
+| Bildungsgesetz ⟷ Dezentralisierung | Schulen ohne Kapazitätskosten | niedrigere Level-Schwellen |
+| Schwerindustrie ⟷ Ökologische Wende | Einkommen | Zuzug |
+
+Die Weiche im Bevölkerungs- und im Staats-Ast sperrt jeweils auch, was dahinter
+liegt (Wohngemeinschaften bzw. Sondergenehmigungen) – genau das macht sie zur
+Entscheidung und nicht zur Reihenfolge.
+
+#### Kostenkurve & Balancing (HT-166)
+
+Vorher stand in dieser Doku zu allen Skills „Kein Balancing-Anspruch – Kosten,
+Effekt-Werte und Laufzeiten sind Platzhalter". Mit 35 Skills überblickt das
+niemand mehr im Kopf. Jetzt gilt **eine Regel statt 35 Einzelmeinungen**: Preis
+und Laufzeit hängen allein an der **Tiefe** im Baum (`SkillLedger.depth_of`).
+Wer einen Skill hinzufügt, wählt eine Tiefe – keinen Preis.
+
+```
+Wissen  = round10(COST_KNOWLEDGE_BASE × COST_KNOWLEDGE_GROWTH ^ Tiefe)   (40 × 2,4^t)
+Geld    = round10(Wissen × COST_MONEY_PER_KNOWLEDGE), erst ab Tiefe 1     (× 6)
+Laufzeit= min(180 + 120 × (Tiefe − 3), 420) Sekunden, erst ab Tiefe 3
+```
+
+| Tiefe | Wissen | Geld | Laufzeit |
+| --- | --- | --- | --- |
+| 0 | 40 | – | – |
+| 1 | 100 | 600 | – |
+| 2 | 230 | 1380 | – |
+| 3 | 550 | 3300 | 180 s |
+| 4 | 1330 | 7980 | 300 s |
+
+Die erste Stufe kostet bewusst **kein Geld**: früh ist Geld das knappere Gut und
+gehört in Gebäude. Laufzeiten beginnen erst ab Tiefe 3 – davor soll der Spieler
+im Fluss kaufen können – und sind bei 420 s gedeckelt, damit keine Sitzung leer
+läuft. `SkillBalanceTest` hält jede `.tres` gegen genau diese Tabelle; eine
+Abweichung ist ein Testfehler, keine Geschmacksfrage.
+
+**Die Wissensrate des Staates, der Kurve gegenübergestellt.** Gerechnet mit
+denselben Helfern wie im `ProgressionManager`
+(`sum_knowledge × population_knowledge_factor × knowledge_multiplier`):
+
+| Ausbaustufe | Staat | Wissen/min | Erster offener Skill |
+| --- | --- | --- | --- |
+| früh | 2 Schulen (Stufe 1), 100 Einwohner, keine Skills | 14,5 | Tiefe 0 (40) nach **2,7 min** |
+| mittel | 4 Schulen (Stufe 2), 350 Einwohner, +20 % | 62,8 | Tiefe 2 (230) nach 3,7 min |
+| spät | 6 Schulen (Stufe 3), 900 Einwohner, +63 % | 184,1 | Tiefe 4 (1330) nach **7,2 min** |
+
+Der erste Skill fällt damit nach etwa drei Minuten frühem Spiel, die tiefste
+Stufe bleibt ein Fernziel, das ein ausgebauter Staat innerhalb einer Sitzung
+erreicht. Beide Zahlen prüft `SkillBalanceTest` gegen einen Rahmen (2–5 min bzw.
+höchstens 30 min); ändert sich die Wissens-Ökonomie, fällt der Test und diese
+Tabelle ist nachzuziehen.
+
+**Keine Scheinwahl:** zwei Skills mit derselben Voraussetzung und demselben
+Preis müssen auf verschiedene Kennwerte wirken – sonst wäre einer streng besser
+und die Entscheidung eine Rechenaufgabe. Auch das prüft `SkillBalanceTest`.
+
+#### Empfehlung: „Was jetzt?" (HT-163)
+
+Die Regel steht im Manager, nicht in der UI – sie ist eine Spielaussage und ohne
+Szene testbar:
+
+- `SkillLedger.recommendation()` liefert `{id, affordable, missing_knowledge,
+  missing_money}`. Unter allen Skills, deren Voraussetzungen erfüllt sind,
+  gewinnt der **günstigste aus dem Ast, dessen Kennwert dem Staat gerade am
+  meisten fehlt**. Bezahlbare haben Vorrang; ist gar nichts bezahlbar, nennt die
+  Auskunft trotzdem das nächstliegende Ziel samt Fehlbetrag.
+- `weakest_branch(rates, references)` (rein) vergleicht nicht absolut – Geld,
+  Wissen und Einwohner pro Minute sind keine vergleichbaren Zahlen –, sondern
+  jeden Kennwert als **Anteil seines Richtwerts** (`RECOMMENDATION_REFERENCE`:
+  120 Geld/min, 30 Wissen/min, 6 Einwohner/min). Der kleinste Anteil gewinnt.
+- `cheapest_skill(candidates, preferred_branch)` (rein) entscheidet: erst der
+  bevorzugte Ast, dann Wissenskosten, dann Geldkosten, zuletzt die id – damit
+  gleichwertige Karten bei jedem Aufruf dieselbe Antwort geben.
+
+#### Forschungsplätze und Erstattung (HT-164 × HT-142)
+
+- `research_slots()` = Sockel (1) plus gekaufte Plätze. Ist kein Platz frei,
+  meldet `get_status()` den neuen Zustand **`BUSY`** – „gleich", nicht
+  „gesperrt", und die Karte sagt das auch so.
+- `research_duration(data)` drückt die Laufzeit um `research_time_multiplier`,
+  nie unter `RESEARCH_TIME_FACTOR_MIN` (25 %) der Grundlaufzeit. Ohne die Grenze
+  könnte eine Kette aus Tempo-Skills die Forschungsprojekte entwerten.
+- `research_refund` zahlt beim Abschluss einen Anteil der Geldkosten zurück. Der
+  Effekt wird **vor** der Erstattung angewandt, damit der Skill, der die
+  Erstattung einführt, schon für sein eigenes Projekt gilt.
+
+Tests: `SkillEffectsTest` fährt die echte `World.tscn` und prüft je Effekt
+**Wirkung und Rücknahme** – Kennwert messen, den Skill über
+`restore_purchased()` wirksam machen, erneut messen, zurücksetzen, ein drittes
+Mal messen. Der dritte Wert muss wieder der erste sein; ein Effekt, der beim
+Laden eines anderen Spielstands hängen bleibt, verfälscht sonst jede Zahl
+danach. Zusätzlich: jeder Katalog-Eintrag wird von mindestens einem Skill
+benutzt (sonst sammelt sich toter Code) und nach `restore_purchased([])` steht
+**kein** Effekt mehr. `SkillBalanceTest` prüft Kostenkurve, Erreichbarkeit und
+Scheinwahl-Freiheit ohne Szene.
 
 ### Staatskapazität (HT-E13)
 
@@ -1787,18 +2000,108 @@ Seit HT-143 kein `HFlowContainer` mehr, sondern ein **Baum-Layout** mit
 gezeichneten Kanten, Pan und Zoom – Details im Abschnitt „Skill-Tree-Ausbau"
 unter der Säule „Wissen".
 
+**Kopfzeile ab HT-E41** (von oben nach unten): Titel mit Wissens- und
+Geldstand, „Einpassen" und Schließen · die Reiter je Ast · eine Zeile mit den
+drei Filtern **und** der Empfehlung. Filter und Empfehlung teilen sich bewusst
+eine Zeile: jede Kopfzeile geht dem Baum verloren, und auf 720 Pixel Höhe
+entscheidet eine gesparte Zeile zwischen Übersicht und Ausschnitt.
+
+**Reiter je Ast (HT-160).** „Alle" ist die Gesamtsicht, daneben steht je Ast ein
+eigener, kleiner Baum. Welche Reiter es gibt, sagen die **Daten**
+(`SkillLedger.get_branches()` aus `SkillData.branch`) – ein neuer Ast in
+`Data/Skills/` bekommt seinen Reiter ohne Codeänderung. Jeder Reiter zeigt
+„gekauft / gesamt" und einen Punkt, wenn dort gerade etwas bezahlbar ist; der
+aktive Reiter trägt die Ast-Farbe (`UiTokens.branch_color`), Reiter mit
+bezahlbaren Karten die Akzentfarbe. Label und Icon eines Astes stehen im
+`SkillLedger` (`BRANCH_LABELS`, `BRANCH_ICONS`) – sie beschreiben dieselbe
+Identität wie die Reihenfolge; die Farbe liegt bei den Tokens, weil Farbe im
+ganzen Spiel von dort kommt.
+
+Eine Voraussetzung aus einem **anderen** Ast wird im Einzel-Reiter nicht zur
+abgeschnittenen Linie: `SkillTreeEdges.KIND_EXTERNAL` zeichnet einen kurzen
+Stummel mit Punkt am Kartenrand, in der Farbe des Astes, aus dem sie kommt.
+
+**Navigation (HT-161).** Der `ScrollContainer` ist weg – er kann weder auf den
+Finger zoomen noch frei ziehen. Stattdessen: `TreeViewport` (ein zuschneidendes
+`Control`) mit `TreeCanvas` darin; Position und Skalierung der Canvas **sind**
+Pan und Zoom.
+
+| Geste | Wirkung |
+| --- | --- |
+| Ziehen (Maus oder ein Finger) | Baum verschieben |
+| Mausrad | Zoom auf den Mauszeiger |
+| Pinch (zwei Finger) | Zoom auf die Fingermitte, dieselbe Rechnung wie die Weltkamera (`CameraRig.pinch_zoom_ratio`, HT-82) |
+| Doppeltipp / „Einpassen" | ganzen Baum einpassen |
+
+Beim Öffnen wird **eingepasst** statt mitten im Baum zu starten. `MIN_ZOOM`
+liegt bei 0,25 (vorher 0,4). Die Karten lassen Gesten durch
+(`MOUSE_FILTER_PASS`), nur ihr Kaufen-Knopf fängt einen Tipp ab – deshalb
+funktioniert Ziehen auch über den Karten.
+
+Unter `COMPACT_ZOOM` (0,55) schalten die Karten auf **Icon, Name und Ast-Farbe**
+um, und das Raster wird auf `COMPACT_ROW_HEIGHT` flach. Das ist keine reine
+Sparmaßnahme: erst dadurch passen 35 Karten überhaupt als Ganzes auf den
+Bildschirm. `fit_to_view()` versucht deshalb zuerst die volle Darstellung und
+wechselt nur, wenn deren Zoom ohnehin unter der Schwelle läge – der Zoom der
+Übersicht wird dann unter der Schwelle **gedeckelt**
+(`COMPACT_ZOOM_MARGIN`). Ohne diesen Deckel schwänge das Einpassen hin und her:
+die Übersicht ist flacher, ließe rechnerisch einen größeren Zoom zu, und der
+schaltete sofort wieder die volle Darstellung ein, die nicht passt.
+
+**Filter und Empfehlung (HT-163).** Drei Filter (`Alles` / `Nur verfügbar` /
+`Nur bezahlbar`) wirken **innerhalb** des gewählten Reiters. Ausgefilterte Karten
+werden ausgeblendet, ihre Rasterplätze bleiben – so springt der Baum beim
+Filterwechsel nicht durcheinander; eingepasst wird auf die **sichtbaren** Karten,
+„nur bezahlbar" zoomt also von selbst auf das, was zur Wahl steht. Kanten werden
+nur zwischen sichtbaren Karten gezogen.
+
+Die Empfehlungs-Zeile nennt den Vorschlag aus `SkillLedger.recommendation()` und
+springt mit „Hinspringen" hin – liegt er in einem anderen Ast, wird erst dessen
+Reiter aktiv. Ist nichts bezahlbar, sagt die Zeile woran es liegt und wie weit es
+noch ist („es fehlen 120 Wissen und 400 Geld"). Sie ist Hilfe, kein Zwang: das
+Kreuz blendet sie dauerhaft aus.
+
+Reiter, Filter und der ausgeblendete Hinweis liegen in den `Settings`
+(`KEY_SKILL_TAB`, `KEY_SKILL_FILTER`, `KEY_SKILL_HINT_HIDDEN`) – sie gehören zum
+Spieler, nicht zum Staat, und überleben „Neues Spiel".
+
+> **Stolperstein:** Die Reiter sind Toggle-Buttons. `button_pressed = x` feuert
+> in Godot `pressed` mit – der Reiter klickte sich beim Nachziehen selbst an,
+> und ein Reiterwechsel machte den vorigen sofort wieder aktiv. Deshalb steht im
+> Nachziehen `set_pressed_no_signal()`.
+
+Verifikationsscreenshots: `Docs/Screenshots/HT-161/skill_tree_alle_1280x720.png`
+(alle 35 Karten eingepasst) und `skill_tree_reiter_wissen_1280x720.png` (ein
+Kategorie-Reiter).
+
 **`Scenes/UI/SkillCard.tscn`** + **`Scripts/UI/SkillCard.gd`**
-(`class_name SkillCard`) – Name, Beschreibung, Wirkung (`UiFormat.skill_effect`),
-Kosten als Kacheln und der Kaufen-Button. Unterscheidbare Zustände:
+(`class_name SkillCard`) – die Karte beantwortet drei Fragen in einer Sekunde:
+**was bringt mir das, was kostet es, kann ich es jetzt?** Danach ist sie gebaut
+(HT-162): Ast-Farbe als linke Kante plus Ast-Icon, die Wirkung im Klartext aus
+`SkillData.description` (nicht aus einer Tabelle im UI-Code), darunter der kurze
+Kennwert-Satzteil aus `UiFormat.skill_effect()`, die Kosten als Kacheln, eine
+Hinweiszeile und der Kaufen-Button.
 
 | Zustand | Darstellung |
 | --- | --- |
 | gekauft | Haken, Akzent-Rahmen, Button aus |
 | läuft (HT-142) | Akzent-Rahmen, Fortschrittsbalken + „Läuft noch …", Button „Läuft …" |
-| ausgeschlossen (HT-141) | rotes Schloss + „Ausgeschlossen durch: …", Button „Ausgeschlossen" |
-| gesperrt (`requirements_met == false`) | Schloss + „Benötigt: …" |
-| zu teuer | die fehlende Ressource steht rot |
-| kaufbar | Button aktiv |
+| bezahlbar | kräftiger Akzent-Rahmen – die einzige Karte mit offener Aktion |
+| zu teuer | Kosten rot **und** „Es fehlen 120 Wissen und 400 Geld." |
+| gesperrt | Schloss + „Benötigt: …" mit den **noch offenen** Voraussetzungen |
+| wartet (HT-164) | alles erfüllt, aber alle Forschungsplätze belegt |
+| ausgeschlossen (HT-141) | rotes Schloss + „Ausgeschlossen durch: …" |
+
+Alles, was erklärt, warum hier gerade nichts geht, steht in **derselben** Zeile –
+der Blick sucht sie dann nur an einer Stelle. Die Karte ist mindestens
+`UiTokens.TOUCH_MIN` hoch; `set_compact()` reduziert sie für die Übersicht auf
+Kopfzeile und Ast-Farbe.
+
+> **Stolperstein:** Ein `StyleBoxFlat`-Rahmen trägt nur **eine** Farbe, und die
+> braucht der Zustand. Die Ast-Kante wird deshalb in `_draw()` gezeichnet,
+> zwischen den runden Ecken eingerückt. Und der Theme-Stil wird **einmal**
+> gemerkt: ab dem ersten `add_theme_stylebox_override()` käme nur noch die eigene
+> Kopie zurück, der Rahmen würde sich bei jedem Zustandswechsel aufaddieren.
 
 Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 `skill_purchased`, `research_started`, `money_changed` und `knowledge_changed`
@@ -1906,8 +2209,11 @@ Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Abla
   Pause-Menü reagieren.
 - Schlüssel als Konstanten statt loser Strings: `KEY_QUICK_BUILD` (HT-152),
   `KEY_REDUCE_MOTION` (vorbereitet für HT-180, schon von der Freischalt-
-  Überblendung der Bau-Karten respektiert). Später kommen Lautstärke (HT-176) und
-  Haptik (HT-179) dazu – es reicht, sie in `defaults()` einzutragen.
+  Überblendung der Bau-Karten respektiert) sowie `KEY_SKILL_TAB`,
+  `KEY_SKILL_FILTER` und `KEY_SKILL_HINT_HIDDEN` (HT-160/HT-163: wo der Spieler
+  im Skill-Tree zuletzt war und ob er die Empfehlung weggeklickt hat). Später
+  kommen Lautstärke (HT-176) und Haptik (HT-179) dazu – es reicht, sie in
+  `defaults()` einzutragen.
 - API: `get_value` / `get_bool` / `set_value` (schreibt sofort und meldet
   `changed(key, value)`) / `get_all` / `reset_to_defaults` / `load_settings` /
   `save`.
@@ -2193,17 +2499,18 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Bedingungsprüfung (`level_requirements_met`) mit jeder Teil-Bedingung einzeln,
   der stufenweise Aufstieg (`highest_reached_level`) inkl. Lücke und
   `level_data_for`.
-- `Tests/SkillManagerTest.gd` – Skill-Katalog und Baum (HT-E12, Epic HT-E36).
-  Teil 1 gegen die echten `.tres`: Vollzähligkeit der 15 Skills,
-  Rollen-Plausibilität (bekannter `effect_type`, positiver Effekt,
-  Wissenskosten, Name und Beschreibung), Äste und die von der Ordner-Reihenfolge
-  **unabhängige** Anzeige-Reihenfolge, je genau ein Einstiegs-Skill pro
-  Säulen-Ast, zusammenhängende Ketten über Ast-Grenzen samt Mindesttiefe, die
-  exklusive Weiche (nur einseitig deklariert, gleiche Voraussetzung,
-  verschiedene Ziele, kein Selbst- oder Ins-Leere-Ausschluss), die
-  Forschungsprojekte (nur tief im Baum, Einstieg wirkt sofort), unbekannte `id`
-  und das Raster des echten Baums (ein Platz je Skill, Spalte = Tiefe, Weiche
-  gestapelt, Äste ohne gemeinsame Zeile). Teil 2 die reinen Helfer:
+- `Tests/SkillManagerTest.gd` – Skill-Katalog und Baum (HT-E12, Epics HT-E36
+  und HT-E41). Teil 1 gegen die echten `.tres`: Vollzähligkeit der 35 Skills,
+  Rollen-Plausibilität (bekannter `effect_type` aus `SkillEffects`, vorhandene
+  Wirkung, `effect_target` wo nötig, Wissenskosten, Name und Beschreibung), Äste
+  und die von der Ordner-Reihenfolge **unabhängige** Anzeige-Reihenfolge, je
+  genau ein Einstiegs-Skill pro Ast, zusammenhängende Ketten über Ast-Grenzen
+  samt Mindesttiefe, alle fünf Weichen (gleiche Voraussetzung, verschiedene
+  Kennwerte, Sperre in beide Richtungen, kein Selbst- oder
+  Ins-Leere-Ausschluss), die Forschungsprojekte gegen die Laufzeit-Kurve (nur ab
+  `RESEARCH_FROM_DEPTH`, gedeckelt), unbekannte `id` und das Raster des echten
+  Baums (ein Platz je Skill, Spalte = Tiefe, Weiche gestapelt, Äste ohne
+  gemeinsame Zeile, kein Ast tiefer als sechs Stufen). Teil 2 die reinen Helfer:
   `prerequisites_met`, `blocked_by` (beide Richtungen, Selbstsperre,
   unbeteiligte und unbekannte ids), `depth_of` (inkl. mehrerer
   Voraussetzungen und eines Zyklus), `progress_from_remaining`, `branch_rank`.
@@ -2216,6 +2523,28 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   wird über einen **zurückdatierten Fertigstellungs-Zeitpunkt im Spielstand**
   fertig, was zugleich die Offline-Tauglichkeit prüft. Zuletzt: Weiche und
   Projekt-Effekt überstehen den Spielstand.
+- `Tests/SkillEffectsTest.gd` – jeder Skill-Effekt gegen die echte `World.tscn`
+  (HT-165): **Wirkung und Rücknahme**. Je Effekt wird der Kennwert gemessen, der
+  Skill über `restore_purchased()` wirksam gemacht, erneut gemessen, alles
+  zurückgesetzt und ein drittes Mal gemessen – der dritte Wert muss wieder der
+  erste sein. Abgedeckt sind die drei alten Multiplikatoren, Bau- und
+  Ausbaukosten, Abriss-Erstattung, erste Ausbaustufe, Freischalt-Level,
+  Steuertoleranz, Büro-Verbund, Staatslevel-Skalierung, Offline-Bonus,
+  Wohnraum-Bonus, Überbelegung, Zuzugs-Toleranz, Krankenhaus-Reichweite,
+  Forschungszeit, Forschungsplätze, Wissen aus der Bevölkerung,
+  Forschungs-Erstattung, Staatskapazität, kapazitätsfreie Schulen und die
+  Level-Schwellen. Dazu zwei Katalog-Prüfungen (jeder benutzte `effect_type` ist
+  bekannt, jeder bekannte wird benutzt) und der harte Reset: nach
+  `restore_purchased([])` ist **jede** Effekt-Summe null.
+- `Tests/SkillBalanceTest.gd` – Balancing des Baums ohne Szene (HT-166): jede
+  `.tres` gegen die Kostenkurve je Tiefe (Wissen, Geld, Laufzeit), die Kurve
+  selbst (erste Stufe ohne Geldkosten, jede Stufe deutlich teurer, mindestens
+  vier genutzte Tiefen), keine Scheinwahl (gleiche Voraussetzung + gleicher
+  Preis ⇒ verschiedene Kennwerte) und die Erreichbarkeit: die Wissensrate dreier
+  Ausbaustufen (früh / mittel / spät) wird gerechnet und der Kurve
+  gegenübergestellt – der erste Skill nach 2–5 Minuten, die tiefste Stufe in
+  höchstens 30 Minuten spätem Spiel. Die Raten druckt der Test mit aus; sie sind
+  die Tabelle im Abschnitt „Skill-Tree-Rework".
 - `Tests/BuildingUpgradeTest.gd` – Gebäude-Upgrades (HT-E16): die lineare
   Level-Kurve (`scaled_by_level`) inkl. Rändern, der wachsende Upgrade-Preis
   (`get_next_upgrade_cost`), die Ausbau-Sperre (`can_upgrade`) bei fehlendem

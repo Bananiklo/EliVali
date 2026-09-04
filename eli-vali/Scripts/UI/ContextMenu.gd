@@ -78,7 +78,7 @@ func open_for(data: BuildingData, screen_position: Vector2) -> void:
 
 	if data.can_upgrade():
 		_upgrade_button.disabled = false
-		_upgrade_button.text = "Ausbauen · %s" % UiFormat.compact_number(data.get_next_upgrade_cost())
+		_upgrade_button.text = "Ausbauen · %s" % UiFormat.compact_number(BuildingCosts.upgrade_cost(data))
 	else:
 		_upgrade_button.disabled = true
 		_upgrade_button.text = "Höchste Stufe"

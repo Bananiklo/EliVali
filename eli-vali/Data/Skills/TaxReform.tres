@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"tax_reform"
+display_name = "Steuerreform"
+branch = &"economy"
+sort_order = 21
+description = "Steuersätze bis 20 % kosten keine Zufriedenheit mehr (statt bis 10 %). Schließt die Nachtschicht aus."
+cost_knowledge = 100.0
+cost_money = 600.0
+effect_type = &"tax_tolerance_bonus"
+effect_value = 0.1
+requires = Array[StringName]([&"trade_efficiency"])
+excludes = Array[StringName]([&"night_shift"])
