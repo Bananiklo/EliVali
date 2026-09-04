@@ -177,7 +177,9 @@ func _show_main_menu() -> void:
 
 	_content_box.add_child(UiBuild.divider())
 
-	var new_game_button := UiBuild.danger_button("Neues Spiel")
+	# Nur der Einstieg – gefragt wird erst im nächsten Schritt, also hier die
+	# zurückhaltende Form mit rotem Text.
+	var new_game_button := UiBuild.danger_text_button("Neues Spiel")
 	new_game_button.pressed.connect(_show_new_game_confirm)
 	_content_box.add_child(new_game_button)
 

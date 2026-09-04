@@ -7,6 +7,11 @@ class_name BuildMenu
 ## auch ein wachsender Katalog auf einen Handy-Bildschirm passt. Die Karten
 ## hängen in einer `ButtonGroup`: die gedrückte Karte ist das aktive Gebäude.
 ##
+## Seit dem UI-Rework liegt **kein Balken** hinter den Karten: jede Karte ist eine
+## eigene schwebende Glas-Kachel, die aktive trägt den Akzent-Rahmen. Der untere
+## Bildschirmrand bleibt dadurch durchsichtig – wichtig auf dem Handy, wo die
+## Bau-Leiste sonst ein Viertel des Bildes verdeckt.
+##
 ## Die Auswahl startet den Platzier-Modus (HT-65); ein zweiter Tipp auf dieselbe
 ## Karte beendet ihn wieder (`allow_unpress`). Deshalb trägt `building_selected`
 ## auch `null` – „nichts mehr ausgewählt".
@@ -23,8 +28,10 @@ signal building_selected(data: BuildingData)
 ## und Gebäude-Panel (11).
 const LAYER: int = 10
 
-## Höhe des scrollbaren Kartenbereichs (Karte plus Luft für die Scrollleiste).
-const SCROLL_HEIGHT: int = 112
+## Höhe des scrollbaren Kartenbereichs (Karte plus Luft für Schatten und
+## Scrollleiste – die Karten werfen seit dem UI-Rework einen weichen Schatten,
+## der sonst am Rand abgeschnitten würde).
+const SCROLL_HEIGHT: int = 124
 
 const CARD_SCENE: PackedScene = preload("res://Scenes/UI/BuildCard.tscn")
 
@@ -93,18 +100,22 @@ func _build_ui() -> void:
 	column.alignment = BoxContainer.ALIGNMENT_END
 	margin.add_child(column)
 
-	var panel := UiBuild.panel(&"HudPanel")
-	column.add_child(panel)
-
+	# Kein umschließendes Menüband mehr (UI-Rework): die Karten schweben einzeln
+	# über der Welt, dazwischen sieht man den Staat. Ein durchgehender Balken hat
+	# auf dem Handy das untere Viertel des Bildes gekostet, ohne etwas zu sagen.
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, SCROLL_HEIGHT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	column.add_child(scroll)
 
-	_card_row = UiBuild.hbox(UiTokens.SPACE_SM)
+	# Reichlich Luft zwischen den Karten: eng gesetzt lesen sie sich trotz
+	# einzelner Flächen wieder wie ein Balken.
+	_card_row = UiBuild.hbox(UiTokens.SPACE_MD)
 	_card_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_card_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_card_row.size_flags_vertical = Control.SIZE_SHRINK_END
 	scroll.add_child(_card_row)
 
 

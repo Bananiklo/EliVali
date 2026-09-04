@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_test_token_invariants()
 	_test_theme()
 	_test_primary_dominates_secondary()
+	_test_floating_surfaces_are_glass()
 	_test_kit_scenes_instantiate()
 	_test_stat_chip_set_value()
 	_test_icons()
@@ -85,10 +86,21 @@ func _test_theme() -> void:
 	var expected_variations := {
 		"PrimaryButton": "Button",
 		"SecondaryButton": "Button",
+		"DangerButton": "Button",
+		"DangerTextButton": "Button",
 		"IconButton": "Button",
+		"BuildCard": "Button",
+		"SegmentButton": "Button",
 		"StatChip": "PanelContainer",
+		"HudPanel": "PanelContainer",
+		"GlassPanel": "PanelContainer",
+		"SheetPanel": "PanelContainer",
+		"CardPanel": "PanelContainer",
+		"SegmentTrack": "PanelContainer",
 		"MutedLabel": "Label",
 		"TitleLabel": "Label",
+		"ValueLabel": "Label",
+		"AccentLabel": "Label",
 	}
 	for variation in expected_variations:
 		_check(
@@ -100,6 +112,15 @@ func _test_theme() -> void:
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		_check(theme.has_stylebox(state, "PrimaryButton"), "PrimaryButton hat Stylebox '%s'" % state)
 		_check(theme.has_stylebox(state, "SecondaryButton"), "SecondaryButton hat Stylebox '%s'" % state)
+
+	# Die Fortschrittsbalken (Forschung HT-142, Erfolge HT-146) standen früher als
+	# einziges Element auf Godots Default-Stil.
+	for slot in ["background", "fill"]:
+		_check(theme.has_stylebox(slot, "ProgressBar"), "ProgressBar hat Stylebox '%s'" % slot)
+
+	# Die System-Schrift ist der halbe iOS-Look – ohne sie fällt die UI auf
+	# Godots Standardschrift zurück.
+	_check(theme.default_font != null, "Theme setzt eine Default-Schrift")
 
 
 ## Der PrimaryButton ist sichtbar dominanter: gefüllte Akzentfläche gegen den
@@ -122,6 +143,34 @@ func _test_primary_dominates_secondary() -> void:
 	_check(
 		primary.bg_color.is_equal_approx(UiTokens.COLOR_ACCENT),
 		"PrimaryButton nutzt die Akzentfarbe"
+	)
+
+
+## Was über der Welt schwebt, steht auf Glas: durchscheinende Fläche plus
+## Schatten. Genau daran hängt der Look ohne Menübänder – ein deckender
+## Hintergrund hier wäre der alte Balken in klein.
+func _test_floating_surfaces_are_glass() -> void:
+	var theme := load(THEME_PATH) as Theme
+	if theme == null:
+		return
+
+	for entry in [["StatChip", "panel"], ["HudPanel", "panel"], ["GlassPanel", "panel"], ["IconButton", "normal"], ["BuildCard", "normal"]]:
+		var type_name: String = entry[0]
+		var box := theme.get_stylebox(entry[1], type_name) as StyleBoxFlat
+		_check(box != null, "%s nutzt eine StyleBoxFlat" % type_name)
+		if box == null:
+			continue
+		_check(
+			box.bg_color.a > 0.0 and box.bg_color.a < 1.0,
+			"%s ist durchscheinend (Alpha %.2f)" % [type_name, box.bg_color.a]
+		)
+		_check(box.shadow_size > 0, "%s wirft einen Schatten" % type_name)
+
+	# Das Sheet ist die Gegenprobe: ein Dialog darf die Welt verdecken.
+	var sheet := theme.get_stylebox("panel", "SheetPanel") as StyleBoxFlat
+	_check(
+		sheet != null and is_equal_approx(sheet.bg_color.a, 1.0),
+		"SheetPanel bleibt deckend"
 	)
 
 

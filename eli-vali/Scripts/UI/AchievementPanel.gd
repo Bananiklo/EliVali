@@ -243,6 +243,7 @@ func _refresh_row(data: AchievementData, stats: Dictionary) -> void:
 		description_label.text = HIDDEN_DESCRIPTION
 		value_label.text = ""
 		bar.value = 0.0
+		bar.visible = false
 		return
 
 	icon.texture = UiBuild.icon_texture(&"achievement" if data.icon.is_empty() else data.icon)
@@ -255,9 +256,13 @@ func _refresh_row(data: AchievementData, stats: Dictionary) -> void:
 
 	if unlocked:
 		value_label.text = "Erreicht"
+		# Ein voller Balken neben „Erreicht" sagt dasselbe zweimal und zieht als
+		# durchgehender Strich mehr Aufmerksamkeit auf sich als die Zeile selbst.
 		bar.value = 1.0
+		bar.visible = false
 		return
 
+	bar.visible = true
 	value_label.text = UiFormat.ratio(
 		AchievementLedger.measure(data, stats), data.threshold
 	)

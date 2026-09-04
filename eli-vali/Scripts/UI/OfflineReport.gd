@@ -164,13 +164,15 @@ func _build_rows() -> VBoxContainer:
 	return rows
 
 
+## Die eine Aktion des Berichts, über die volle Breite – so sitzt sie auf dem
+## Handy da, wo der Daumen sie erwartet.
 func _build_footer() -> HBoxContainer:
 	var foot := UiBuild.hbox(UiTokens.SPACE_MD)
-	foot.add_child(UiBuild.spacer())
 
 	var button := UiBuild.primary_button("Weiter")
 	button.name = "ContinueButton"
 	button.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(close)
 	foot.add_child(button)
 

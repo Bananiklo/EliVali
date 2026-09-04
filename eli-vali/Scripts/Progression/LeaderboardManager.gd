@@ -45,6 +45,10 @@ const DEFAULT_WEIGHTS: Dictionary = {
 
 ## Feuert bei einem echten neuen Bestwert (nicht bei jedem intern geprüften
 ## Wert, der keine Verbesserung ist). Andockpunkt fürs UI-Feedback (HT-88).
+##
+## Achtung beim Anschluss: das Signal feuert **oft** – Geld und Einwohner
+## wachsen ja stetig, jede Erhöhung ist gleichzeitig ein neuer Bestwert. Für die
+## Anzeige einer Meldung ist es deshalb zu fein; dafür gibt es `is_reportable()`.
 signal new_record(category: StringName, value: float)
 
 # Kategorie-id -> bisheriger Bestwert. Startet mit 0.0 in jeder Kategorie.
@@ -161,6 +165,41 @@ static func is_new_record(best: float, value: float) -> bool:
 ## nie).
 static func updated_best(best: float, value: float) -> float:
 	return maxf(best, value)
+
+
+## Die Meldestufe eines Wertes: die größte Zahl der Reihe 1–2–5 × 10^n, die
+## `value` nicht übersteigt (…, 100, 200, 500, 1000, 2000, 5000, …). Werte unter
+## 1 haben die Stufe 0.
+##
+## Hintergrund: Geld, Einwohner und Wissen **steigen im Normalbetrieb ständig**,
+## also ist auch fast jeder Tick ein neuer Bestwert. Jeden davon zu melden hieße,
+## dauerhaft eine Benachrichtigung im Bild zu haben (genau das war der Zustand
+## vor dem UI-Rework). Die Stufen machen daraus eine Handvoll Meldungen je
+## Größenordnung – gemeldet wird nur, was sich auch wie ein Sprung anfühlt.
+static func milestone_tier(value: float) -> float:
+	if value < 1.0:
+		return 0.0
+	var magnitude: float = pow(10.0, floorf(log(value) / log(10.0)))
+	# `log()` liefert für glatte Zehnerpotenzen knapp danebenliegende Werte
+	# (log(1000)/log(10) = 2.9999…), was eine Größenordnung verschenken würde –
+	# darum die Stufe hinterher gerade ziehen.
+	if value / magnitude >= 10.0:
+		magnitude *= 10.0
+	elif value / magnitude < 1.0:
+		magnitude /= 10.0
+
+	var lead: float = value / magnitude
+	if lead >= 5.0:
+		return 5.0 * magnitude
+	if lead >= 2.0:
+		return 2.0 * magnitude
+	return magnitude
+
+
+## Ist `value` einen Aushang wert, wenn zuletzt `last_reported` gemeldet wurde?
+## Nur, wenn er eine neue Meldestufe erreicht hat.
+static func is_reportable(last_reported: float, value: float) -> bool:
+	return milestone_tier(value) > milestone_tier(last_reported)
 
 
 ## Gewichtete Gesamtpunktzahl aus den vier Fortschrittswerten (HT-87). `weights`

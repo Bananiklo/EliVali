@@ -12,6 +12,11 @@ class_name GameHud
 ## Die Hierarchie ist Absicht: der Spieler soll im Vorbeischauen Geld und
 ## Bevölkerung lesen können; alles andere holt er sich, wenn er es sucht.
 ##
+## Seit dem UI-Rework steht **kein Balken** mehr hinter den Werten: jede Kennzahl
+## ist eine eigene schwebende Glas-Pille, jede Aktion ein runder Glas-Knopf. Der
+## Blick auf den Staat bleibt dadurch frei, und die Kopfzeile wirkt wie die
+## Statusleiste einer App statt wie eine Werkzeugleiste.
+##
 ## Das HUD schreibt nichts – es liest den `GameManager` und die Fach-Manager und
 ## hängt sich an deren `*_changed`-Signale. Werte kommen ausschließlich über
 ## `UiFormat` in den Text, Farben ausschließlich aus den `UiTokens`.
@@ -85,12 +90,13 @@ func _build_left_column() -> VBoxContainer:
 	column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
-	var panel := UiBuild.panel(&"HudPanel")
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	column.add_child(panel)
-
-	var row := UiBuild.hbox(UiTokens.SPACE_LG)
-	panel.add_child(row)
+	# Kein Menüband mehr um die beiden Werte (UI-Rework): jede Kennzahl ist eine
+	# eigene Glas-Pille, die für sich über der Welt steht. Zwei Pillen
+	# nebeneinander lesen sich schneller als zwei Werte in einem Kasten – und die
+	# Welt bleibt zwischen ihnen sichtbar.
+	var row := UiBuild.hbox(UiTokens.SPACE_SM)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(row)
 
 	_money_chip = UiBuild.chip(&"money", "0", true)
 	_money_chip.name = "MoneyChip"
@@ -113,12 +119,11 @@ func _build_right_column() -> VBoxContainer:
 	column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	column.size_flags_horizontal = Control.SIZE_SHRINK_END
 
-	var panel := UiBuild.panel(&"HudPanel")
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_END
-	column.add_child(panel)
-
+	# Auch hier ohne Leiste: vier einzelne Pillen, rechtsbündig.
 	var row := UiBuild.hbox(UiTokens.SPACE_SM)
-	panel.add_child(row)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.alignment = BoxContainer.ALIGNMENT_END
+	column.add_child(row)
 
 	_level_chip = UiBuild.chip(&"state_level", "1")
 	_level_chip.name = "LevelChip"

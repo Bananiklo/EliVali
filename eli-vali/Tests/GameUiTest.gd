@@ -817,13 +817,16 @@ func _test_leaderboard_panel() -> void:
 			"Geld-Zeile zeigt aktuellen Wert und Bestwert (ist '%s')" % money_value.text
 		)
 
+	# Ein Sprung über die nächste Meldestufe meldet sich; die laufenden kleinen
+	# Verbesserungen davor tun es nicht (sonst stünde dauerhaft eine
+	# Benachrichtigung im Bild – der Grund für die Meldestufen).
 	var toast := root.get_node("Toast") as ToastLayer
 	_game_state.money = 999999.0 # deutlich neuer Bestwert
-	var has_record_toast := false
-	for node in toast.find_children("", "Label", true, false):
-		if (node as Label).text.begins_with("Neuer Bestwert: Wirtschaft"):
-			has_record_toast = true
-	_check(has_record_toast, "ein neuer Bestwert meldet sich per Toast")
+	var has_record_notice := false
+	for title in toast.get_titles():
+		if title.begins_with("Neuer Bestwert: Wirtschaft"):
+			has_record_notice = true
+	_check(has_record_notice, "ein neuer Bestwert meldet sich im Benachrichtigungs-Zentrum")
 
 	_leaderboard_panel.close()
 	_check(not _leaderboard_panel.visible, "Leaderboard-Panel schliesst")
@@ -968,44 +971,70 @@ func _test_achievement_panel() -> void:
 	_check(not _achievement_panel.visible, "Erfolge-Panel schliesst")
 
 
-## Toasts stapeln sich, statt sich zu überschreiben, und der Aufstieg bekommt
-## seine eigene Darstellung.
+## Das Benachrichtigungs-Zentrum zeigt immer nur **eine** Haupt-Meldung, hält die
+## älteren dahinter und gibt sie erst aufgeklappt preis (HT-71 nach dem
+## UI-Rework).
 func _test_toasts() -> void:
 	var toast := root.get_node("Toast") as ToastLayer
 	_check(toast != null, "Toast-Autoload vorhanden")
 	if toast == null:
 		return
 
-	# Mehr Meldungen als Plätze: die neueste bleibt, die älteste weicht. Vorher
-	# können schon Meldungen aus den Bau-Tests stehen – der Stapel wird durch die
-	# Menge hier ohnehin einmal komplett ausgetauscht.
+	toast.set_expanded(false)
+
+	# Mehr Meldungen als Plätze: die neueste ist die Haupt-Meldung, die älteste
+	# fällt hinten heraus. Vorher können schon Meldungen aus den Bau-Tests stehen
+	# – der Stapel wird durch die Menge hier ohnehin komplett ausgetauscht.
 	var texts: Array[String] = []
-	for i in ToastLayer.MAX_MESSAGES + 2:
+	for i in ToastLayer.MAX_ENTRIES + 2:
 		texts.append("Testmeldung %d" % i)
 	for text in texts:
 		toast.show_message(text)
 
 	_check(
-		toast.get_message_count() == ToastLayer.MAX_MESSAGES,
-		"genau %d Meldungen gleichzeitig (ist %d)" % [ToastLayer.MAX_MESSAGES, toast.get_message_count()]
+		toast.get_message_count() == ToastLayer.MAX_ENTRIES,
+		"hoechstens %d Meldungen gehalten (sind %d)" % [ToastLayer.MAX_ENTRIES, toast.get_message_count()]
 	)
+	_check_text(toast.get_main_title(), texts[texts.size() - 1], "die neueste Meldung steht oben")
+	_check(not toast.get_titles().has(texts[0]), "die aelteste Meldung ist gewichen")
 
-	var shown := PackedStringArray()
-	for node in toast.find_children("", "Label", true, false):
-		shown.append((node as Label).text)
-	_check(shown.has(texts[texts.size() - 1]), "die neueste Meldung steht im Stapel")
-	_check(not shown.has(texts[0]), "die aelteste Meldung ist gewichen")
-
-	toast.show_level_up(2, "Aufstrebende Gemeinde")
+	# Zugeklappt steht genau eine Meldung im Bild – das war der Grund für den
+	# Umbau: drei gleichzeitige Toasts haben den Staat verdeckt.
+	var collapsed := _visible_label_texts(toast)
 	_check(
-		toast.get_message_count() == ToastLayer.MAX_MESSAGES,
-		"der Aufstieg landet nicht im Meldungs-Stapel"
+		collapsed.has(texts[texts.size() - 1]),
+		"die Haupt-Meldung ist zugeklappt sichtbar"
 	)
-	var after_level_up := PackedStringArray()
-	for node in toast.find_children("", "Label", true, false):
-		after_level_up.append((node as Label).text)
-	_check(after_level_up.has("Staatslevel 2"), "der Aufstieg wird eigenstaendig angezeigt")
+	_check(
+		not collapsed.has(texts[texts.size() - 2]),
+		"die vorherige Meldung ist zugeklappt verborgen"
+	)
+
+	# Aufgeklappt (Hover bzw. Tipp) steht der ganze Stapel im Klartext.
+	toast.set_expanded(true)
+	var expanded := _visible_label_texts(toast)
+	_check(
+		expanded.has(texts[texts.size() - 2]),
+		"aufgeklappt steht auch die vorherige Meldung da"
+	)
+	toast.set_expanded(false)
+
+	# Ein Ereignis (Aufstieg) tritt an dieselbe Stelle, mit Stufe und Stufenname.
+	toast.show_level_up(2, "Aufstrebende Gemeinde")
+	_check_text(toast.get_main_title(), "Staatslevel 2", "der Aufstieg wird zur Haupt-Meldung")
+	var after_level_up := _visible_label_texts(toast)
 	_check(after_level_up.has("Aufstrebende Gemeinde"), "der Aufstieg nennt den Stufennamen")
+
+
+## Die Texte aller sichtbaren Labels unterhalb von `node` – „sichtbar" im Sinne
+## von: kein Vorfahr ist ausgeblendet.
+func _visible_label_texts(node: Node) -> PackedStringArray:
+	var out := PackedStringArray()
+	for child in node.find_children("", "Label", true, false):
+		var label := child as Label
+		if label.is_visible_in_tree():
+			out.append(label.text)
+	return out
 
 
 ## HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree bauen ihren

@@ -17,6 +17,7 @@ var _failures: int = 0
 func _initialize() -> void:
 	_test_is_new_record()
 	_test_updated_best()
+	_test_milestones()
 	_test_overall_score()
 
 	if _failures == 0:
@@ -50,6 +51,37 @@ func _test_updated_best() -> void:
 	_check(is_equal_approx(LeaderboardLedger.updated_best(10.0, 3.0), 10.0), "fällt nicht unter den Bestwert")
 	_check(is_equal_approx(LeaderboardLedger.updated_best(10.0, 10.0), 10.0), "bleibt bei Gleichstand stehen")
 	_check(is_equal_approx(LeaderboardLedger.updated_best(0.0, 5.0), 5.0), "steigt vom Startwert 0")
+
+
+## Die Meldestufen folgen der Reihe 1–2–5 × 10^n: nur ein Sprung auf die nächste
+## Stufe ist eine Meldung wert. Ohne diese Bremse wäre jeder Tick eines
+## wachsenden Wertes ein Aushang.
+func _test_milestones() -> void:
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(0.0), 0.0), "0 hat keine Meldestufe")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(0.5), 0.0), "unter 1 gibt es keine Stufe")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(1.0), 1.0), "1 -> Stufe 1")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(140.0), 100.0), "140 -> Stufe 100")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(200.0), 200.0), "200 -> Stufe 200")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(499.0), 200.0), "499 -> Stufe 200")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(500.0), 500.0), "500 -> Stufe 500")
+	_check(is_equal_approx(LeaderboardLedger.milestone_tier(999999.0), 500000.0), "999999 -> Stufe 500k")
+
+	_check(
+		not LeaderboardLedger.is_reportable(1000.0, 1001.0),
+		"ein Schritt innerhalb derselben Stufe meldet sich nicht"
+	)
+	_check(
+		not LeaderboardLedger.is_reportable(1000.0, 1999.0),
+		"auch knapp unter der naechsten Stufe bleibt es still"
+	)
+	_check(
+		LeaderboardLedger.is_reportable(1000.0, 2000.0),
+		"das Erreichen der naechsten Stufe meldet sich"
+	)
+	_check(
+		LeaderboardLedger.is_reportable(0.0, 1.0),
+		"der erste Wert ueberhaupt meldet sich"
+	)
 
 
 ## Die gewichtete Summe rechnet jeden Wert mit seinem Gewicht ein; ein

@@ -123,6 +123,15 @@ static func danger_button(text: String, icon_id: StringName = &"") -> Button:
 	return node
 
 
+## Einstieg in eine zerstörende Aktion: rote Schrift auf ruhiger Fläche. Der
+## erste Schritt darf warnen, aber noch nicht dominieren – die volle rote Fläche
+## (`danger_button`) gehört an die Bestätigung.
+static func danger_text_button(text: String, icon_id: StringName = &"") -> Button:
+	var node := _button(SECONDARY_BUTTON_SCENE, text, icon_id)
+	node.theme_type_variation = &"DangerTextButton"
+	return node
+
+
 ## Quadratischer Icon-Button in Touch-Größe.
 static func icon_button(icon_id: StringName) -> KitIconButton:
 	var node: KitIconButton = ICON_BUTTON_SCENE.instantiate()

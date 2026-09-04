@@ -47,7 +47,9 @@ func _build_ui() -> void:
 	_dismiss_layer.gui_input.connect(_on_dismiss_input)
 	add_child(_dismiss_layer)
 
-	_panel = UiBuild.panel(&"SheetPanel")
+	# Glas statt Sheet: das Menü sitzt am Finger mitten auf der Welt und soll sie
+	# nicht wegnehmen – es ist ein schwebendes Bedienelement, kein Dialog.
+	_panel = UiBuild.panel(&"GlassPanel")
 	_panel.custom_minimum_size = Vector2(MIN_WIDTH, 0)
 	_dismiss_layer.add_child(_panel)
 

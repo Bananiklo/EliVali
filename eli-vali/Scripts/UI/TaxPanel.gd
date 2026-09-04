@@ -127,8 +127,14 @@ func _build_segments() -> VBoxContainer:
 	var box := UiBuild.vbox(UiTokens.SPACE_SM)
 	box.add_child(UiBuild.label("Steuersatz", &"MutedLabel"))
 
+	# Die Stufen laufen in einer vertieften Schiene, wie das Segmented Control
+	# auf dem Handy: die Schiene fasst sie zusammen, die gewählte Stufe ist die
+	# helle Pille darin – kein Kasten je Stufe.
+	var track := UiBuild.panel(&"SegmentTrack")
+	box.add_child(track)
+
 	var row := UiBuild.hbox(UiTokens.SPACE_XS)
-	box.add_child(row)
+	track.add_child(row)
 
 	for rate in GameState.TAX_RATE_STEPS:
 		var button := Button.new()

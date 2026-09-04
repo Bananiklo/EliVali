@@ -8,8 +8,21 @@ class_name LeaderboardPanel
 ## Bestwert ("12 / 64", gleiche Schreibweise wie Bevölkerung/Wohnraum im HUD).
 ##
 ## Reagiert auf `LeaderboardLedger.new_record` mit einer dezenten Hervorhebung
-## der betroffenen Zeile plus einem Toast (HT-71) – auch während das Panel
-## geschlossen ist, damit ein Rekord nicht unbemerkt bleibt.
+## der betroffenen Zeile – auch während das Panel geschlossen ist, damit ein
+## Rekord nicht unbemerkt bleibt.
+##
+## **Gemeldet** (HT-71) wird aber längst nicht jeder Rekord: Geld, Einwohner und
+## Wissen steigen im Normalbetrieb ununterbrochen, also ist praktisch jeder Tick
+## ein neuer Bestwert. Vor dem UI-Rework stand deshalb dauerhaft eine
+## Benachrichtigung im Bild. Jetzt gilt:
+##  - Eine Meldung gibt es nur beim Erreichen einer neuen **Meldestufe**
+##    (`LeaderboardLedger.is_reportable()`, Reihe 1–2–5 × 10^n).
+##  - Das **Staatslevel** meldet sich gar nicht – der Aufstieg selbst ist schon
+##    ein Ereignis (`Toast.show_level_up`, HT-E15), eine zweite Meldung dazu wäre
+##    dieselbe Nachricht doppelt.
+##  - Beim Start gilt der bereits erreichte Bestwert als gemeldet: der Spieler
+##    soll erfahren, dass er sich **verbessert** hat, nicht, dass er dort schon
+##    stand.
 
 ## CanvasLayer-Ebene: über den Panels (11), gleiche Stufe wie das Steuer-Panel
 ## (20) – beide sind unabhängige Modals, es ist nie mehr als eines offen.
@@ -35,11 +48,23 @@ const _ICONS: Dictionary = {
 	&"overall": &"leaderboard",
 }
 
+## Kategorien, die sich als Meldung zu Wort melden dürfen. Das Staatslevel fehlt
+## bewusst: sein Aufstieg ist schon ein eigenes Ereignis (HT-E15).
+const REPORTED_CATEGORIES: Array[StringName] = [
+	&"population", &"money", &"knowledge", &"overall",
+]
+
 var _game_state: GameState
 var _leaderboard: LeaderboardLedger
 
 # Kategorie-id -> Wert-Label der Zeile (für `refresh()` und die Hervorhebung).
 var _value_labels: Dictionary = {}
+
+# Kategorie-id -> zuletzt gemeldeter Wert. Beim Start mit dem vorhandenen
+# Bestwert vorbelegt, damit nicht der Ausgangsstand als Erfolg gemeldet wird.
+var _reported: Dictionary = {}
+# Vor dem Vorbelegen wird nichts gemeldet – siehe `_seed_reported()`.
+var _seeded: bool = false
 
 
 func _ready() -> void:
@@ -56,6 +81,13 @@ func _ready() -> void:
 	_game_state.knowledge_changed.connect(_on_stat_changed)
 	_game_state.state_level_changed.connect(_on_stat_changed)
 	_leaderboard.new_record.connect(_on_new_record)
+
+	# Aufgeschoben wie der Offline-Bericht in der `GameUi`: der `BuildController`
+	# lädt den Spielstand in seinem eigenen `_ready()`, und erst dabei stehen die
+	# gespeicherten Bestwerte (`restore_bests`) und der Offline-Ertrag fest. Jetzt
+	# vorbelegt wäre die Messlatte der leere Ausgangsstand – und die Rückkehr in
+	# ein laufendes Spiel begänne mit einer Handvoll Bestwert-Meldungen.
+	_seed_reported.call_deferred()
 
 	refresh()
 
@@ -137,8 +169,9 @@ func _on_stat_changed(_value: Variant) -> void:
 	refresh()
 
 
-## Hebt die betroffene Zeile kurz in der Akzentfarbe hervor und meldet den
-## Rekord per Toast – unabhängig davon, ob das Panel gerade offen ist.
+## Hebt die betroffene Zeile kurz in der Akzentfarbe hervor – und meldet den
+## Rekord nur dann, wenn er eine neue Meldestufe erreicht (siehe Klassen-Doku).
+## Läuft unabhängig davon, ob das Panel gerade offen ist.
 func _on_new_record(category: StringName, value: float) -> void:
 	refresh()
 
@@ -146,9 +179,34 @@ func _on_new_record(category: StringName, value: float) -> void:
 	if label != null:
 		_flash(label)
 
+	if not _should_report(category, value):
+		return
+	_reported[category] = value
+
 	var toast := get_node_or_null("/root/Toast") as ToastLayer
 	if toast != null:
-		toast.show_message("Neuer Bestwert: %s %s" % [_LABELS.get(category, String(category)), UiFormat.compact_number(value)])
+		toast.show_notice(
+			&"leaderboard",
+			"Neuer Bestwert: %s" % _LABELS.get(category, String(category)),
+			UiFormat.compact_number(value)
+		)
+
+
+## Legt die Messlatte auf die Bestwerte, die beim Spielstart schon standen: der
+## Spieler soll erfahren, dass er sich **verbessert** hat, nicht, dass er dort
+## schon stand. Bis dahin meldet sich nichts.
+func _seed_reported() -> void:
+	for category in REPORTED_CATEGORIES:
+		_reported[category] = _leaderboard.get_best(category)
+	_seeded = true
+
+
+## Darf dieser Rekord eine Meldung auslösen? Nur in einer meldenden Kategorie
+## und nur, wenn er die nächste Meldestufe erreicht hat.
+func _should_report(category: StringName, value: float) -> bool:
+	if not _seeded or not REPORTED_CATEGORIES.has(category):
+		return false
+	return LeaderboardLedger.is_reportable(float(_reported.get(category, 0.0)), value)
 
 
 func _on_backdrop_input(event: InputEvent) -> void:
