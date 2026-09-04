@@ -13,7 +13,9 @@ class_name SaveLedger
 ##     Zufriedenheit, Staatslevel, Steuersatz),
 ##   - jedes platzierte Gebäude (Typ-id, Ursprungszelle, Ausbaustufe),
 ##   - die gekauften Skills (ids),
-##   - die Leaderboard-Bestwerte (HT-86; überleben bewusst auch `new_game()`),
+##   - die Leaderboard-Bestwerte (HT-86) und die freigeschalteten Erfolge
+##     (HT-145) – beide überleben bewusst auch `new_game()` und bilden damit den
+##     „Meta"-Teil des Spielstands,
 ##   - der Zeitpunkt des Speicherns (`saved_at_unix`, HT-92) als Grundlage für
 ##     den Offline-Fortschritt.
 ## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
@@ -123,7 +125,8 @@ func save_game() -> bool:
 		_capture_skills(),
 		_capture_buildings(),
 		_capture_leaderboard(),
-		Time.get_unix_time_from_system()
+		Time.get_unix_time_from_system(),
+		_capture_achievements()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -166,8 +169,15 @@ func load_game() -> bool:
 
 	_loading = true
 
-	# Reihenfolge: erst die Ressourcen (Geld/Wissen/Bevölkerung), damit die
-	# Level-Prüfung beim anschließenden Gebäude-Aufbau die richtigen Werte sieht.
+	# Erfolge zuerst (HT-145): der AchievementManager prüft bei jeder Änderung
+	# von Geld/Wissen/Bevölkerung nach. Stünde die Wiederherstellung nach
+	# `_apply_game_state()`, würde ein längst freigeschalteter Erfolg beim Laden
+	# eines frisch gestarteten Spiels erneut auslösen und seine Belohnung ein
+	# zweites Mal buchen.
+	_apply_achievements(payload.get("achievements", []))
+
+	# Dann die Ressourcen (Geld/Wissen/Bevölkerung), damit die Level-Prüfung beim
+	# anschließenden Gebäude-Aufbau die richtigen Werte sieht.
 	_apply_game_state(payload.get("game", {}))
 	_apply_skills(payload.get("skills", []))
 	_apply_leaderboard(payload.get("leaderboard", {}))
@@ -207,8 +217,9 @@ func load_game() -> bool:
 ## geleert und das Start-Rathaus neu in der Mitte. Danach ist der Zustand
 ## identisch zu einem frischen Spiel ohne vorhandenen Spielstand.
 ##
-## Bewusst **nicht** zurückgesetzt: die Leaderboard-Bestwerte (HT-86) – ein
-## Neustart soll den erreichten Rekord nicht kosten.
+## Bewusst **nicht** zurückgesetzt: die Leaderboard-Bestwerte (HT-86) und die
+## freigeschalteten Erfolge (HT-145) – ein Neustart soll weder den erreichten
+## Rekord noch eine Auszeichnung kosten.
 func new_game() -> void:
 	_loading = true
 
@@ -325,6 +336,13 @@ func _capture_leaderboard() -> Dictionary:
 	return leaderboard.capture_bests()
 
 
+func _capture_achievements() -> Array:
+	var achievements := _achievement_ledger()
+	if achievements == null:
+		return []
+	return achievements.capture_state()
+
+
 # --- Zustand anwenden -------------------------------------------------------
 
 func _apply_game_state(data: Dictionary) -> void:
@@ -349,6 +367,12 @@ func _apply_leaderboard(data: Dictionary) -> void:
 		leaderboard.restore_bests(data)
 
 
+func _apply_achievements(ids: Array) -> void:
+	var achievements := _achievement_ledger()
+	if achievements != null:
+		achievements.restore_state(ids)
+
+
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
 ## Baut das Spielstand-Dictionary aus seinen Teilen. `saved_at_unix` ist der
@@ -360,7 +384,8 @@ static func build_payload(
 	skills: Array,
 	buildings: Array,
 	leaderboard: Dictionary,
-	saved_at_unix: float
+	saved_at_unix: float,
+	achievements: Array = []
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -369,6 +394,7 @@ static func build_payload(
 		"buildings": buildings,
 		"leaderboard": leaderboard,
 		"saved_at_unix": saved_at_unix,
+		"achievements": achievements,
 	}
 
 
@@ -428,6 +454,10 @@ func _skill_ledger() -> SkillLedger:
 
 func _leaderboard_ledger() -> LeaderboardLedger:
 	return get_node_or_null("/root/LeaderboardManager") as LeaderboardLedger
+
+
+func _achievement_ledger() -> AchievementLedger:
+	return get_node_or_null("/root/AchievementManager") as AchievementLedger
 
 
 func _economy_ledger() -> EconomyLedger:

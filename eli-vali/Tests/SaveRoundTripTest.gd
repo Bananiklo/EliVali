@@ -34,6 +34,7 @@ var _economy: EconomyLedger
 var _skills: SkillLedger
 var _save: SaveLedger
 var _leaderboard: LeaderboardLedger
+var _achievements: AchievementLedger
 
 # Vor dem Speichern festgehaltene Sollwerte.
 var _buildings_before: int = 0
@@ -41,6 +42,7 @@ var _level_before: int = 0
 var _income_before: float = 0.0
 var _money_before: float = 0.0
 var _multiplier_before: float = 0.0
+var _knowledge_before: float = 0.0
 
 
 func _initialize() -> void:
@@ -51,6 +53,7 @@ func _initialize() -> void:
 	_skills = root.get_node("SkillManager") as SkillLedger
 	_save = root.get_node("SaveManager") as SaveLedger
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
+	_achievements = root.get_node("AchievementManager") as AchievementLedger
 
 	# Sauberer Start – ein Spielstand aus einem früheren Lauf darf nicht stören.
 	_save.delete_save()
@@ -114,6 +117,16 @@ func _check(condition: bool, message: String) -> void:
 ## Baut ein kleines Beispiel-Layout auf, kauft einen Skill und schreibt den
 ## Spielstand.
 func _setup_and_save() -> void:
+	# Erfolg mit **Geld**-Belohnung an einer Wissens-Bedingung („Gelehrter Staat",
+	# HT-E37: 500 Wissen -> +1000 Geld). Bewusst **vor** dem Geld-Wert unten, damit
+	# seine Belohnung den Leaderboard-Bestwert nicht verschiebt. Dieser Erfolg
+	# deckt die Doppel-Buchung beim Laden ab: `_apply_game_state()` setzt zuerst
+	# das Geld und danach das Wissen – eine zu spät wiederhergestellte
+	# Freischaltung würde die Belohnung also nach dem Geld-Wert buchen und ihn
+	# verfälschen.
+	_game_state.knowledge = 600.0
+	_check(_achievements.is_unlocked(&"scholars"), "der Wissens-Erfolg ist freigeschaltet")
+
 	_game_state.money = 100000.0
 	# Der Leaderboard-Bestwert merkt sich dieses Maximum, auch wenn das Geld
 	# unten fürs Bauen wieder sinkt (HT-86: ein Bestwert fällt nie).
@@ -152,11 +165,20 @@ func _setup_and_save() -> void:
 	# nur, dass der Effekt-Multiplikator den Round-Trip übersteht).
 	_skills.restore_purchased([SKILL_ID])
 
+	# Die 100000 Geld oben haben den Erfolg „Volle Kasse" (HT-E37) ausgeloest und
+	# seine Wissens-Belohnung gebucht. Genau der Fall, der beim Laden nicht ein
+	# zweites Mal passieren darf: seine Bedingung ist danach weiterhin erfuellt.
+	_check(
+		_achievements.is_unlocked(&"full_treasury"),
+		"der Geld-Erfolg ist durch die 100000 freigeschaltet"
+	)
+
 	_buildings_before = _grid.get_all_buildings().size()
 	_level_before = _building_level(HOUSE_A)
 	_income_before = _economy.income_per_minute
 	_money_before = _game_state.money
 	_multiplier_before = _economy.income_multiplier
+	_knowledge_before = _game_state.knowledge
 
 	_check(_buildings_before == 3, "Rathaus + 2 Haeuser stehen (ist %d)" % _buildings_before)
 	_check(_level_before == 2, "das ausgebaute Haus ist auf Stufe 2 (ist %d)" % _level_before)
@@ -176,6 +198,18 @@ func _perturb_and_load() -> void:
 
 	_check(_grid.get_all_buildings().size() == 2, "nach der Stoerung stehen nur noch 2 Gebaeude")
 	_check(not _skills.is_purchased(SKILL_ID), "nach der Stoerung ist der Skill weg")
+
+	# Freischaltungen zuletzt leeren, direkt vor dem Laden: im echten Spiel wird
+	# ein Spielstand in einem **frischen Prozess** geladen, der noch keinen Erfolg
+	# kennt. Wuerde davor noch irgendetwas den Zustand anfassen (der Abriss oben
+	# etwa), liefe die Erfolgs-Pruefung sofort wieder an und die Doppel-Buchung
+	# beim Laden koennte gar nicht mehr auftreten.
+	_achievements.restore_state([])
+	_check(
+		not _achievements.is_unlocked(&"full_treasury")
+		and not _achievements.is_unlocked(&"scholars"),
+		"nach der Stoerung kennt der AchievementManager keine Freischaltung"
+	)
 
 	_check(_save.load_game(), "Spielstand geladen")
 
@@ -214,6 +248,22 @@ func _check_roundtrip_restored() -> void:
 			% _leaderboard.get_best(LeaderboardLedger.MONEY)
 	)
 
+	# Erfolge (HT-E37): die Freischaltung ist wieder da – und die Belohnung wurde
+	# **nicht** erneut gebucht. Deshalb steht das Wissen genau wie vorher; sonst
+	# waeren die 100 Wissen des Erfolgs ein zweites Mal draufgekommen.
+	_check(
+		_achievements.is_unlocked(&"full_treasury")
+		and _achievements.is_unlocked(&"scholars"),
+		"die Erfolgs-Freischaltungen sind nach dem Laden wiederhergestellt"
+	)
+	_check(
+		is_equal_approx(_game_state.knowledge, _knowledge_before),
+		"das Laden bucht die Wissens-Belohnung nicht erneut (%.1f vs %.1f)"
+			% [_game_state.knowledge, _knowledge_before]
+	)
+	# Die Geld-Prüfung oben ("das Geld ist wiederhergestellt") ist die zweite
+	# Hälfte davon: eine erneut gebuchte Geld-Belohnung würde sie reißen.
+
 
 func _check_new_game_reset() -> void:
 	_check(
@@ -230,6 +280,12 @@ func _check_new_game_reset() -> void:
 		is_equal_approx(_leaderboard.get_best(LeaderboardLedger.MONEY), 100000.0),
 		"'Neues Spiel' loescht den Leaderboard-Bestwert nicht (ist %.0f)"
 			% _leaderboard.get_best(LeaderboardLedger.MONEY)
+	)
+	# Erfolge sind wie die Bestwerte Meta-Fortschritt: eine Neugruendung kostet
+	# keine Auszeichnung (HT-145).
+	_check(
+		_achievements.is_unlocked(&"full_treasury"),
+		"'Neues Spiel' loescht die Erfolgs-Freischaltung nicht"
 	)
 
 
