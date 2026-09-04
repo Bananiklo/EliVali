@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_sum_jobs()
 	_test_job_coverage_ratio()
 	_test_productivity_factor()
+	_test_synergy_income_factor()
 	_test_building_income()
 	_test_effective_income()
 	_test_tick_earnings()
@@ -83,6 +84,35 @@ func _test_productivity_factor() -> void:
 		EconomyLedger.productivity_factor(0.3) < EconomyLedger.productivity_factor(0.7)
 		and EconomyLedger.productivity_factor(0.7) < EconomyLedger.productivity_factor(1.0),
 		"Faktor steigt monoton mit dem Deckungsgrad"
+	)
+
+
+## Der Nachbarschafts-Synergie-Faktor aufs Einkommen (HT-91): Prozentpunkte mit
+## Vorzeichen, neutral bei 0, an beiden Enden geklemmt.
+func _test_synergy_income_factor() -> void:
+	_check(
+		is_equal_approx(EconomyLedger.synergy_income_factor(0.0), 1.0),
+		"keine Synergie -> Faktor 1.0 (neutral)"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.synergy_income_factor(25.0), 1.25),
+		"+25 Prozentpunkte -> Faktor 1,25"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.synergy_income_factor(-40.0), 0.6),
+		"-40 Prozentpunkte -> Faktor 0,6"
+	)
+	_check(
+		is_equal_approx(
+			EconomyLedger.synergy_income_factor(-10_000.0), EconomyLedger.SYNERGY_INCOME_FACTOR_MIN
+		),
+		"extremer Malus -> nach unten geklemmt"
+	)
+	_check(
+		is_equal_approx(
+			EconomyLedger.synergy_income_factor(10_000.0), EconomyLedger.SYNERGY_INCOME_FACTOR_MAX
+		),
+		"extremer Bonus -> nach oben geklemmt"
 	)
 
 

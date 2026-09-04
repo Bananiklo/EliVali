@@ -13,6 +13,11 @@ class_name EconomyLedger
 ##    `PopulationManager.workforce` deckt (0..1). Der Deckungsgrad skaliert das
 ##    Einkommen jedes Gebäudes mit Jobs über `productivity_factor()`. Damit
 ##    schließt sich der Loop: mehr Betriebe → mehr Jobs → mehr Bevölkerung nötig.
+##  - Synergie-Produktivität (HT-91): `synergy_productivity_sum` ist die Summe
+##    aller Nachbarschafts-Regeln mit `effect = &"productivity"` in Prozentpunkten
+##    (Daten in `Data/Synergies/`, Iteration im `SynergyCatalog`). Über
+##    `synergy_income_factor()` skaliert sie das Gebäude-Einkommen – die
+##    Anordnung des Staates zahlt damit direkt aufs Konto ein.
 ##  - `tax_income_per_minute` (HT-E8): Steuereinnahmen `population × tax_rate`,
 ##    ein eigener Posten neben dem Gebäude-Einkommen. Wird bei jeder Änderung
 ##    der Bevölkerung oder des Steuersatzes frisch berechnet.
@@ -47,6 +52,22 @@ const UNSTAFFED_PRODUCTIVITY: float = 0.15
 ## härter durchschlagen, < 1.0 milder.
 const PRODUCTIVITY_EXPONENT: float = 1.0
 
+# --- Synergie-Produktivität (HT-91) -----------------------------------------
+# Die Nachbarschaft entscheidet mit, wie produktiv ein Staat ist: Regeln aus
+# `Data/Synergies/` mit `effect = &"productivity"` liefern je benachbartem Paar
+# einen Wert in **Prozentpunkten** aufs Gebäude-Einkommen (Muster wie die
+# Happiness-Synergien im PopulationManager, dort sind es Happiness-Punkte).
+# Genau die "Synergien statt kurzer Wege"-Philosophie: die Anordnung zählt.
+
+## Prozentpunkte pro Faktor-Punkt: 100 Punkte Synergie = Faktor +1.0.
+const SYNERGY_PERCENT_PER_FACTOR: float = 100.0
+
+## Grenzen des Synergie-Faktors aufs Gebäude-Einkommen (1.0 = keine Synergie).
+## Der Mindestwert verhindert, dass eine extrem schlecht gebaute Stadt das
+## Einkommen auf null (oder ins Negative) zieht.
+const SYNERGY_INCOME_FACTOR_MIN: float = 0.25
+const SYNERGY_INCOME_FACTOR_MAX: float = 3.0
+
 ## Feuert, wenn sich die Einkommensrate ändert (Bau / Abriss). Wert ist Geld pro
 ## Minute.
 signal income_per_minute_changed(value: float)
@@ -61,6 +82,12 @@ signal jobs_total_changed(value: int)
 ## Feuert, wenn sich der Job-Deckungsgrad ändert (Jobs oder Arbeitskräfte).
 ## Wert ist der Anteil der gedeckten Jobs, 0.0–1.0 (HT-E10).
 signal job_coverage_changed(value: float)
+
+## Feuert, wenn sich der Nachbarschafts-Synergie-Beitrag zur Produktivität ändert
+## (Bau / Abriss / Upgrade, HT-91). Wert sind Prozentpunkte, positiv wie negativ –
+## Andockpunkt fürs Overlay, damit die Positions-Entscheidung sichtbar wird
+## (Muster wie `PopulationRegister.synergy_happiness_changed`).
+signal synergy_productivity_changed(value: float)
 
 ## Aktuelle Einkommensrate (Geld pro Minute) aus allen platzierten Gebäuden.
 ## Wird nur intern geschrieben; Außenstehende lesen den Wert oder hören auf
@@ -82,6 +109,12 @@ var job_coverage: float = 1.0
 ## &"income_multiplier"). 1.0 = kein Bonus. Einziger Schreiber: `SkillManager`.
 var income_multiplier: float = 1.0
 
+## Summe der Nachbarschafts-Synergien auf die Produktivität in Prozentpunkten
+## (HT-91), mit Vorzeichen. Wie `jobs_total` nur bei Bau / Abriss / Upgrade frisch
+## abgeleitet, nicht bei jedem Einnahmen-Tick. Nur intern geschrieben;
+## Außenstehende lesen den Wert oder hören auf `synergy_productivity_changed`.
+var synergy_productivity_sum: float = 0.0
+
 # Der GameState-Singleton (Autoload-Name "GameManager") und das Datengrid
 # (Autoload-Name "GridManager"). Über den /root-Pfad geholt, damit der Parser
 # nicht von der Autoload-Reihenfolge abhängt.
@@ -92,6 +125,10 @@ var income_multiplier: float = 1.0
 # Arbeitskräfte (HT-E10). Er ist in der Autoload-Reihenfolge bewusst vor dem
 # EconomyManager registriert (Bevölkerung ist im Core-Loop upstream).
 @onready var _population: PopulationRegister = get_node("/root/PopulationManager")
+
+# Der Synergie-Katalog (Autoload-Name "SynergyRegistry", HT-E14) als Quelle der
+# Produktivitäts-Regeln (HT-91). Gleiches Muster wie im `PopulationManager`.
+@onready var _synergy: SynergyCatalog = get_node("/root/SynergyRegistry")
 
 var _tick_timer: Timer
 
@@ -105,7 +142,7 @@ func _ready() -> void:
 
 	# Der Job-Deckungsgrad hängt zusätzlich an den Arbeitskräften (HT-E10).
 	_population.workforce_changed.connect(_on_workforce_changed)
-	_recompute_jobs_and_coverage()
+	_refresh_from_buildings()
 
 	# Steuereinnahmen hängen an Bevölkerung und Steuersatz (HT-E8).
 	_game_state.population_changed.connect(_on_population_changed)
@@ -176,15 +213,15 @@ func set_income_multiplier(value: float) -> void:
 # --- Einkommensrate ----------------------------------------------------------
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
-	# Bau / Abriss ändert Jobbedarf und Deckungsgrad; die Einkommens-
-	# Neuberechnung hängt hinten dran (HT-E10).
-	_recompute_jobs_and_coverage()
+	# Bau / Abriss ändert Jobbedarf, Deckungsgrad und Nachbarschaft; die
+	# Einkommens-Neuberechnung hängt hinten dran (HT-E10, HT-91).
+	_refresh_from_buildings()
 
 
 func _on_building_changed(_cell: Vector2i) -> void:
 	# Ein Upgrade skaliert `jobs` und `income` des Gebäudes (HT-E16) – gleiche
 	# Neuberechnung wie bei Bau / Abriss.
-	_recompute_jobs_and_coverage()
+	_refresh_from_buildings()
 
 
 func _on_workforce_changed(_value: int) -> void:
@@ -199,6 +236,29 @@ func _on_population_changed(_value: int) -> void:
 
 func _on_tax_rate_changed(_value: float) -> void:
 	_recompute_tax_income()
+
+
+## Leitet alle gebäudeabhängigen Größen frisch aus dem Grid ab. Reihenfolge
+## zählt: erst der Synergie-Beitrag (HT-91), dann Jobs und Deckungsgrad (HT-E10)
+## – das Einkommen ganz am Ende braucht beides.
+func _refresh_from_buildings() -> void:
+	_recompute_synergy_productivity()
+	_recompute_jobs_and_coverage()
+
+
+## Leitet den Produktivitäts-Beitrag der Nachbarschaft frisch aus allen belegten
+## Zellen ab (HT-91). Die Regeln liegen als Daten in `Data/Synergies/`, die
+## Nachbarschafts-Iteration im `SynergyCatalog` – gleiches Muster wie
+## `PopulationRegister._recompute_synergy_happiness()`. Nur bei Bau / Abriss /
+## Upgrade aufgerufen, nicht bei jedem Einnahmen-Tick, und meldet echte
+## Änderungen fürs Overlay. Die Einkommens-Neuberechnung stößt der Aufrufer an.
+func _recompute_synergy_productivity() -> void:
+	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid)
+	var next: float = _synergy.sum_effect_for_pairs(pairs, &"productivity")
+	if is_equal_approx(next, synergy_productivity_sum):
+		return
+	synergy_productivity_sum = next
+	synergy_productivity_changed.emit(synergy_productivity_sum)
 
 
 ## Leitet Jobbedarf und Deckungsgrad frisch aus dem Grid ab und zieht die
@@ -224,10 +284,15 @@ func _recompute_coverage() -> void:
 
 
 ## Leitet `income_per_minute` frisch aus allen belegten Zellen ab, skaliert um
-## den Job-Deckungsgrad (HT-E10). Neuberechnung statt Delta-Buchhaltung, damit
-## der Wert nie von der Gebäudeliste abdriftet.
+## den Job-Deckungsgrad (HT-E10) und den Nachbarschafts-Synergie-Faktor (HT-91).
+## Neuberechnung statt Delta-Buchhaltung, damit der Wert nie von der
+## Gebäudeliste abdriftet.
 func _recompute_income() -> void:
-	var total: float = effective_income(_grid.get_all_buildings(), job_coverage) * income_multiplier
+	var total: float = (
+		effective_income(_grid.get_all_buildings(), job_coverage)
+		* income_multiplier
+		* synergy_income_factor(synergy_productivity_sum)
+	)
 	if is_equal_approx(total, income_per_minute):
 		return
 	income_per_minute = total
@@ -291,6 +356,16 @@ static func building_income(data: BuildingData, coverage: float) -> float:
 	if data.get_jobs() <= 0:
 		return data.get_income()
 	return data.get_income() * productivity_factor(coverage)
+
+
+## Multiplikator aufs Gebäude-Einkommen aus dem Nachbarschafts-Synergie-Beitrag
+## (HT-91). `percent_sum` sind Prozentpunkte mit Vorzeichen: +25 → Faktor 1.25,
+## −40 → 0.6, 0 → exakt 1.0 (keine Synergie ändert nichts). Geklemmt auf
+## `[SYNERGY_INCOME_FACTOR_MIN, SYNERGY_INCOME_FACTOR_MAX]`, damit weder eine
+## Extrem-Anordnung noch ein Datenfehler das Einkommen kippen kann.
+static func synergy_income_factor(percent_sum: float) -> float:
+	var raw: float = 1.0 + percent_sum / SYNERGY_PERCENT_PER_FACTOR
+	return clampf(raw, SYNERGY_INCOME_FACTOR_MIN, SYNERGY_INCOME_FACTOR_MAX)
 
 
 ## Summe der um den Deckungsgrad skalierten `income`-Werte einer Gebäudeliste

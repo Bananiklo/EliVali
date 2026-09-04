@@ -24,11 +24,12 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "tax_income", "label": "Steuern/min"},
 	{"key": "jobs", "label": "Jobs"},
 	{"key": "job_coverage", "label": "Jobabdeckung"},
+	{"key": "synergy_productivity", "label": "Synergie (Prod.)"},
 	{"key": "population", "label": "Bevölkerung"},
 	{"key": "workforce", "label": "Arbeitskräfte"},
 	{"key": "growth_rate", "label": "Zuzug/min"},
 	{"key": "happiness", "label": "Zufriedenheit"},
-	{"key": "synergy", "label": "Synergie"},
+	{"key": "synergy", "label": "Synergie (Zufr.)"},
 	{"key": "knowledge", "label": "Wissen"},
 	{"key": "knowledge_rate", "label": "Wissen/min"},
 	{"key": "state_level", "label": "Staatslevel"},
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_economy.tax_income_per_minute_changed.connect(_on_tax_income_changed)
 	_economy.jobs_total_changed.connect(_on_jobs_total_changed)
 	_economy.job_coverage_changed.connect(_on_job_coverage_changed)
+	_economy.synergy_productivity_changed.connect(_on_synergy_productivity_changed)
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 	_population.workforce_changed.connect(_on_workforce_changed)
 	_population.growth_rate_per_minute_changed.connect(_on_growth_rate_changed)
@@ -89,6 +91,7 @@ func _ready() -> void:
 	_on_tax_income_changed(_economy.tax_income_per_minute)
 	_on_jobs_total_changed(_economy.jobs_total)
 	_on_job_coverage_changed(_economy.job_coverage)
+	_on_synergy_productivity_changed(_economy.synergy_productivity_sum)
 	_on_workforce_changed(_population.workforce)
 	_on_growth_rate_changed(_population.get_growth_rate_per_minute())
 	_on_synergy_happiness_changed(_population.get_synergy_happiness_sum())
@@ -194,6 +197,12 @@ func _on_happiness_changed(value: float) -> void:
 ## Nachbarschafts-Synergie-Beitrag zur Zufriedenheit (HT-E14/#65), mit Vorzeichen.
 func _on_synergy_happiness_changed(value: float) -> void:
 	_set_value("synergy", "%+.1f" % value)
+
+
+## Nachbarschafts-Synergie-Beitrag zur Produktivität (HT-91) in Prozentpunkten,
+## mit Vorzeichen – wirkt über `EconomyManager` aufs Gebäude-Einkommen.
+func _on_synergy_productivity_changed(value: float) -> void:
+	_set_value("synergy_productivity", "%+.1f %%" % value)
 
 
 func _on_knowledge_changed(value: float) -> void:
