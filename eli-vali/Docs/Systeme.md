@@ -24,9 +24,74 @@ den Core-Loop passen. Wird pro Epic ergänzt.
   `get_area_extent()`.
 - **`CameraRig`** (`Scripts/World/CameraRig.gd`) – RTS-Kamera. Pan per
   `camera_pan_*` (WASD/Pfeile) und Bildschirmrand, Zoom per Mausrad und
-  Magnify-Gesture. Pan wird auf die Gebietsgrenze geclampt (Extent vom
-  `StateGround`), Zoom auf `min_zoom`/`max_zoom`. Alle Kennwerte `@export`.
-  Touch (HT-E21): siehe „Touch-Steuerung" weiter unten.
+  Magnify-Gesture, Drehung per `camera_rotate_*` (Q/E) und rechter Maustaste.
+  Pan wird auf die Gebietsgrenze geclampt (Extent vom `StateGround`), Zoom auf
+  `min_zoom`/`max_zoom`, die Drehung bewusst gar nicht. Alle Kennwerte `@export`.
+  Touch (HT-E21): siehe „Touch-Steuerung" weiter unten, Drehung und Neigung
+  (HT-E49): siehe direkt hier drunter.
+
+### Kamera-Rework: Drehung & Neigung (HT-E49)
+
+Für ein Spiel, bei dem die **Anordnung** des Staates zählt, reicht eine feste
+Blickrichtung nicht: Ecken, die von der Standardansicht verdeckt liegen, waren
+vorher gar nicht einsehbar. Das Rig trägt darum jetzt einen Drehwinkel, und die
+Neigung ist kein fester Wert mehr.
+
+- **Drehung um die Mitte der Baufläche (HT-198, HT-200)** – der Drehpunkt ist
+  `AREA_CENTRE` (der Weltursprung, dort steht das Rathaus), nicht die aktuelle
+  Kameraposition. `_apply_yaw()` dreht deshalb **beides**: den Blickwinkel
+  (`rotation.y`) und den Zielpunkt, der um die Mitte kreist. Dadurch dreht sich
+  der ganze Staat unter der Kamera weg, statt dass sie nur den Kopf wendet.
+  - **Unbegrenzt**: es gibt keinen Anschlag, die Ansicht läuft durch volle 360°
+    und zeigt jedes Gebäude auch von hinten. Nach vollen Umdrehungen faltet
+    `_update_rotation()` `_yaw` und `_target_yaw` **gemeinsam** um `TAU` zurück –
+    ihre Differenz und damit die Glättung bleiben dabei unverändert.
+  - **Drei Eingabewege**, alle über dasselbe `_target_yaw` und dieselbe Glättung
+    (`rotate_smoothing`, analog zu `zoom_smoothing`):
+    gedrückte **rechte Maustaste** + Ziehen (`mouse_rotate_sensitivity`),
+    **Q/E** (`camera_rotate_left`/`_right`, `rotate_speed_deg`) und die
+    **Zwei-Finger-Geste** auf Touch (`touch_rotate_sensitivity`).
+    Überall gilt direkte Manipulation: nach rechts gezogen dreht sich der Staat
+    nach rechts.
+  - **Folgearbeit an bestehenden Systemen**: `_update_pan()` dreht die
+    Eingaberichtung über den reinen Helfer `pan_motion(direction, yaw)` mit, sonst
+    schöbe W nach einer 90°-Drehung seitwärts. `_apply_view_offset()` (HT-196)
+    misst den Versatz jetzt entlang der **Rechts-Achse des Rigs** statt entlang
+    Welt-X. Der Gebietsclamp bleibt unverändert und greift bei jedem Drehwinkel.
+- **Neigung zwischen Top-View und 45° (HT-199)** – statt `camera_pitch_deg`
+  gibt es einen Bereich, gekoppelt an den Zoom: weit draußen fast senkrecht von
+  oben (`camera_pitch_far_deg`, -85°), nah dran schräg
+  (`camera_pitch_near_deg`, -45°), dazwischen linear (`pitch_for_zoom`, rein und
+  getestet). Bewusst **kein** dritter Regler – die Neigung hängt an einer
+  Steuergröße, die der Spieler ohnehin bedient.
+  - `FLATTEST_PITCH_DEG = -45` / `STEEPEST_PITCH_DEG = -90` begrenzen beide
+    Kennwerte hart. Die Kamera bleibt immer „in der Luft"; eine ebenerdige oder
+    horizontnahe Sicht ist Design-Vorgabe, kein einstellbarer Wert.
+  - Weil Neigung und Lage nicht mehr unabhängig sind, ersetzt **ein**
+    `camera_boom_length` (14.2) die früheren `camera_height`/`camera_distance`:
+    die Kamera sitzt auf einem Ausleger fester Länge, die Neigung entscheidet,
+    wie viel davon Höhe und wie viel waagerechter Abstand ist. So blickt sie in
+    jeder Stufe exakt auf das Rig. Der Übergang ist geglättet, weil er am schon
+    geglätteten `_zoom` hängt.
+- **Rechtsklick teilt sich auf (HT-200)** – der `BuildController` bricht die
+  Platzierung erst beim **Loslassen** ab und nur, wenn der Zeiger unter
+  `tap_slop_px` geblieben ist (`_handle_secondary_button`). Genau dieselbe
+  Unterscheidung wie Tipp gegen Kamera-Pan beim Finger: Drehen kostet keine
+  Platzierung, ein Rechtsklick auf der Stelle hebt weiterhin auf. Der `CameraRig`
+  prüft zusätzlich `Input.is_mouse_button_pressed()`, damit die Ansicht nicht an
+  der Maus kleben bleibt, wenn ein Panel das Loslassen abfängt.
+- **`project.godot`** – neue Input-Actions `camera_rotate_left` (Q) und
+  `camera_rotate_right` (E).
+- Tests: `TouchInputTest` – reine Helfer (`classify_two_finger`,
+  `pitch_for_zoom`, `pan_motion`) sowie in der echten `World.tscn` Pinch →
+  flachere Neigung, Zwei-Finger-Streifen → Drehziel ohne Zoom, das Rig kreist um
+  die Mitte, Rechts-Ziehen dreht proportional zum Weg und über 360° hinaus und
+  behält den Platzier-Modus.
+
+Kein Balancing-Anspruch: `touch_rotate_sensitivity` (0,35 °/px),
+`mouse_rotate_sensitivity` (0,25 °/px), `rotate_speed_deg` (90 °/s),
+`rotate_smoothing` (12) und `two_finger_deadzone_px` (1,5) sind Platzhalter als
+`@export`.
 
 ### Grid- & Bausystem (HT-E4)
 
@@ -85,7 +150,9 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     erst auf der angetippten Zelle.
   - Linksklick auf eine belegte Zelle → `select_building_at(cell)` (gelbe
     Randmarkierung, Signal `selection_changed`, öffnet das Gebäude-Panel);
-    Linksklick auf freien Boden oder Rechtsklick → `deselect()`.
+    Linksklick auf freien Boden oder Rechtsklick → `deselect()`. Der Rechtsklick
+    wirkt seit HT-200 erst beim Loslassen und nur, wenn der Zeiger stehen
+    geblieben ist – gezogen gehört er der Kamera-Drehung.
   - Jeder Klick rechnet seine **eigene** Bildschirmposition in eine Zelle um
     (`_cell_at`), statt die Hover-Zelle des letzten Frames zu nehmen – auf Touch
     springt der Finger zwischen zwei Frames.
@@ -473,12 +540,24 @@ bleibt für Editor und Desktop erhalten.
     Empfindlichkeit bei jedem Zoom. `touch_pan_sensitivity` (`@export`) skaliert
     zusätzlich. Der Clamp auf `StateGround.get_area_extent()` bleibt. WASD /
     Edge-Scroll (`_update_pan`) unverändert.
-  - **Zwei-Finger-Pinch** zoomt (`_pinch_from_touch`): Verhältnis der
+  - **Zwei Finger** werden **einmal je Frame** ausgewertet
+    (`_update_two_finger`), nicht je Ereignis: Godot liefert pro Finger ein
+    eigenes `InputEventScreenDrag`, und für sich betrachtet sähe jedes
+    gemeinsame Streifen wie ein Pinch aus (ein Finger nähert sich dem anderen).
+    Erst die Stellung beider Finger am Frame-Ende sagt, welche Geste gemeint war.
+    `classify_two_finger(spread, slide, deadzone)` (rein/getestet) entscheidet:
+    ändert sich der Fingerabstand stärker als der Mittelpunkt seitlich wandert,
+    ist es **Zoom**, sonst **Drehung** (HT-198) – nie beides im selben Frame.
+    Unter der Totzone (`two_finger_deadzone_px`) bleibt der Bezugswert stehen,
+    damit sich langsame Bewegung über mehrere Frames aufsummiert.
+  - **Zwei-Finger-Pinch** zoomt (`_zoom_from_pinch`): Verhältnis der
     Fingerabstände (`pinch_zoom_ratio`, rein/getestet) auf `_target_zoom`,
     direkt angewandt (umgeht die Zoom-Glättung, damit der Pinch am Finger
     klebt). Zoom-zu-Punkt: das Rig wird um die Verschiebung des Bodenpunkts
     unter dem Pinch-Mittelpunkt nachgezogen. `touch_zoom_sensitivity` (`@export`,
     Exponent auf das Verhältnis). Mausrad und Magnify-Gesture bleiben parallel.
+  - **Zwei-Finger-Streifen** dreht (HT-198, siehe „Kamera-Rework" oben): beide
+    Finger wandern bei gleichbleibendem Abstand gemeinsam zur Seite.
   - Drag über UI pannt nicht: Panels (`mouse_filter = STOP`) fangen den Touch
     vor `_unhandled_input` ab, der transparente `overlay_root` lässt ihn durch.
 - **`BuildController`** (HT-83) – Touch-Zustandsautomat in `_unhandled_input`:
@@ -515,7 +594,9 @@ bleibt für Editor und Desktop erhalten.
 - Tests: `TouchInputTest` (reine Helfer `pinch_zoom_ratio` / `is_tap`; in der
   echten `World.tscn` synthetische `InputEventScreenTouch`/`Drag` → Pinch rückt
   die Kamera näher, ein Drag wählt nichts aus – der Boden-Raycast des Taps ist
-  headless nicht prüfbar). `GameUiTest._test_context_menu` prüft die
+  headless nicht prüfbar). Seit HT-E49 läuft der Weltteil in Etappen (Geste
+  auslösen, Frames warten, prüfen), weil Zwei-Finger-Gesten je Frame ausgewertet
+  werden und die Drehung geglättet nachzieht. `GameUiTest._test_context_menu` prüft die
   Menü-Verdrahtung (öffnen, Ausbauen/Abreißen denselben Controller-Weg,
   Zustandswechsel des unteren Rands).
 

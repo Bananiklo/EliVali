@@ -4,9 +4,21 @@ class_name CameraRig
 ##
 ## Das Rig (dieser Node3D) ist der Zielpunkt und wird über die Fläche bewegt –
 ## per WASD/Pfeiltasten und Bildschirmrand (Edge-Scroll) auf dem Desktop, per
-## Ein-Finger-Drag auf Touch (HT-81). Die Kamera hängt als Kind in fester
-## Neigung darüber; Zoom skaliert nur ihren lokalen Abstand – per Mausrad,
-## macOS-Magnify-Gesture oder Zwei-Finger-Pinch (HT-82).
+## Ein-Finger-Drag auf Touch (HT-81). Es trägt außerdem die Drehung der Ansicht
+## (Yaw, HT-198/HT-200): gedrückte rechte Maustaste + Ziehen, Q/E oder ein
+## seitliches Zwei-Finger-Streifen drehen den Blick um die Mitte der Baufläche,
+## wo das Rathaus steht.
+##
+## Die Drehung ist **unbegrenzt**: sie läuft durch volle 360° und lässt jedes
+## Gebäude auch von hinten sehen. Es gibt bewusst keinen Anschlag – nur eine
+## Rückfaltung nach vollen Umdrehungen, damit der Winkel nicht davonläuft.
+##
+## Die Kamera hängt als Kind darüber, auf einem Ausleger fester Länge
+## (`camera_boom_length`), der mit dem Zoom skaliert – per Mausrad,
+## macOS-Magnify-Gesture oder Zwei-Finger-Pinch (HT-82). Ihre Neigung ist kein
+## fester Wert mehr, sondern hängt am Zoom (HT-199): weit draußen blickt sie fast
+## senkrecht von oben, nah dran schräg – aber nie flacher als
+## `FLATTEST_PITCH_DEG`, die Kamera bleibt immer in der Luft.
 ##
 ## Pan wird auf die Staatsgrenze geclampt, Zoom auf Min/Max – so verlässt die
 ## Ansicht das Baugebiet nie. Alle Kennwerte sind `@export`, damit sich das
@@ -17,6 +29,23 @@ class_name CameraRig
 ## bei jedem Zoom automatisch; `touch_pan_sensitivity` / `touch_zoom_sensitivity`
 ## skalieren nur zusätzlich.
 
+## Welche der beiden Zwei-Finger-Gesten ein Frame ist. Sie schließen sich
+## gegenseitig aus – ein Frame zoomt oder dreht, nie beides (HT-198).
+enum TwoFinger { NONE, ZOOM, ROTATE }
+
+## Mitte der Baufläche und damit Drehpunkt der Kamera: die Fläche reicht von
+## -`area_extent` bis +`area_extent`, ihre Mitte ist der Weltursprung – dort
+## steht das Rathaus.
+const AREA_CENTRE: Vector3 = Vector3.ZERO
+
+## Senkrecht von oben – die steilste mögliche Neigung.
+const STEEPEST_PITCH_DEG: float = -90.0
+
+## Flachste zulässige Neigung (HT-199). Die Kamera bleibt immer in der Luft;
+## eine ebenerdige oder horizontnahe Sicht ist bewusst nicht vorgesehen, darum
+## begrenzt dieser Wert beide Neigungs-Kennwerte.
+const FLATTEST_PITCH_DEG: float = -45.0
+
 ## Pan-Geschwindigkeit in Welt-Einheiten pro Sekunde (bei Zoom-Faktor 1).
 @export var pan_speed: float = 12.0
 
@@ -26,19 +55,26 @@ class_name CameraRig
 ## Edge-Scrolling an/aus (im Fenstermodus gelegentlich störend).
 @export var edge_scroll_enabled: bool = true
 
-## Neigung der Kamera in Grad – negativ blickt nach unten.
-@export var camera_pitch_deg: float = -50.0
+## Neigung bei ganz herangezoomter Ansicht (`min_zoom`) – die schräge Sicht.
+@export_range(-90.0, -45.0, 0.5) var camera_pitch_near_deg: float = -45.0
 
-## Höhe und Abstand der Kamera bei Zoom-Faktor 1.
-@export var camera_height: float = 11.0
-@export var camera_distance: float = 9.0
+## Neigung bei ganz herausgezoomter Ansicht (`max_zoom`) – die Top-View.
+@export_range(-90.0, -45.0, 0.5) var camera_pitch_far_deg: float = -85.0
 
-## Zoom-Grenzen als Faktor auf Höhe/Abstand (kleiner = näher dran).
+## Abstand der Kamera vom Rig bei Zoom-Faktor 1. Wie viel davon Höhe und wie
+## viel waagerechter Abstand ist, entscheidet die Neigung – darum ein Ausleger
+## statt getrennter Höhe/Abstand.
+@export var camera_boom_length: float = 14.2
+
+## Zoom-Grenzen als Faktor auf die Auslegerlänge (kleiner = näher dran).
 @export var min_zoom: float = 0.55
 @export var max_zoom: float = 2.0
 
 ## Zoom-Änderung pro Mausrad-Tick.
 @export var zoom_step: float = 0.12
+
+## Dreh-Geschwindigkeit der Tastatur-Steuerung (Q/E) in Grad pro Sekunde.
+@export var rotate_speed_deg: float = 90.0
 
 ## Empfindlichkeit des Ein-Finger-Pan (HT-81). 1.0 = Karte folgt dem Finger 1:1;
 ## kleiner = träger, größer = flotter.
@@ -48,8 +84,25 @@ class_name CameraRig
 ## der zwei Finger. 1.0 = direkt, <1 = ruhiger, >1 = aggressiver.
 @export var touch_zoom_sensitivity: float = 1.0
 
+## Empfindlichkeit der Zwei-Finger-Drehung (HT-198) in **Grad je Pixel**, den der
+## Mittelpunkt zwischen den Fingern seitlich wandert.
+@export var touch_rotate_sensitivity: float = 0.35
+
+## Empfindlichkeit der Drehung mit gedrückter rechter Maustaste (HT-200) in
+## **Grad je Pixel** Mausbewegung. Getrennt vom Touch-Wert, weil sich Maus und
+## Finger unterschiedlich anfühlen: eine Bildschirmbreite ≈ eine halbe Umdrehung.
+@export var mouse_rotate_sensitivity: float = 0.25
+
+## Totzone in Pixeln, unter der ein Zwei-Finger-Frame weder als Zoom noch als
+## Drehung zählt – gegen Zittern beim Aufsetzen der Finger.
+@export var two_finger_deadzone_px: float = 1.5
+
 ## Glättung des Zooms (höher = schneller am Ziel).
 @export var zoom_smoothing: float = 12.0
+
+## Glättung der Drehung (höher = schneller am Ziel). Analog zu `zoom_smoothing`,
+## damit sich beide Gesten gleich anfühlen.
+@export var rotate_smoothing: float = 12.0
 
 ## Halbe Kantenlänge des begrenzenden Gebiets. Wird beim Start automatisch vom
 ## `StateGround` übernommen (halbe `area_size`, bei der aktuellen Map 6.0).
@@ -59,25 +112,34 @@ var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
 
+# Drehung um die Mitte der Baufläche im Bogenmaß. `_yaw` zieht geglättet zum
+# `_target_yaw` nach; beide wandern immer gemeinsam (siehe `_update_rotation`).
+var _yaw: float = 0.0
+var _target_yaw: float = 0.0
+
+# Rechte Maustaste wird gehalten – jede Mausbewegung dreht dann die Ansicht.
+var _mouse_rotating: bool = false
+
 # Breite des rechten Bildschirmstreifens, der von einer UI verdeckt ist
 # (Baukatalog-Schublade, HT-196). Solange sie größer als 0 ist, gilt nur der
 # Rest als Spielfläche.
 var _right_inset: float = 0.0
 
 # Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition). Pan (ein
-# Eintrag) und Pinch-Zoom (zwei Einträge) teilen sich diesen Zustand.
+# Eintrag) und die Zwei-Finger-Gesten (zwei Einträge) teilen sich diesen Zustand.
 var _touch_points: Dictionary = {}
-# Fingerabstand des vorigen Pinch-Frames; 0, solange kein Pinch läuft.
-var _pinch_last_distance: float = 0.0
+# Fingerabstand und Mittelpunkt des vorigen Zwei-Finger-Frames. Der Abstand ist
+# 0, solange keine Zwei-Finger-Geste läuft.
+var _two_finger_last_distance: float = 0.0
+var _two_finger_last_midpoint: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
 	_camera = $Camera3D
-	_camera.rotation_degrees = Vector3(camera_pitch_deg, 0.0, 0.0)
 
 	_target_zoom = clampf(_target_zoom, min_zoom, max_zoom)
 	_zoom = _target_zoom
-	_apply_zoom()
+	_apply_camera_transform()
 
 	# Gebietsgrenze vom Boden übernehmen, falls vorhanden (Gruppe siehe StateGround).
 	var ground := get_tree().get_first_node_in_group("state_ground")
@@ -88,16 +150,30 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_two_finger()
+	_update_rotation(delta)
 	_update_pan(delta)
 	_update_zoom(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+	var button := event as InputEventMouseButton
+	if button != null:
+		if button.button_index == MOUSE_BUTTON_RIGHT:
+			# Gedrückt halten und ziehen dreht die Ansicht (HT-200). Der
+			# `BuildController` bricht beim Loslassen nur ab, wenn der Zeiger
+			# stehengeblieben ist – Drehen kostet also keine Platzierung.
+			_mouse_rotating = button.pressed
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_set_target_zoom(_target_zoom - zoom_step)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		elif button.pressed and button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_set_target_zoom(_target_zoom + zoom_step)
+		return
+
+	var motion := event as InputEventMouseMotion
+	if motion != null:
+		if _mouse_rotating:
+			_rotate_by_pointer(motion.relative.x, mouse_rotate_sensitivity)
 		return
 
 	if event is InputEventMagnifyGesture:
@@ -117,6 +193,21 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _set_target_zoom(value: float) -> void:
 	_target_zoom = clampf(value, min_zoom, max_zoom)
+
+
+## Aktueller, geglätteter Drehwinkel der Ansicht in Grad.
+func get_yaw_degrees() -> float:
+	return rad_to_deg(_yaw)
+
+
+## Angesteuerter Drehwinkel in Grad; die Ansicht zieht geglättet nach.
+func get_target_yaw_degrees() -> float:
+	return rad_to_deg(_target_yaw)
+
+
+## Aktuelle Neigung der Kamera in Grad (negativ blickt nach unten).
+func get_pitch_degrees() -> float:
+	return pitch_for_zoom(_zoom, min_zoom, max_zoom, _near_pitch_deg(), _far_pitch_deg())
 
 
 # --- Sichtbare Spielfläche (HT-196) ---------------------------------------
@@ -150,7 +241,7 @@ func playable_width() -> float:
 ## unabhängig davon, wie weit die Kamera gerade schon versetzt ist. Sie lässt sich
 ## also aus der Kamera in ihrer aktuellen Lage ausrechnen, ohne sie vorher
 ## zurückzustellen. Weil Weltmaß je Bildschirmpixel am Zoom hängt, wird der
-## Versatz bei jeder Zoom-Änderung neu bestimmt (siehe `_apply_zoom`).
+## Versatz bei jeder Zoom-Änderung neu bestimmt (siehe `_apply_camera_transform`).
 func _apply_view_offset() -> void:
 	if _camera == null:
 		return
@@ -168,30 +259,50 @@ func _apply_view_offset() -> void:
 	if at_full == null or at_free == null:
 		return
 	# Zuweisung, nicht Aufaddieren: die Differenz ist der **volle** nötige Versatz,
-	# egal wie weit die Kamera gerade schon versetzt ist.
-	_camera.position.x = (at_full - at_free).x
+	# egal wie weit die Kamera gerade schon versetzt ist. Gemessen entlang der
+	# Rechts-Achse des Rigs – nach einer Drehung (HT-198) ist "seitlich" nicht
+	# mehr die Welt-X-Achse.
+	var shift: Vector3 = at_full - at_free
+	_camera.position.x = shift.dot(global_transform.basis.x)
 
 
-# --- Touch: Pan (HT-81) & Pinch-Zoom (HT-82) -----------------------------
+# --- Touch: Pan (HT-81), Pinch-Zoom (HT-82) & Drehung (HT-198) -----------
 
 ## Führt Buch über die aktiven Finger. Beim Wechsel der Fingerzahl wird der
-## Pinch-Bezug zurückgesetzt, sonst springt der Zoom, wenn ein zweiter Finger
-## dazukommt oder abgehoben wird.
+## Bezug der Zwei-Finger-Geste neu gesetzt, sonst springt Zoom oder Drehung,
+## wenn ein zweiter Finger dazukommt oder abgehoben wird.
 func _track_touch(touch: InputEventScreenTouch) -> void:
 	if touch.pressed:
 		_touch_points[touch.index] = touch.position
 	else:
 		_touch_points.erase(touch.index)
-	_pinch_last_distance = 0.0
+	_reset_two_finger_reference()
+
+
+## Setzt Abstand und Mittelpunkt der Zwei-Finger-Geste auf die aktuelle
+## Fingerstellung. Mit weniger als zwei Fingern gibt es keinen Bezug (Abstand 0),
+## und die nächste Auswertung beginnt wieder bei null.
+func _reset_two_finger_reference() -> void:
+	if _touch_points.size() < 2:
+		_two_finger_last_distance = 0.0
+		_two_finger_last_midpoint = Vector2.ZERO
+		return
+	var points: Array = _touch_points.values()
+	_two_finger_last_distance = points[0].distance_to(points[1])
+	_two_finger_last_midpoint = (points[0] + points[1]) * 0.5
 
 
 func _handle_touch_drag(drag: InputEventScreenDrag) -> void:
 	_touch_points[drag.index] = drag.position
 
+	# Ein Finger pannt sofort am Ereignis – ground-locked ist das exakt.
+	# Zwei Finger werden dagegen einmal pro Frame ausgewertet
+	# (`_update_two_finger`): Godot liefert je Finger ein eigenes Ereignis, und
+	# für sich betrachtet sähe jedes gemeinsame Streifen wie ein Pinch aus
+	# (ein Finger nähert sich dem anderen). Erst die Stellung beider Finger am
+	# Frame-Ende sagt, welche Geste gemeint war.
 	if _touch_points.size() == 1:
 		_pan_from_touch(drag)
-	elif _touch_points.size() >= 2:
-		_pinch_from_touch()
 
 
 ## Ein-Finger-Drag zieht die Karte: der Bodenpunkt unter der vorigen
@@ -208,33 +319,67 @@ func _pan_from_touch(drag: InputEventScreenDrag) -> void:
 	_clamp_to_area()
 
 
+## Wertet die Stellung beider Finger einmal je Frame aus und verteilt sie auf
+## genau eine der beiden Gesten: Pinch zoomt (HT-82), gemeinsames seitliches
+## Streifen dreht (HT-198).
+##
+## Der Bezugswert wird nur fortgeschrieben, wenn tatsächlich eine Geste
+## ausgelöst hat. Bleibt der Frame unter der Totzone, summiert sich die Bewegung
+## dadurch über mehrere Frames auf – sonst ginge langsames Drehen verloren.
+func _update_two_finger() -> void:
+	if _touch_points.size() < 2 or _two_finger_last_distance <= 0.0:
+		return
+
+	var points: Array = _touch_points.values()
+	var distance: float = points[0].distance_to(points[1])
+	if distance <= 0.0:
+		return
+	var midpoint: Vector2 = (points[0] + points[1]) * 0.5
+
+	var slide: float = midpoint.x - _two_finger_last_midpoint.x
+	var spread: float = distance - _two_finger_last_distance
+	var gesture: TwoFinger = classify_two_finger(spread, slide, two_finger_deadzone_px)
+	if gesture == TwoFinger.NONE:
+		return
+
+	if gesture == TwoFinger.ZOOM:
+		_zoom_from_pinch(distance, midpoint)
+	else:
+		_rotate_by_pointer(slide, touch_rotate_sensitivity)
+
+	_two_finger_last_distance = distance
+	_two_finger_last_midpoint = midpoint
+
+
 ## Zwei-Finger-Pinch zoomt stufenlos zwischen `min_zoom` und `max_zoom`. Der
 ## Punkt unter dem Pinch-Mittelpunkt bleibt stabil, indem das Rig um die
 ## Verschiebung dieses Bodenpunkts nachgezogen wird. Der Pinch umgeht die
 ## Zoom-Glättung, damit er direkt am Finger klebt.
-func _pinch_from_touch() -> void:
-	var points: Array = _touch_points.values()
-	var first: Vector2 = points[0]
-	var second: Vector2 = points[1]
-	var distance: float = first.distance_to(second)
-	var midpoint: Vector2 = (first + second) * 0.5
+func _zoom_from_pinch(distance: float, midpoint: Vector2) -> void:
+	var ratio: float = pinch_zoom_ratio(_two_finger_last_distance, distance)
+	var before: Variant = _ground_point(midpoint)
+	# Finger auseinander (ratio > 1) → näher heran → kleinerer Zoom-Faktor.
+	_target_zoom = clampf(_target_zoom / pow(ratio, touch_zoom_sensitivity), min_zoom, max_zoom)
+	_zoom = _target_zoom
+	_apply_camera_transform()
+	if before == null:
+		return
+	var after: Variant = _ground_point(midpoint)
+	if after == null:
+		return
+	var shift: Vector3 = before - after
+	shift.y = 0.0
+	global_position += shift
+	_clamp_to_area()
 
-	if _pinch_last_distance > 0.0 and distance > 0.0:
-		var ratio: float = pinch_zoom_ratio(_pinch_last_distance, distance)
-		var before: Variant = _ground_point(midpoint)
-		# Finger auseinander (ratio > 1) → näher heran → kleinerer Zoom-Faktor.
-		_target_zoom = clampf(_target_zoom / pow(ratio, touch_zoom_sensitivity), min_zoom, max_zoom)
-		_zoom = _target_zoom
-		_apply_zoom()
-		if before != null:
-			var after: Variant = _ground_point(midpoint)
-			if after != null:
-				var shift: Vector3 = before - after
-				shift.y = 0.0
-				global_position += shift
-				_clamp_to_area()
 
-	_pinch_last_distance = distance
+## Dreht die Ansicht um den seitlichen Weg eines Zeigers – zwei Finger (HT-198)
+## oder die gedrückte rechte Maustaste (HT-200), je mit eigener Empfindlichkeit.
+## Wie beim Pan gilt direkte Manipulation: nach rechts gezogen dreht sich der
+## Staat nach rechts. Gesetzt wird nur das Ziel, `_update_rotation` zieht
+## geglättet nach. Es gibt keinen Anschlag – die Ansicht läuft durch 360°.
+func _rotate_by_pointer(slide_px: float, sensitivity: float) -> void:
+	_target_yaw += deg_to_rad(slide_px * sensitivity)
 
 
 ## Schnittpunkt des Kamerastrahls durch einen Bildschirmpunkt mit der Bodenebene
@@ -260,6 +405,43 @@ static func pinch_zoom_ratio(previous_distance: float, current_distance: float) 
 	return current_distance / previous_distance
 
 
+## Ordnet einen Zwei-Finger-Frame genau einer Geste zu (HT-198): Ändert sich der
+## Fingerabstand (`spread_delta`) stärker, als der Mittelpunkt seitlich wandert
+## (`slide_delta`), ist es ein Pinch und damit Zoom; wandern beide Finger
+## stattdessen gemeinsam zur Seite, ist es eine Drehung. Unterhalb der Totzone
+## passiert nichts, beides zugleich gibt es nie. Rein, seiteneffektfrei (getestet).
+static func classify_two_finger(
+	spread_delta: float, slide_delta: float, deadzone_px: float
+) -> TwoFinger:
+	var spread: float = absf(spread_delta)
+	var slide: float = absf(slide_delta)
+	if spread < deadzone_px and slide < deadzone_px:
+		return TwoFinger.NONE
+	if spread >= slide:
+		return TwoFinger.ZOOM
+	return TwoFinger.ROTATE
+
+
+## Neigung in Grad für einen Zoom-Faktor (HT-199): ganz herangezoomt die schräge
+## Ansicht (`near_deg`), ganz herausgezoomt die Top-View (`far_deg`), dazwischen
+## linear. Rein, seiteneffektfrei (getestet).
+static func pitch_for_zoom(
+	zoom: float, zoom_min: float, zoom_max: float, near_deg: float, far_deg: float
+) -> float:
+	if zoom_max <= zoom_min:
+		return near_deg
+	var weight: float = clampf((zoom - zoom_min) / (zoom_max - zoom_min), 0.0, 1.0)
+	return lerpf(near_deg, far_deg, weight)
+
+
+## Pan-Richtung in der XZ-Ebene für eine Eingaberichtung (x = rechts,
+## y = vorwärts als -1) und den aktuellen Drehwinkel (HT-198): "vorwärts" zeigt
+## immer von der Kamera weg statt stur nach -Z, sonst fühlte sich W nach einer
+## 90°-Drehung falsch an. Rein, seiteneffektfrei (getestet).
+static func pan_motion(direction: Vector2, yaw: float) -> Vector3:
+	return Vector3(direction.x, 0.0, direction.y).rotated(Vector3.UP, yaw)
+
+
 func _update_pan(delta: float) -> void:
 	var direction := Vector2.ZERO
 	direction.x = Input.get_axis("camera_pan_left", "camera_pan_right")
@@ -272,10 +454,9 @@ func _update_pan(delta: float) -> void:
 		return
 
 	direction = direction.limit_length(1.0)
-	# Bewegung in der XZ-Ebene; "forward" (W / oberer Rand) schiebt nach -Z.
+	# Bewegung in der XZ-Ebene, gedreht mit der Blickrichtung (`pan_motion`).
 	# Näher gezoomt (_zoom klein) wird langsamer gepannt, damit es fein bleibt.
-	var motion := Vector3(direction.x, 0.0, direction.y) * pan_speed * _zoom * delta
-	global_position += motion
+	global_position += pan_motion(direction, _yaw) * pan_speed * _zoom * delta
 	_clamp_to_area()
 
 
@@ -304,6 +485,57 @@ func _edge_scroll_direction() -> Vector2:
 	return result
 
 
+## Tastatur-Äquivalent zur Dreh-Geste (Q/E) und Glättung der Drehung. Wie beim
+## Zoom setzt jede Eingabe nur das Ziel; die Ansicht zieht mit `rotate_smoothing`
+## stufenlos nach, damit es keine Sprünge gibt.
+func _update_rotation(delta: float) -> void:
+	# Fängt ein Panel das Loslassen der rechten Maustaste ab, käme das Ereignis
+	# hier nie an und die Ansicht bliebe an der Maus kleben – darum gilt der
+	# tatsächliche Tastenzustand.
+	if _mouse_rotating and not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_mouse_rotating = false
+
+	var axis: float = Input.get_axis("camera_rotate_left", "camera_rotate_right")
+	if not is_zero_approx(axis):
+		_target_yaw += deg_to_rad(rotate_speed_deg) * axis * delta
+
+	if is_equal_approx(_yaw, _target_yaw):
+		return
+
+	var weight := clampf(rotate_smoothing * delta, 0.0, 1.0)
+	var next := lerpf(_yaw, _target_yaw, weight)
+	if absf(next - _target_yaw) < 0.0001:
+		next = _target_yaw
+	_apply_yaw(next - _yaw)
+
+	# Nach vollen Umdrehungen beide Winkel gemeinsam zurückfalten, damit sie über
+	# eine lange Sitzung nicht davonlaufen. Ihre Differenz – und damit die
+	# Glättung – bleibt dabei unverändert.
+	if absf(_yaw) > TAU:
+		var turns: float = floorf(_yaw / TAU) * TAU
+		_yaw -= turns
+		_target_yaw -= turns
+		rotation.y = _yaw
+
+
+## Dreht die Ansicht um `delta_yaw` (Bogenmaß) um die Mitte der Baufläche: nicht
+## nur der Blickwinkel kippt, auch der Zielpunkt kreist um `AREA_CENTRE` mit. So
+## dreht sich der ganze Staat unter der Kamera weg, statt dass die Kamera nur an
+## Ort und Stelle den Kopf wendet.
+##
+## Der Clamp bleibt danach zuständig: an der Staatsgrenze schiebt er den
+## Zielpunkt ins Quadrat zurück, die Kamera verlässt das Gebiet also bei jedem
+## Drehwinkel nicht.
+func _apply_yaw(delta_yaw: float) -> void:
+	if is_zero_approx(delta_yaw):
+		return
+	_yaw += delta_yaw
+	rotation.y = _yaw
+	var offset: Vector3 = global_position - AREA_CENTRE
+	global_position = AREA_CENTRE + offset.rotated(Vector3.UP, delta_yaw)
+	_clamp_to_area()
+
+
 func _update_zoom(delta: float) -> void:
 	if is_equal_approx(_zoom, _target_zoom):
 		return
@@ -311,14 +543,42 @@ func _update_zoom(delta: float) -> void:
 	_zoom = lerpf(_zoom, _target_zoom, weight)
 	if absf(_zoom - _target_zoom) < 0.001:
 		_zoom = _target_zoom
-	_apply_zoom()
+	_apply_camera_transform()
 
 
-func _apply_zoom() -> void:
-	_camera.position = Vector3(0.0, camera_height * _zoom, camera_distance * _zoom)
-	# Wie viele Weltmeter ein Bildschirmpixel breit ist, hängt am Zoom – der
-	# Seitenversatz für die verdeckte Fläche (HT-196) muss also mitwandern.
+## Setzt Neigung und Lage der Kamera aus dem aktuellen Zoom. Beides hängt
+## zusammen: die Kamera sitzt auf einem Ausleger der Länge
+## `camera_boom_length * _zoom`, und die Neigung entscheidet, wie viel davon
+## Höhe und wie viel waagerechter Abstand ist. Weil die Neigung am geglätteten
+## `_zoom` hängt, ist auch ihr Übergang geglättet (HT-199).
+func _apply_camera_transform() -> void:
+	if _camera == null:
+		return
+
+	var pitch_deg: float = pitch_for_zoom(
+		_zoom, min_zoom, max_zoom, _near_pitch_deg(), _far_pitch_deg()
+	)
+	_camera.rotation_degrees = Vector3(pitch_deg, 0.0, 0.0)
+
+	var pitch := deg_to_rad(pitch_deg)
+	var boom: float = camera_boom_length * _zoom
+	_camera.position = Vector3(0.0, -sin(pitch) * boom, cos(pitch) * boom)
+
+	# Wie viele Weltmeter ein Bildschirmpixel breit ist, hängt an Zoom und
+	# Neigung – der Seitenversatz für die verdeckte Fläche (HT-196) muss also
+	# mitwandern.
 	_apply_view_offset()
+
+
+## Die beiden Neigungs-Kennwerte, hart auf den erlaubten Bereich begrenzt: nie
+## steiler als senkrecht, nie flacher als `FLATTEST_PITCH_DEG`. Der Bereich ist
+## eine Design-Vorgabe aus HT-199, kein einstellbarer Wert.
+func _near_pitch_deg() -> float:
+	return clampf(camera_pitch_near_deg, STEEPEST_PITCH_DEG, FLATTEST_PITCH_DEG)
+
+
+func _far_pitch_deg() -> float:
+	return clampf(camera_pitch_far_deg, STEEPEST_PITCH_DEG, FLATTEST_PITCH_DEG)
 
 
 func _clamp_to_area() -> void:

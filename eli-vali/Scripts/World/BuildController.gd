@@ -148,6 +148,13 @@ var _touch_moved: bool = false
 var _long_press_fired: bool = false
 var _long_press_timer: Timer
 
+# --- Rechte Maustaste (HT-200) -------------------------------------------
+# Gedrückt gehalten und gezogen gehört die Geste der Kamera, nicht dem Abbruch –
+# dieselbe Buchführung wie beim Finger, nur für den Rechtsklick.
+var _secondary_down: bool = false
+var _secondary_start_position: Vector2 = Vector2.ZERO
+var _secondary_moved: bool = false
+
 
 func _ready() -> void:
 	_grid = get_node("/root/GridManager") as GridState
@@ -357,12 +364,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pointer_is_touch = false
 
 	var click := event as InputEventMouseButton
-	if click != null and click.pressed:
-		if click.button_index == MOUSE_BUTTON_LEFT:
+	if click != null:
+		if click.button_index == MOUSE_BUTTON_LEFT and click.pressed:
 			_on_primary_click(click.position)
 			get_viewport().set_input_as_handled()
 		elif click.button_index == MOUSE_BUTTON_RIGHT:
-			_on_secondary_click()
+			_handle_secondary_button(click)
+		return
+
+	var move := event as InputEventMouseMotion
+	if move != null and _secondary_down:
+		if not is_tap(_secondary_start_position.distance_to(move.position), tap_slop_px):
+			_secondary_moved = true
+
+
+## Rechte Maustaste: gedrückt gehalten und gezogen dreht sie die Kamera
+## (`CameraRig`, HT-200). Der Controller bricht darum erst beim Loslassen ab –
+## und nur, wenn der Zeiger stehengeblieben ist. Dieselbe Unterscheidung wie
+## Tipp gegen Kamera-Pan beim Finger, nur für den Rechtsklick.
+func _handle_secondary_button(click: InputEventMouseButton) -> void:
+	if click.pressed:
+		_secondary_down = true
+		_secondary_start_position = click.position
+		_secondary_moved = false
+		return
+
+	var was_moved := _secondary_moved
+	_secondary_down = false
+	_secondary_moved = false
+	if not was_moved:
+		_on_secondary_click()
 
 
 # --- Touch-Gesten (HT-83) ------------------------------------------------
