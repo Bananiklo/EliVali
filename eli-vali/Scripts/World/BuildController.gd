@@ -8,7 +8,7 @@ class_name BuildController
 ## `confirm_placement()`, `upgrade_selected()` oder `demolish_selected()`. So
 ## gibt es für Tastatur und Panel-Button denselben Pfad.
 ##
-## Ablauf des Bauens (HT-65): Karte in der Bau-Leiste wählen → Platzier-Modus →
+## Ablauf des Bauens (HT-65): Karte im Baukatalog wählen → Platzier-Modus →
 ## eine Zelle antippen (Zielmarkierung) → bestätigen. Der ausdrückliche zweite
 ## Schritt ist für Touch nötig, wo es kein Hover gibt; nach dem Bauen bleibt der
 ## Modus aktiv, damit sich mehrere Gebäude hintereinander setzen lassen.
@@ -70,10 +70,6 @@ const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 ## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
 ## und mit der aktiven `BuildingData` bestückt wird.
 @export var building_scene: PackedScene
-
-## Bau-Leiste, deren Auswahl den Platzier-Modus startet. Ohne Menü lässt sich
-## nichts platzieren.
-@export var build_menu_path: NodePath
 
 ## Anteil der Baukosten, der beim Abreißen erstattet wird (0 = keine Erstattung).
 @export_range(0.0, 1.0, 0.01) var refund_ratio: float = 0.0
@@ -175,11 +171,9 @@ func _ready() -> void:
 	_long_press_timer.timeout.connect(_on_long_press_timeout)
 	add_child(_long_press_timer)
 
-	var build_menu := get_node_or_null(build_menu_path) as BuildMenu
-	if build_menu != null:
-		build_menu.building_selected.connect(_on_building_selected)
-	else:
-		push_warning("BuildController: build_menu_path zeigt auf kein BuildMenu – Platzieren deaktiviert.")
+	# Woher die Auswahl eines Gebäudetyps kommt, weiß der Controller seit HT-197
+	# nicht mehr: die `GameUi` hängt `start_placement` an das Signal der
+	# Baukatalog-Schublade. Eine zweite Bau-UI bräuchte hier also keine Zeile.
 
 	# Was den Bau blockieren kann, ändert sich auch ohne Zutun des Spielers
 	# (Einnahmen-Tick, Kapazität durch einen Abriss, Level-Aufstieg). Der
@@ -789,10 +783,6 @@ func _update_placement_status() -> void:
 func _on_placement_condition_changed(_value: Variant) -> void:
 	if _placement_data != null:
 		_update_placement_status()
-
-
-func _on_building_selected(data: BuildingData) -> void:
-	start_placement(data)
 
 
 ## Toast für den Fall, dass der Spieler trotz gesperrtem Button baut (Tastatur,

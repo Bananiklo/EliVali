@@ -46,7 +46,7 @@ unique_name_in_owner = true
 [node name="BuildController" type="Node3D" parent="." unique_id=529994075]
 script = ExtResource("3_build")
 building_scene = ExtResource("4_building")
-build_menu_path = NodePath("../GameUi/BuildMenu")
 
 [node name="GameUi" parent="." unique_id=1368849996 instance=ExtResource("5_ui")]
 build_controller_path = NodePath("../BuildController")
+camera_rig_path = NodePath("../CameraRig")

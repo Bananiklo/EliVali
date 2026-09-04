@@ -105,7 +105,7 @@ den Core-Loop passen. Wird pro Epic ergänzt.
 ### Gebäude als Datensystem (HT-E5)
 
 Gebäude sind vollständig datengetrieben: ein Ressourcen-Typ, ein Katalog-Autoload,
-eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
+eine generische Szene, sechs Test-Gebäude und ein Baukatalog.
 
 - **`BuildingData`** (`Scripts/Buildings/BuildingData.gd`, `extends Resource`) –
   reine Datenbeschreibung eines Gebäudetyps, keine Logik. Felder:
@@ -120,7 +120,7 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
     `knowledge`.
   - Staat (HT-E13/E15): `state_capacity_cost` (Verbrauch an Staatskapazität, fast
     alle Gebäude), `state_capacity_per_level` (gelieferte Kapazität je Level,
-    nur Versorgungsbauten), `unlock_level` (Mindest-Staatslevel; vom `BuildMenu`
+    nur Versorgungsbauten), `unlock_level` (Mindest-Staatslevel; vom `BuildCatalogUI`
     und `BuildController` erzwungen, HT-E15).
   - Darstellung: `mesh` (optional), `mesh_color` (Platzhalter-Würfel-Einfärbung),
     `icon` (monochromes Menü-Icon aus `Assets/Icons/` für Bau-Karte und
@@ -148,13 +148,15 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
   `VerwaltungsgebaeudeLvl1.glb`, liefert Staatskapazität je Level – siehe
   „Rathaus (HT-E17)"). Alle außer dem Rathaus verbrauchen Staatskapazität
   (`state_capacity_cost`, HT-E13). Bewusst noch keine weiteren Gebäude.
-- **`BuildMenu`** (`Scenes/UI/BuildMenu.tscn` + `Scripts/UI/BuildMenu.gd`,
-  `extends CanvasLayer`) – Bau-Leiste unten. Erzeugt pro
-  `BuildingRegistry`-Eintrag mit `player_buildable == true` eine Karte
-  (`BuildCard`) in einer `ButtonGroup` – das Rathaus taucht daher nicht auf.
-  Signal `building_selected(data)`, Getter `get_selected_data()`. Der
-  `BuildController` hört darauf und startet den Platzier-Modus. Aussehen und
-  Zustände: siehe „Bau-Leiste (HT-64)" unter „Spiel-UI".
+- **`BuildCatalogUI`** (`Scenes/UI/BuildCatalog.tscn` +
+  `Scripts/UI/BuildCatalog.gd`, `extends CanvasLayer`) – Baukatalog als
+  Schublade am rechten Rand (Epic HT-E48; löst die waagerechte Bau-Leiste
+  HT-64 ab). Erzeugt pro `BuildingRegistry`-Eintrag mit
+  `player_buildable == true` eine Karte (`BuildCard`) in einer `ButtonGroup` –
+  das Rathaus taucht daher nicht auf. Signal `building_selected(data)`, Getter
+  `get_selected_data()`. Die `GameUi` hängt `BuildController.start_placement`
+  daran; der Controller selbst kennt die Bau-UI nicht. Aussehen, Gruppierung
+  und Zustände: siehe „Baukatalog-Schublade (Epic HT-E48)" unter „Spiel-UI".
 
 Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigene
 Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
@@ -329,8 +331,8 @@ wächst – nicht abreißbar, nicht neu platzierbar.
   `demolishable == false` mit `Toast`-Hinweis ab. TODO(HT-E16): die eigentliche
   Upgrade-Aktion (Level 1→2→3, Modell-/Kapazitätswechsel über
   `state_capacity_per_level`).
-- **`BuildMenu`** – zeigt nur Typen mit `player_buildable == true`; das Rathaus
-  ist damit nicht baubar. Zusätzlich sperrt es Gebäude mit `unlock_level >
+- **`BuildCatalogUI`** – zeigt nur Typen mit `player_buildable == true`; das
+  Rathaus ist damit nicht baubar. Zusätzlich sperrt es Gebäude mit `unlock_level >
   state_level` (HT-E15).
 - Tests: `GridAreaTest` (Mehrfeld-Belegung inkl. Dedup), `BuildingRegistryTest`
   (Rathaus-Flags), `SynergyRulesTest` (2×2 ist nicht sein eigener Nachbar).
@@ -438,7 +440,7 @@ Stufe eingetragen.
   - `level_data(level)` – geklemmter Tabelleneintrag oder `null` (dann Formel).
 - **Konsumenten auf die Getter umgestellt:** `Building.get_cost()`,
   `BuildController` (Platzier-Kosten & -Kapazität, „höchste Stufe"-Meldung),
-  `BuildCard`, `BuildMenu`, `PlacementBar`, `BuildingPanel` (Stufenanzeige,
+  `BuildCard`, `BuildCatalogUI`, `PlacementBar`, `BuildingPanel` (Stufenanzeige,
   Staatskapazität), `ProgressionManager` (`sum_capacity_supply`,
   `town_hall_level`).
 - **`Data/Buildings/*.tres`** – alle 6 Gebäude tragen jetzt eine `levels`-Tabelle
@@ -505,7 +507,7 @@ bleibt für Editor und Desktop erhalten.
   `context_requested` blendet es das Gebäude-Panel aus und öffnet das
   Kontextmenü; nach einer Aktion stellt `_restore_after_context()` den
   passenden Zustand des unteren Rands wieder her (Panel bei bestehender
-  Auswahl, sonst Bau-Leiste).
+  Auswahl, sonst nichts).
 - **Nebenkorrektur** durch die abgeschaltete Emulation: `RateStrip`,
   `SkillTree`, `TaxPanel` reagierten bisher nur auf `InputEventMouseButton` –
   jetzt über den neuen Helfer `UiBuild.is_primary_press(event)` (Linksklick
@@ -1156,7 +1158,7 @@ Drei Entscheidungen dahinter sind erwähnenswert:
 - **`BuildingCosts`** (`Scripts/Buildings/BuildingCosts.gd`) ist neu und die
   **einzige** Stelle, an der Listenpreis und Skill-Effekt zusammenkommen.
   `BuildingData` liefert weiter den Listenpreis; was der Spieler zahlt, fragen
-  Bau-Leiste, Bau-Menü, Gebäude-Panel, Kontextmenü und `BuildController`
+  Baukatalog, Gebäude-Panel, Kontextmenü und `BuildController`
   einheitlich hier ab. Vorher hätte jeder Aufrufer denselben Abzug selbst
   rechnen müssen – genau das verlangt HT-165 ausdrücklich nicht. Ohne
   `SkillManager` (Unit-Test) liefert die Klasse die Listenpreise unverändert.
@@ -1368,10 +1370,11 @@ nie – einmal erreicht, bleibt es (kein Rück-Level).
     `highest_reached_level(base, levels, …)`, `level_data_for(levels, level)`.
 - **`BuildingData.unlock_level`** – Mindest-Staatslevel für diesen Typ.
   Platzhalter: Fabrik/Schule `2`, Krankenhaus `3`, alles andere `1`.
-- **`BuildMenu`** – gesperrte Gebäude (`unlock_level > state_level`) erscheinen
-  als Schloss-Karte „Ab Level N" und bleiben sichtbar (der Spieler soll sehen,
-  worauf er hinarbeitet); ein Aufstieg (`state_level_changed`) schaltet sie
-  sofort frei. **`BuildController`** blockt zusätzlich das Platzieren eines
+- **`BuildCatalogUI`** – gesperrte Gebäude (`unlock_level > state_level`)
+  erscheinen als Schloss-Karte „Ab Level N" und bleiben sichtbar (der Spieler
+  soll sehen, worauf er hinarbeitet); ein Aufstieg (`state_level_changed`)
+  schaltet sie sofort frei. Seit HT-195 stehen sie zusätzlich in einer eigenen,
+  mit „Ab Level N" beschrifteten Gruppe. **`BuildController`** blockt zusätzlich das Platzieren eines
   gesperrten Typs (`PLACEMENT_LOCKED`, Hinweis in der Platzier-Leiste).
 - **`DebugOverlay`** – Zeile „Staatslevel" (war schon da, jetzt bewegt sie sich).
   Im Spiel steht das Staatslevel im HUD (HT-62).
@@ -1627,9 +1630,9 @@ einheitliche Radien/Abstände, keine Emojis, Touch-Größen.
   - Weiter: die Spacing-Skala `SPACE_XS…XXL` (4/8/12/16/24/32),
     `RADIUS_SM/MD/LG/XL/PILL` (8/14/22/30/voll – deutlich runder als vorher, auf
     dem Handy weist die runde Ecke ein Element als antippbar aus), die
-    Font-Größen `FONT_SM/MD/LG/XL` (15/17/24/34), `TOUCH_MIN = 48` und
+    Font-Größen `FONT_XS/SM/MD/LG/XL` (12/15/17/24/34), `TOUCH_MIN = 48` und
     `ANIM_FAST/MED`. Statische Helfer `core_palette()` / `spacing_scale()` nur
-    für Tests. Code-gebautes UI (HUD, BuildMenu, Panels) liest diese Konstanten
+    für Tests. Code-gebautes UI (HUD, BuildCatalogUI, Panels) liest diese Konstanten
     direkt.
 - **`Tools/BuildTheme.gd`** (`SceneTree`-Skript, HT-59) – erzeugt das Theme
   **aus** den `UiTokens` und speichert es nach `Data/UI/MainTheme.tres`. Das
@@ -1638,7 +1641,7 @@ einheitliche Radien/Abstände, keine Emojis, Touch-Größen.
   `.tscn`-Szenen (über das Theme) und Code (über die Konstanten) übereinstimmen.
 - **`Data/UI/MainTheme.tres`** (HT-59) – generiertes Default-Theme, in
   `project.godot` als `gui/theme/custom` gesetzt und damit projektweit aktiv
-  (auch für `DebugOverlay` / `SkillTree` / `BuildMenu`). Definiert
+  (auch für `DebugOverlay` / `SkillTree` / `BuildCatalogUI`). Definiert
   `Panel`/`PanelContainer`, `Label`, `Button` (vier Zustände, leerer Fokus,
   Icon-Farbe folgt der Schrift), `ProgressBar`, `HSeparator`/`VSeparator`,
   schlanke Scrollbars sowie die Typ-Variationen. Zwei Bausteine erzeugen sie:
@@ -1715,7 +1718,7 @@ die nur ihr Skript trägt. Drei Dateien tragen alles Wiederkehrende:
   `screen_margin`. Ohne diese Sammlung würde jede UI-Datei dieselben zehn Zeilen
   wiederholen und dabei über kurz oder lang von den Tokens abweichen.
 
-**Ebenen (CanvasLayer):** HUD und Bau-Leiste 10, Platzier-Leiste und
+**Ebenen (CanvasLayer):** HUD und Baukatalog 10, Platzier-Leiste und
 Gebäude-Panel 11, Steuer-Panel und Leaderboard-Panel 20 (unabhängige Modals, nie
 beide gleichzeitig offen), Skill-Tree 50, Meldungen 100, DebugOverlay 128.
 Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis zum
@@ -1728,7 +1731,7 @@ Wurzel jeder UI ist ein klick-transparenter `Control` – Klicks fallen bis zum
 üblichen Sicherheitsabstand aus den `UiTokens`) plus dem zusammensetzen, was
 die Safe-Area des Geräts zusätzlich verlangt (Notch, Kamera-Ausschnitt,
 abgerundete Ecken). `UiBuild.screen_margin()` baut seither diesen Container
-statt eines einfachen `MarginContainer` – HUD, Bau-Leiste, Platzier-Leiste,
+statt eines einfachen `MarginContainer` – HUD, Baukatalog, Platzier-Leiste,
 Gebäude-Panel und Skill-Tree bekommen ihn dadurch automatisch, ohne selbst
 etwas zu wissen. `Toast` hat keinen `MarginContainer` (seine Karte hängt an
 einem festen Offset) und zieht `SafeAreaContainer.get_insets()` stattdessen
@@ -1777,17 +1780,17 @@ die Referenzgröße fehlte):
   (`SafeAreaContainer`, HT-84) an den Bildschirmrändern hängt statt an
   festen Pixelkoordinaten, bedeutet „mehr sichtbare Fläche" für sie einfach
   mehr Leerraum zwischen den Rand-Elementen – nie eine Überlappung. Ein Crop
-  (der HUD und Bau-Leiste zusammenschieben könnte) ist mit `expand`
+  (der HUD und Baukatalog zusammenschieben könnte) ist mit `expand`
   strukturell ausgeschlossen.
 - `window/handheld/orientation = "landscape"` – explizit gesperrt (deckt sich
   mit dem Default, jetzt aber dokumentierte Absicht statt Zufall): die
-  RTS-Kamera (Pan/Zoom, HT-E3) und alle Bau-Leisten sind für Querformat
-  entworfen; Hochformat-Layouts sind kein Ziel dieser Epic.
+  RTS-Kamera (Pan/Zoom, HT-E3), Baukatalog und Platzier-Leiste sind für
+  Querformat entworfen; Hochformat-Layouts sind kein Ziel dieser Epic.
 
 Geprüft (Godot 4.7.2, `--resolution` mit den vier Ziel-Seitenverhältnissen,
 Screenshots in `Docs/Screenshots/HT-85/`): 16:9 (1280×720, Referenz),
 19.5:9 (1560×720), 20:9 (1600×720), 4:3 (1280×960, Tablet). HUD (oben) und
-unterer Rand (Bau-Leiste/Platzier-Leiste/Gebäude-Panel, HT-E18) bleiben bei
+unterer Rand (Platzier-Leiste/Gebäude-Panel, HT-E18) bleiben bei
 allen vier vollständig sichtbar und unverzerrt, ohne Überlappung – wie oben
 hergeleitet wächst nur der Leerraum dazwischen.
 
@@ -1798,19 +1801,24 @@ Messwert eines Zielgeräts.
 ### Zusammenbau: `GameUi` (HT-E18)
 
 **`Scenes/UI/GameUi.tscn`** + **`Scripts/UI/GameUi.gd`** (`class_name GameUi`) –
-ein `Node` in `World.tscn`, der HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel
+ein `Node` in `World.tscn`, der HUD, Baukatalog, Platzier-Leiste, Gebäude-Panel
 und Steuer-Panel enthält und mit dem `BuildController` verbindet
-(`build_controller_path`). Die Panels kennen einander dadurch nicht: sie melden
-Wünsche per Signal, die `GameUi` verteilt sie.
+(`build_controller_path`) sowie mit der Weltkamera (`camera_rig_path`, für das
+Ausweichen vor der Schublade). Die Panels kennen einander dadurch nicht: sie
+melden Wünsche per Signal, die `GameUi` verteilt sie.
 
-Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
-übereinander, und immer genau einer ist sichtbar:
+Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen zwei Zustände
+übereinander, und höchstens einer ist sichtbar:
 
 | Zustand | sichtbar |
 | --- | --- |
-| Grundzustand | Bau-Leiste (HT-64) |
+| Grundzustand | nichts – die Auswahl kommt aus der Schublade rechts (HT-E48) |
 | Gebäudetyp gewählt | Platzier-Leiste (HT-65) |
 | Gebäude ausgewählt | Gebäude-Panel (HT-66/67/68) |
+
+Seit HT-197 verdrahtet die `GameUi` außerdem
+`BuildCatalogUI.building_selected → BuildController.start_placement`: der
+Controller weiß dadurch nicht, aus welcher UI die Auswahl kommt.
 
 ### Ressourcen-HUD & Raten (HT-62 / HT-63)
 
@@ -1846,13 +1854,14 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
   Element ohne Mehrwert, die ganze Leiste ist die Schaltfläche und hält
   `TOUCH_MIN` ein.
 
-### Bau-Leiste (HT-64)
+### Bau-Karten (HT-64 / HT-193)
 
 - **`Scenes/UI/BuildCard.tscn`** + **`Scripts/UI/BuildCard.gd`**
-  (`class_name BuildCard`, `extends Button`) – 104×124-Kachel mit einer kleinen
+  (`class_name BuildCard`, `extends Button`) – 54×88-Kachel mit einer kleinen
   **3D-Ansicht des Gebäudes**, Name und Baukosten. Umschalt-Button: gedrückt =
   aktive Auswahl (Akzent-Rahmen aus der Theme-Variation). Drei weitere Zustände:
-  **gesperrt** (`set_locked`, Schloss + „Ab Level N", nicht wählbar; die Ansicht
+  **gesperrt** (`set_locked`, Schloss + Stufenzahl, nicht wählbar; der ganze Satz
+  steht im Tooltip, „ab wann" sagt die Gruppen-Überschrift der Schublade; die Ansicht
   wird nur abgedunkelt, nicht eingefärbt), **zu teuer** (`set_affordable`, Kosten
   in der Negativ-Farbe – die Karte bleibt wählbar, man darf für ein Gebäude
   sparen) und **unentdeckt** (HT-193, siehe unten).
@@ -1877,7 +1886,7 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
   nie platziert wurde, zeigt die Karte nur die schwarze Silhouette. Freigeschaltet
   wird nicht vom Staatslevel, sondern vom **ersten tatsächlichen Bau**:
   Freischaltung durch Staatslevel sagt „du darfst", Freischaltung durch
-  Platzieren sagt „du hast". Aus der Bau-Leiste wird damit eine Sammlung, die
+  Platzieren sagt „du hast". Aus dem Baukatalog wird damit eine Sammlung, die
   sich beim Spielen füllt. Ein Abriss nimmt die Freischaltung nicht zurück;
   gesperrt und unentdeckt können gleichzeitig gelten und sind gleichzeitig
   lesbar. Der Moment wird kurz überblendet (`reveal()`, über die Einstellung
@@ -1893,21 +1902,74 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
     Platzier-Vorschau (HT-150).
   - Screenshot: `Docs/Screenshots/HT-193/build_bar_mixed_1280x720.png`
     (entdeckte und unentdeckte Karten nebeneinander).
-- **`BuildMenu`** – waagerecht scrollbare Kartenreihe **ohne umschließendes
-  Menüband** (UI-Rework): die Karten schweben einzeln über der Welt, dazwischen
-  sieht man den Staat. Ein durchgehender Balken hat auf dem Handy das untere
-  Viertel des Bildes gekostet, ohne etwas zu sagen. Der Kartenabstand ist
-  bewusst `SPACE_MD` – enger gesetzt lesen sich die Kacheln trotz einzelner
-  Flächen wieder wie eine Leiste.
-  `allow_unpress` auf der `ButtonGroup`: ein zweiter Tipp auf die aktive Karte
-  hebt die Auswahl auf, deshalb trägt `building_selected` auch `null`.
-  `clear_selection()` setzt die Karten zurück, ohne das Signal zu feuern (sonst
-  liefe die Verdrahtung im Kreis). Hört auf `state_level_changed` (Sperren),
-  `money_changed` (Kosten-Farbe) und `building_discovered` (Freischalt-Überblendung
-  der betroffenen Karte). `refresh_discovery()` zieht alle Karten nach, wenn der
-  Spielstand erst nach dem Aufbau der Leiste geladen ist (die `GameUi` ruft es
-  aufgeschoben). `SCROLL_HEIGHT` wächst mit `BuildCard.CARD_SIZE`, statt die Höhe
-  ein zweites Mal von Hand zu pflegen.
+### Baukatalog-Schublade (Epic HT-E48)
+
+**`Scenes/UI/BuildCatalog.tscn`** + **`Scripts/UI/BuildCatalog.gd`**
+(`class_name BuildCatalogUI`, `extends CanvasLayer`, Ebene 10). Sie hat die
+waagerechte Bau-Leiste (HT-64) **ersatzlos abgelöst**: eine Reihe gleich großer
+Karten funktioniert bei sechs Gebäuden, ab einem Dutzend sieht man darin weder,
+wo man steht, noch was als Nächstes kommt.
+
+- **Rahmen (HT-194)** – die Schublade hängt an der rechten Kante über die volle
+  Höhe und ist `drawer_width(verfügbare Breite)` breit: ein Zehntel
+  (`WIDTH_RATIO`), aber nie schmaler als `MIN_WIDTH` (eine Zeile Karten plus
+  Innenabstand plus Scrollleiste). Ein runder Glas-Knopf (`CatalogToggle`,
+  `TOUCH_MIN`) sitzt an ihrer linken Kante, senkrecht mittig, und wandert mit;
+  sein Icon wechselt zwischen `menu` und `close`. Sie **startet eingeklappt**
+  (wie der Skill-Tree, HT-70) und braucht deshalb kein Spielstand-Feld. Escape
+  oder ein Tipp neben die Schublade schließen sie wieder – bewusst über
+  `_unhandled_input` statt über eine Abdeck-Fläche, die sonst genau die
+  HUD-Knöpfe unklickbar machte, denen HT-196 gerade Platz verschafft.
+- **Bewegung** – `_apply_slide(0…1)` ist die **einzige** Stelle, die die
+  Schublade bewegt; eine Tween darauf (`SLIDE_SECONDS`, über „reduzierte
+  Bewegung"/HT-180 abschaltbar) treibt Schublade, Knopf **und** das Signal
+  `inset_changed(pixels)`. Es gibt damit keine zweite Animation, die daneben
+  laufen könnte.
+- **Inhalt (HT-195)** – **jeder** Typ mit `player_buildable == true`, auch der
+  noch gesperrte, in einer `ButtonGroup`. Gruppiert wird nach der **wirksamen**
+  Freischalt-Stufe (`BuildingCosts.unlock_level`, also inklusive Skill-Boni),
+  aufsteigend; innerhalb einer Stufe gilt die Registry-Reihenfolge
+  (`sort_order`). Je Gruppe ein `GridContainer` mit `COLUMNS` (2) Karten
+  nebeneinander, bevor eine neue Zeile beginnt – die Liste wird dadurch halb so
+  hoch, ohne dass die Spalte breiter wird; die Karte ist entsprechend schmal
+  (`BuildCard.CARD_SIZE`, 54×88), und `MIN_WIDTH` rechnet die Spaltenbreite aus
+  ihr zurück. Der Innenabstand der Schublade ist per Stylebox-Override auf
+  `DRAWER_PADDING` (`SPACE_SM`) zurückgenommen: der Sheet-Standard `SPACE_XL`
+  kostete hier zweimal 24 Pixel, die den Karten fehlten. Zwischen zwei Stufen
+  liegt `GROUP_SPACING` (`SPACE_XXL`), zwischen zwei Karten-Zeilen
+  `CARD_SPACING` (`SPACE_MD`) und waagerecht `COLUMN_SPACING` (`SPACE_XS`) –
+  die große Lücke ist die Gruppierung. Jede Gruppe ab der zweiten trägt „Ab Level N"
+  (`group_label_text`); weil sie über der ganzen Gruppe steht, trägt die
+  gesperrte Karte darunter nur noch Schloss und Stufenzahl. Die Start-Gruppe
+  braucht keine Beschriftung. Senkt ein Skill eine Freischalt-Stufe, wandert die
+  Karte über `_rebuild_groups()` in ihre neue Gruppe, statt nur ihr Schloss zu
+  verlieren.
+- **Nachziehen** – `state_level_changed` (Sperren + Gruppen), `money_changed`
+  (Kosten-Farbe), `building_discovered` (Freischalt-Überblendung der betroffenen
+  Karte) und `SkillManager.skill_purchased` (Kosten und Freischalt-Stufen ändern
+  sich ohne Level- oder Geldänderung). `refresh_discovery()` zieht alle Karten
+  nach, wenn der Spielstand erst nach dem Aufbau geladen ist (die `GameUi` ruft
+  es aufgeschoben).
+- **Auswahl (HT-197)** – `allow_unpress` auf der `ButtonGroup`: ein zweiter Tipp
+  auf die aktive Karte hebt die Auswahl auf, deshalb trägt `building_selected`
+  auch `null`. `clear_selection()` setzt die Karten zurück, ohne das Signal zu
+  feuern (sonst liefe die Verdrahtung im Kreis). Beim Start des Platzier-Modus
+  klappt die `GameUi` die Schublade ein – gebaut wird auf der vollen Fläche.
+- **Platz schaffen (HT-196)** – `inset_changed(pixels)` meldet, wie viele Pixel
+  des rechten Randes gerade verdeckt sind (0, wenn zu; sonst Schublade **plus**
+  Sicherheitsabstand bis zur Bildschirmkante). Die `GameUi` gibt denselben Wert
+  an zwei Empfänger:
+  - `GameHud.set_right_inset()` – ein Platzhalter (`RightInset`) am Ende der
+    Kopfzeilen-Reihe schiebt die Sekundärwerte und die vier Einstiege nach
+    links. Geld, Bevölkerung und die Raten-Anzeige stehen links und bleiben
+    unberührt.
+  - `CameraRig.set_view_inset()` – die Kamera rückt seitlich um genau den Weg,
+    den ein Bodenpunkt zwischen Bildmitte und Mitte der **freien** Fläche
+    zurücklegt; der Staat wandert also unter der Schublade hervor. Bewusst nur
+    ein Kamera-Versatz und kein zweiter Viewport: Staatsgrenze, Pan, Zoom und
+    alle Raycasts bleiben unverändert. `playable_width()` ist der rechte Rand der
+    Spielfläche und begrenzt zusätzlich das Edge-Scrolling.
+- Screenshots: `Docs/Screenshots/HT-E48/closed.png` und `open.png`.
 
 ### Platzier-Leiste (HT-65)
 
@@ -1916,6 +1978,20 @@ aktive Gebäude (Icon, Name, Kosten, Kapazitätsbedarf), eine Hinweiszeile und d
 beiden Aktionen „Abbrechen" / „Bauen". Der Bestätigen-Schritt ist für Touch
 nötig: ohne Maus gibt es kein Hover, also wählt der erste Tipp die Zelle und der
 zweite baut.
+
+**Lage und Größe (HT-E48):** Die Leiste steht **links unten** und ist bewusst
+klein (`MIN_WIDTH = 250`, Innenabstand `PADDING_H`/`PADDING_V` statt des
+Sheet-Standards, Kopfzeile in *einer* Zeile aus Icon, Name, Kosten und
+Kapazitätsbedarf, Beschriftungen auf `FONT_MD`/`FONT_SM`/`FONT_XS` heruntergesetzt,
+Wirkungs-Chips `IMPACT_CHIP_MIN_WIDTH = 52`). Vorher stand sie mittig und 460
+Pixel breit und nahm damit fast ein Drittel des Baufelds ein – ausgerechnet die
+Fläche, auf der der Spieler in diesem Moment eine Zelle sucht. Unten am Rand
+bleibt sie für den Daumen erreichbar, und der Baukatalog rechts bleibt frei.
+Hinweis- und Synergie-Zeile brechen um (`AUTOWRAP_WORD_SMART`), statt die Leiste
+breiter zu ziehen; das Namens-Label füllt die Kopfzeile selbst (`SIZE_EXPAND_FILL`)
+– mit `clip_text` meldet ein Label sonst fast keine Mindestbreite, und ein
+`spacer` daneben nähme ihm den ganzen Platz.
+Screenshot: `Docs/Screenshots/HT-E48/placement.png`.
 
 Die Leiste enthält **keine** Bau-Regeln – sie übersetzt nur den Schlüssel aus
 `BuildController.get_placement_status()` in einen Satz und sperrt „Bauen"
@@ -2578,7 +2654,7 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   schließt, HT-94), das Erfolge-Panel (Fortschritt einer offenen Zeile,
   anonyme Darstellung des versteckten Erfolgs, Freischalt-Pfad mit Zähler,
   Zeile und Toast, HT-146), das Benachrichtigungs-Zentrum (eine Haupt-Meldung,
-  Stapel dahinter, aufgeklappte Liste) und dass HUD, Bau-Leiste,
+  Stapel dahinter, aufgeklappte Liste) und dass HUD, Baukatalog,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
@@ -2670,7 +2746,7 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   auch dieser Testlauf, sowie `null`), ohne zusätzliche Insets bleibt es beim
   `base_margin` auf allen vier Seiten, eine spätere `base_margin`-Änderung
   zieht die Ränder sofort nach und der Container hängt an `size_changed` des
-  Fensters. Dass HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree
+  Fensters. Dass HUD, Baukatalog, Platzier-Leiste, Gebäude-Panel und Skill-Tree
   ihn tatsächlich einsetzen, prüft `GameUiTest.gd` an der echten `World.tscn`.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

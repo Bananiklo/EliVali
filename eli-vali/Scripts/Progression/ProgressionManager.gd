@@ -30,7 +30,7 @@ class_name ProgressionCore
 ## darüber heben datengetriebene `LevelData`-Bedingungen aus `Data/Levels/`
 ## (Bevölkerung, Geld, Wissen, benötigte Gebäude) das Level – laufend geprüft und
 ## nie fallend (kein Rück-Level, HT-51/#67). `BuildingData.unlock_level` wird vom
-## `BuildMenu` gegen `state_level` geprüft (HT-52/#68).
+## `BuildCatalogUI` gegen `state_level` geprüft (HT-52/#68).
 ##
 ## Kommunikation läuft ausschließlich über Signale, nie über harte Knoten-Pfade.
 ##

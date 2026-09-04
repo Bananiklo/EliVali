@@ -1,6 +1,6 @@
 extends Button
 class_name BuildCard
-## Gebäude-Karte in der Bau-Leiste (HT-64, Epic HT-E18).
+## Gebäude-Karte im Baukatalog (HT-64, Epic HT-E18; Schublade seit HT-E48).
 ##
 ## Ersetzt den früheren Text-Button: Icon, Name und Baukosten auf einer Kachel in
 ## Touch-Größe. Die Karte ist ein Umschalt-Button – der gedrückte Zustand ist die
@@ -23,17 +23,21 @@ class_name BuildCard
 ##    können gleichzeitig gelten und sind gleichzeitig lesbar.
 ##
 ## Die Karte kennt nur ihre `BuildingData`; ob sie gesperrt, bezahlbar oder
-## entdeckt ist, entscheidet die `BuildMenu`.
+## entdeckt ist, entscheidet der `BuildCatalogUI`.
 
-## Kantenmaße der Kachel. Breiter als hoch wäre für die Beschriftung besser,
-## aber schmale Karten bringen mehr Gebäude gleichzeitig auf den Schirm. Seit der
-## 3D-Ansicht (HT-193) etwas höher – das Modell braucht mehr Fläche als ein
-## 32er-Symbol, sonst ist die Silhouette nicht zu erkennen.
-const CARD_SIZE: Vector2 = Vector2(104, 124)
+## Kantenmaße der Kachel. Seit HT-E48 stehen **zwei** Karten nebeneinander in
+## einer Spalte von rund einem Zehntel Bildschirmbreite – die Kachel ist damit
+## etwa halb so breit wie zur Zeit der waagerechten Bau-Leiste. Sie bleibt höher
+## als breit: die 3D-Ansicht (HT-193) braucht Fläche, sonst ist die Silhouette
+## nicht zu erkennen, und darunter müssen noch Name und Kosten stehen.
+##
+## Die Breite ist kein frei gewählter Wert: `BuildCatalogUI.MIN_WIDTH` rechnet
+## die Spaltenbreite daraus zurück.
+const CARD_SIZE: Vector2 = Vector2(54, 88)
 
 ## Kantenlänge der Gebäude-Ansicht und der kleinen Fuß-Icons (Münze, Schloss).
-const ICON_SIZE: int = 56
-const FOOT_ICON_SIZE: int = 14
+const ICON_SIZE: int = 40
+const FOOT_ICON_SIZE: int = 11
 
 ## Dauer der Überblendung von der Silhouette auf die volle Ansicht (HT-193).
 ## Über „reduzierte Bewegung" (HT-180) abschaltbar.
@@ -162,7 +166,11 @@ func set_locked(locked: bool) -> void:
 	if locked:
 		_foot_icon.texture = UiBuild.icon_texture(&"lock")
 		var level: int = BuildingCosts.unlock_level(_data)
-		_foot_label.text = "Ab Level %d" % level
+		# Nur die Zahl neben dem Schloss: auf der halb so breiten Kachel (HT-E48)
+		# passt „Ab Level 3" nicht mehr, und die Gruppen-Überschrift der
+		# Schublade sagt es ohnehin schon für alle Karten darunter. Der ganze
+		# Satz steht weiterhin im Tooltip.
+		_foot_label.text = str(level)
 		_set_foot_color(UiTokens.COLOR_TEXT_MUTED)
 		tooltip_text = "%s – ab Staatslevel %d" % [_data.display_name, level]
 	else:
@@ -202,7 +210,7 @@ func _build_ui() -> void:
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "top", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, UiTokens.SPACE_SM)
+		margin.add_theme_constant_override("margin_" + side, UiTokens.SPACE_XS)
 	add_child(margin)
 
 	var column := UiBuild.vbox(UiTokens.SPACE_XS)
@@ -214,10 +222,13 @@ func _build_ui() -> void:
 	column.add_child(_icon_rect)
 
 	_name_label = UiBuild.label("", &"MutedLabel")
-	_name_label.add_theme_font_size_override("font_size", UiTokens.FONT_SM)
+	_name_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
 	_name_label.add_theme_color_override("font_color", UiTokens.COLOR_TEXT)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Auf 54 Pixeln passt „Krankenhaus" nicht mehr: lieber sichtbar gekürzt als
+	# hart abgeschnitten – der volle Name steht im Tooltip.
 	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(_name_label)
 
 	var foot := UiBuild.hbox(UiTokens.SPACE_XS)
@@ -228,4 +239,5 @@ func _build_ui() -> void:
 	foot.add_child(_foot_icon)
 
 	_foot_label = UiBuild.label("", &"MutedLabel")
+	_foot_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
 	foot.add_child(_foot_label)

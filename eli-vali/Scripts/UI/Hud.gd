@@ -40,6 +40,11 @@ const LAYER: int = 10
 ## Ab diesem Auslastungsgrad wird die Staatskapazität als Warnung eingefärbt.
 const CAPACITY_WARN_RATIO: float = 0.9
 
+## Sicherheitsabstand des HUD zum Bildschirmrand. Einmal benannt, weil
+## `set_right_inset()` ihn mitrechnen muss: der Abstand hält schon einen Teil des
+## Randes frei, den die Schublade meldet.
+const SCREEN_MARGIN: int = UiTokens.SPACE_MD
+
 const RATE_STRIP_SCENE: PackedScene = preload("res://Scenes/UI/RateStrip.tscn")
 
 var _game_state: GameState
@@ -52,6 +57,10 @@ var _level_chip: KitStatChip
 var _knowledge_chip: KitStatChip
 var _happiness_chip: KitStatChip
 var _capacity_chip: KitStatChip
+
+# Platzhalter rechts neben der Sekundär-Spalte. Seine Breite ist der Rand, den
+# die Baukatalog-Schublade gerade belegt (HT-196).
+var _right_inset: Control
 
 
 func _ready() -> void:
@@ -71,7 +80,7 @@ func _build_ui() -> void:
 	var root := UiBuild.overlay_root()
 	add_child(root)
 
-	var margin := UiBuild.screen_margin(UiTokens.SPACE_MD)
+	var margin := UiBuild.screen_margin(SCREEN_MARGIN)
 	root.add_child(margin)
 
 	# Eine Reihe über die volle Breite: links die Kernressourcen, rechts die
@@ -83,6 +92,30 @@ func _build_ui() -> void:
 	columns.add_child(_build_left_column())
 	columns.add_child(UiBuild.spacer())
 	columns.add_child(_build_right_column())
+
+	# Ganz rechts ein Platzhalter ohne Inhalt: solange er breit ist, rückt die
+	# Sekundär-Spalte nach links – siehe `set_right_inset()`.
+	_right_inset = Control.new()
+	_right_inset.name = "RightInset"
+	_right_inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columns.add_child(_right_inset)
+
+
+## Hält den rechten Bildschirmrand über `pixels` Breite frei (HT-196): die
+## Sekundärwerte und die Einstiege in Steuern, Skill-Tree, Bestenliste und
+## Erfolge rücken um genau diesen Betrag nach links.
+##
+## Der Baukatalog (HT-E48) legt sich als Schublade über das rechte Zehntel des
+## Bildschirms und meldet beim Gleiten laufend, wie viel davon er gerade belegt.
+## Die Kernressourcen links und die Raten-Anzeige bleiben unberührt – sie stehen
+## nicht im Weg und sollen beim Öffnen nicht wandern.
+func set_right_inset(pixels: float) -> void:
+	if _right_inset == null:
+		return
+	# Der Sicherheitsabstand des HUD zählt schon zur gemeldeten Breite; nur was
+	# darüber hinausgeht, muss die Spalte zusätzlich ausweichen.
+	var extra: float = maxf(0.0, pixels - SCREEN_MARGIN)
+	_right_inset.custom_minimum_size = Vector2(extra, 0.0)
 
 
 func _build_left_column() -> VBoxContainer:

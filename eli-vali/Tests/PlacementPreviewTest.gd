@@ -34,7 +34,7 @@ var _frames: int = 0
 
 var _world: Node3D
 var _controller: BuildController
-var _build_menu: BuildMenu
+var _build_catalog: BuildCatalogUI
 var _placement_bar: PlacementBar
 var _game_state: GameState
 var _grid: GridState
@@ -315,14 +315,14 @@ func _test_save_payload() -> void:
 func _collect_nodes() -> void:
 	_controller = _world.get_node("BuildController") as BuildController
 	var ui := _world.get_node("GameUi")
-	_build_menu = ui.get_node("BuildMenu") as BuildMenu
+	_build_catalog = ui.get_node("BuildCatalog") as BuildCatalogUI
 	_placement_bar = ui.get_node("PlacementBar") as PlacementBar
 	_game_state = root.get_node("GameManager") as GameState
 	_grid = root.get_node("GridManager") as GridState
 	_registry = root.get_node("BuildingRegistry") as BuildingCatalog
 
 	_check(_controller != null, "BuildController in der Welt")
-	_check(_build_menu != null and _placement_bar != null, "Bau- und Platzier-Leiste in der GameUi")
+	_check(_build_catalog != null and _placement_bar != null, "Baukatalog und Platzier-Leiste in der GameUi")
 
 
 func _ghost() -> PlacementGhost:
@@ -382,7 +382,7 @@ func _test_ghost_in_world() -> void:
 ## Auswählen der Karte und nicht das Staatslevel (HT-193).
 func _test_first_build_reveals() -> void:
 	var house: BuildingData = _registry.get_data(&"house")
-	var card := _build_menu.find_child("Card_house", true, false) as BuildCard
+	var card := _build_catalog.find_child("Card_house", true, false) as BuildCard
 
 	_check(
 		_game_state.is_building_discovered(&"town_hall"),

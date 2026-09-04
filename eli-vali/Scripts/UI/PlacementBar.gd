@@ -2,10 +2,15 @@ extends CanvasLayer
 class_name PlacementBar
 ## Platzier-Overlay beim Bauen (HT-65, Epic HT-E18).
 ##
-## Sobald in der Bau-Leiste eine Karte gewählt ist, tritt diese Leiste an ihre
-## Stelle und führt durch den Bau: sie zeigt das aktive Gebäude mit Kosten und
+## Sobald im Baukatalog eine Karte gewählt ist, klappt die Schublade ein und
+## diese Leiste führt durch den Bau: sie zeigt das aktive Gebäude mit Kosten und
 ## Kapazitätsbedarf, sagt in einer Zeile, was gerade fehlt, und bietet
 ## „Abbrechen" und „Bauen".
+##
+## Sie steht **links unten** und ist bewusst klein gehalten: mittig und in
+## Sheet-Größe nahm sie fast ein Drittel des Baufelds ein – ausgerechnet die
+## Fläche, auf der der Spieler in diesem Moment eine Zelle sucht. Der Daumen
+## erreicht sie unten am Rand trotzdem, und der Baukatalog rechts bleibt frei.
 ##
 ## Der ausdrückliche Bestätigen-Schritt ist für Touch gedacht: ohne Maus gibt es
 ## kein Hover, also wählt der erste Tipp die Zelle und der zweite baut. Auf dem
@@ -36,16 +41,26 @@ signal cancelled()
 ## an den `BuildController` weiter und legt es in den Einstellungen ab.
 signal quick_build_toggled(enabled: bool)
 
-## CanvasLayer-Ebene: über HUD und Bau-Leiste (10), unter Modals (20).
+## CanvasLayer-Ebene: über HUD und Baukatalog (10), unter Modals (20).
 const LAYER: int = 11
 
 ## Mindestbreite der Leiste, damit Name, Kosten und Aktionen nebeneinander Platz
-## haben.
-const MIN_WIDTH: int = 460
+## haben. Bewusst knapp: die Leiste steht **während** des Platzierens im Bild und
+## nahm vorher fast ein Drittel des Baufelds ein – genau der Fläche, auf der der
+## Spieler gerade eine Zelle sucht.
+const MIN_WIDTH: int = 250
 
 ## Mindestbreite eines Wirkungs-Chips, damit die Zeile beim Zellwechsel nicht
 ## springt, wenn aus „+8" ein „+12" wird.
-const IMPACT_CHIP_MIN_WIDTH: int = 74
+const IMPACT_CHIP_MIN_WIDTH: int = 52
+
+## Innenabstand der Leiste – enger als der Sheet-Standard (`SPACE_XL`/`SPACE_LG`),
+## der auf dieser kleinen Fläche allein 80 Pixel gekostet hätte.
+const PADDING_H: int = UiTokens.SPACE_MD
+const PADDING_V: int = UiTokens.SPACE_SM
+
+## Kantenlänge des Gebäude-Icons in der Kopfzeile.
+const ICON_SIZE: int = 20
 
 var _data: BuildingData = null
 # Schnellbau aktiv? Entscheidet über Beschriftung und Wirkung des großen Buttons.
@@ -88,12 +103,16 @@ func _build_ui() -> void:
 	column.alignment = BoxContainer.ALIGNMENT_END
 	margin.add_child(column)
 
+	# Links unten statt mittig: der Daumen ist dort, und die Mitte des Baufelds –
+	# die Fläche, auf der der Spieler gerade eine Zelle sucht – bleibt frei.
 	var panel := UiBuild.panel(&"SheetPanel")
+	panel.name = "PlacementSheet"
 	panel.custom_minimum_size = Vector2(MIN_WIDTH, 0)
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.add_theme_stylebox_override("panel", _sheet_stylebox(panel))
 	column.add_child(panel)
 
-	var content := UiBuild.vbox(UiTokens.SPACE_MD)
+	var content := UiBuild.vbox(UiTokens.SPACE_SM)
 	panel.add_child(content)
 
 	content.add_child(_build_header())
@@ -101,35 +120,60 @@ func _build_ui() -> void:
 
 	_hint_label = UiBuild.label("", &"MutedLabel")
 	_hint_label.name = "Hint"
+	_hint_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
+	# Umbrechen statt die Leiste breiter zu ziehen: „Nicht genug Staatskapazität –
+	# Rathaus ausbauen." wäre sonst allein breiter als die ganze Leiste.
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_hint_label)
 
 	content.add_child(_build_quick_build_switch())
 	content.add_child(_build_actions())
 
 
+## Kopfzeile in **einer** Zeile: Icon, Name, dann rechtsbündig Kosten und
+## Kapazitätsbedarf. Vorher standen Name und Chips untereinander – eine Zeile
+## weniger ist auf einer Leiste, die neben dem Baufeld steht, spürbar.
 func _build_header() -> HBoxContainer:
-	var head := UiBuild.hbox(UiTokens.SPACE_MD)
+	var head := UiBuild.hbox(UiTokens.SPACE_SM)
 
-	_icon = UiBuild.icon(&"", 28)
+	_icon = UiBuild.icon(&"", ICON_SIZE)
 	head.add_child(_icon)
 
-	var texts := UiBuild.vbox(UiTokens.SPACE_XS)
-	head.add_child(texts)
-
 	_name_label = UiBuild.label("", &"TitleLabel")
-	texts.add_child(_name_label)
-
-	var chips := UiBuild.hbox(UiTokens.SPACE_SM)
-	texts.add_child(chips)
+	# Titelschnitt, aber nicht Titelgröße: `TitleLabel` bringt `FONT_LG` mit, und
+	# das trägt die Leiste allein 34 Pixel hoch.
+	_name_label.add_theme_font_size_override("font_size", UiTokens.FONT_MD)
+	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# Das Label füllt die Zeile selbst, statt von einem `spacer` nach links
+	# gedrückt zu werden: mit gekürztem Text meldet ein Label nur noch die Breite
+	# der Auslassungspunkte als Mindestgröße – der Platzhalter bekäme alles, der
+	# Name nichts (dieselbe Falle wie in der Empfehlungs-Zeile des Skill-Trees).
+	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_name_label)
 
 	_cost_chip = UiBuild.chip(&"money", "0")
 	_capacity_chip = UiBuild.chip(&"state_capacity", "0")
 	_cost_chip.tooltip_text = "Baukosten"
 	_capacity_chip.tooltip_text = "Verbrauch an Staatskapazität"
-	chips.add_child(_cost_chip)
-	chips.add_child(_capacity_chip)
+	head.add_child(_cost_chip)
+	head.add_child(_capacity_chip)
 
 	return head
+
+
+## Die Sheet-Fläche mit engerem Innenabstand. Aussehen (Farbe, Radius,
+## Haarlinie, Schatten) kommt weiter aus dem Theme.
+func _sheet_stylebox(panel: PanelContainer) -> StyleBox:
+	var base := panel.get_theme_stylebox("panel", &"SheetPanel")
+	if base == null:
+		return StyleBoxEmpty.new()
+	var box: StyleBox = base.duplicate()
+	box.content_margin_left = PADDING_H
+	box.content_margin_right = PADDING_H
+	box.content_margin_top = PADDING_V
+	box.content_margin_bottom = PADDING_V
+	return box
 
 
 ## Wirkungs-Vorschau (HT-154): Zahlen mit Icons statt Sätzen – auf einem schmalen
@@ -138,7 +182,7 @@ func _build_header() -> HBoxContainer:
 func _build_impact() -> VBoxContainer:
 	var column := UiBuild.vbox(UiTokens.SPACE_XS)
 
-	_impact_row = UiBuild.hbox(UiTokens.SPACE_SM)
+	_impact_row = UiBuild.hbox(UiTokens.SPACE_XS)
 	column.add_child(_impact_row)
 
 	_income_chip = _add_impact_chip(&"money", "Einkommen pro Minute an dieser Stelle")
@@ -148,7 +192,8 @@ func _build_impact() -> VBoxContainer:
 
 	_synergy_label = UiBuild.label("", &"MutedLabel")
 	_synergy_label.name = "Synergy"
-	_synergy_label.add_theme_font_size_override("font_size", UiTokens.FONT_SM)
+	_synergy_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
+	_synergy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_synergy_label)
 
 	return column
@@ -163,8 +208,8 @@ func _add_impact_chip(icon_id: StringName, tooltip: String) -> KitStatChip:
 
 
 ## Schalter „Direkt bauen" (HT-152). Ein `CheckButton` in Touch-Größe, direkt
-## über den Aktionen: mit dem Daumen erreichbar, ohne die Bau-Karten zu verdecken
-## (die Platzier-Leiste tritt ohnehin an ihre Stelle).
+## über den Aktionen: mit dem Daumen erreichbar, und da die Leiste seit HT-E48
+## links unten steht, verdeckt sie den Baukatalog rechts ohnehin nicht mehr.
 func _build_quick_build_switch() -> HBoxContainer:
 	var row := UiBuild.hbox(UiTokens.SPACE_SM)
 
@@ -173,6 +218,7 @@ func _build_quick_build_switch() -> HBoxContainer:
 	_quick_build_button.text = "Direkt bauen"
 	_quick_build_button.tooltip_text = "Ein Tipp auf ein freies Feld baut sofort – ohne Bestätigen."
 	_quick_build_button.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
+	_quick_build_button.add_theme_font_size_override("font_size", UiTokens.FONT_SM)
 	_quick_build_button.focus_mode = Control.FOCUS_NONE
 	_quick_build_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_quick_build_button.toggled.connect(_on_quick_build_toggled)
@@ -182,16 +228,18 @@ func _build_quick_build_switch() -> HBoxContainer:
 
 
 func _build_actions() -> HBoxContainer:
-	var actions := UiBuild.hbox(UiTokens.SPACE_MD)
+	var actions := UiBuild.hbox(UiTokens.SPACE_SM)
 
 	var cancel := UiBuild.secondary_button("Abbrechen", &"close")
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.add_theme_font_size_override("font_size", UiTokens.FONT_SM)
 	cancel.pressed.connect(func() -> void: cancelled.emit())
 	actions.add_child(cancel)
 
 	_confirm_button = UiBuild.primary_button("Bauen", &"check")
 	_confirm_button.name = "ConfirmButton"
 	_confirm_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_confirm_button.add_theme_font_size_override("font_size", UiTokens.FONT_SM)
 	_confirm_button.pressed.connect(_on_confirm_pressed)
 	actions.add_child(_confirm_button)
 

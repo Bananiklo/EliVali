@@ -4,7 +4,7 @@ class_name UiTokens
 ##
 ## Die **einzige Quelle der Wahrheit** für Farben, Abstände, Radien und
 ## Schriftgrößen. Zwei Konsumenten:
-##   1. code-gebautes UI (DebugOverlay, BuildMenu, HUD …) liest die Konstanten
+##   1. code-gebautes UI (DebugOverlay, BuildCatalogUI, HUD …) liest die Konstanten
 ##      direkt (`UiTokens.COLOR_SURFACE`).
 ##   2. `Data/UI/MainTheme.tres` – das Default-Theme für `.tscn`-Szenen – wird
 ##      aus genau diesen Werten von `Tools/BuildTheme.gd` generiert. Nach einer
@@ -140,6 +140,11 @@ const FONT_WEIGHT_REGULAR: int = 400
 const FONT_WEIGHT_SEMIBOLD: int = 600
 
 # --- Schriftgrößen ----------------------------------------------------
+## Kleinste Größe der Skala. Nur für Beschriftungen auf sehr schmalen Flächen,
+## wo `FONT_SM` nicht mehr passt – etwa die Bau-Karten in der Baukatalog-
+## Schublade (HT-E48), von denen zwei nebeneinander in eine Spalte von einem
+## Zehntel Bildschirmbreite gehen.
+const FONT_XS: int = 12
 const FONT_SM: int = 15
 const FONT_MD: int = 17
 const FONT_LG: int = 24

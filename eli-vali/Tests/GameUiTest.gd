@@ -22,7 +22,7 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/GameUi.tscn",
 	"res://Scenes/UI/Hud.tscn",
 	"res://Scenes/UI/RateStrip.tscn",
-	"res://Scenes/UI/BuildMenu.tscn",
+	"res://Scenes/UI/BuildCatalog.tscn",
 	"res://Scenes/UI/BuildCard.tscn",
 	"res://Scenes/UI/PlacementBar.tscn",
 	"res://Scenes/UI/BuildingPanel.tscn",
@@ -46,7 +46,7 @@ var _frames: int = 0
 var _world: Node3D
 var _controller: BuildController
 var _hud: GameHud
-var _build_menu: BuildMenu
+var _build_catalog: BuildCatalogUI
 var _placement_bar: PlacementBar
 var _building_panel: BuildingPanel
 var _context_menu: BuildContextMenu
@@ -86,7 +86,7 @@ func _process(_delta: float) -> bool:
 		_collect_nodes()
 		_test_hud_values()
 		_test_rate_strip()
-		_test_build_menu()
+		_test_build_catalog()
 		_test_placement_flow()
 		_test_building_panel()
 		_test_context_menu()
@@ -253,7 +253,7 @@ func _collect_nodes() -> void:
 	_controller = _world.get_node("BuildController") as BuildController
 	var ui := _world.get_node("GameUi")
 	_hud = ui.get_node("Hud") as GameHud
-	_build_menu = ui.get_node("BuildMenu") as BuildMenu
+	_build_catalog = ui.get_node("BuildCatalog") as BuildCatalogUI
 	_placement_bar = ui.get_node("PlacementBar") as PlacementBar
 	_building_panel = ui.get_node("BuildingPanel") as BuildingPanel
 	_context_menu = ui.get_node("ContextMenu") as BuildContextMenu
@@ -269,7 +269,7 @@ func _collect_nodes() -> void:
 		_achievement_panel != null and _achievements != null,
 		"Erfolge-Panel in der GameUi und AchievementManager als Autoload"
 	)
-	_check(_hud != null and _build_menu != null, "HUD und Bau-Leiste in der GameUi")
+	_check(_hud != null and _build_catalog != null, "HUD und Baukatalog in der GameUi")
 	_check(
 		_placement_bar != null and _building_panel != null and _tax_panel != null,
 		"Platzier-Leiste, Gebaeude-Panel und Steuer-Panel in der GameUi"
@@ -351,14 +351,15 @@ func _test_rate_strip() -> void:
 	)
 
 
-## Für jeden baubaren Gebäudetyp eine Karte; gesperrte Typen bleiben sichtbar,
-## aber unantastbar.
-func _test_build_menu() -> void:
+## Der Baukatalog (Epic HT-E48): für jeden baubaren Gebäudetyp eine Karte,
+## chronologisch nach Freischalt-Level gruppiert; gesperrte Typen bleiben
+## sichtbar, aber unantastbar. Die Schublade selbst startet eingeklappt.
+func _test_build_catalog() -> void:
 	var buildable: int = 0
 	for data in _registry.get_all():
 		if data.player_buildable:
 			buildable += 1
-			var card := _build_menu.find_child("Card_%s" % data.id, true, false) as BuildCard
+			var card := _build_catalog.find_child("Card_%s" % data.id, true, false) as BuildCard
 			_check(card != null, "Karte fuer '%s' vorhanden" % data.id)
 			if card == null:
 				continue
@@ -371,30 +372,181 @@ func _test_build_menu() -> void:
 
 	_check(buildable > 0, "es gibt baubare Gebaeude")
 	_check(
-		_build_menu.find_child("Card_town_hall", true, false) == null,
-		"das Rathaus taucht nicht in der Bau-Leiste auf"
+		_build_catalog.find_child("Card_town_hall", true, false) == null,
+		"das Rathaus taucht nicht im Baukatalog auf"
 	)
 
-	# Die Fabrik braucht Staatslevel 2 und ist auf Stufe 1 gesperrt.
-	var factory := _build_menu.find_child("Card_factory", true, false) as BuildCard
+	# Die Fabrik braucht Staatslevel 2 und ist auf Stufe 1 gesperrt – sie steht
+	# aber trotzdem im Katalog: er zeigt den ganzen Weg, nicht nur das Jetzt.
+	var factory := _build_catalog.find_child("Card_factory", true, false) as BuildCard
 	_check(factory != null and factory.disabled, "gesperrte Karte ist nicht waehlbar")
 
-	var house := _build_menu.find_child("Card_house", true, false) as BuildCard
+	var house := _build_catalog.find_child("Card_house", true, false) as BuildCard
 	_check(house != null and not house.disabled, "freigeschaltete Karte ist waehlbar")
+
+	_test_catalog_groups()
+	_test_catalog_drawer()
+
+
+## HT-195: Gruppen aufsteigend nach Freischalt-Level, spürbarer Abstand
+## dazwischen, jede Gruppe ab der zweiten mit ihrer Beschriftung.
+func _test_catalog_groups() -> void:
+	var column := _build_catalog.find_child("CatalogColumn", true, false) as VBoxContainer
+	_check(column != null, "der Katalog hat seine Spalte")
+	if column == null:
+		return
+
+	_check(
+		column.get_theme_constant("separation") > BuildCatalogUI.CARD_SPACING,
+		"zwischen zwei Stufen liegt mehr Luft als zwischen zwei Karten (%d vs %d)"
+			% [column.get_theme_constant("separation"), BuildCatalogUI.CARD_SPACING]
+	)
+
+	var groups: Array[Node] = column.get_children()
+	_check(groups.size() >= 2, "es gibt mehr als eine Freischalt-Stufe (sind %d)" % groups.size())
+
+	var previous_level: int = 0
+	for index in groups.size():
+		var group := groups[index] as VBoxContainer
+		_check(group != null, "Gruppe %d ist eine Spalte" % index)
+		if group == null:
+			continue
+
+		# Die Stufe steht im Namen ("Group_2") und muss aufsteigen.
+		var level: int = int(String(group.name).trim_prefix("Group_"))
+		_check(level > previous_level, "Gruppe %d liegt ueber der vorigen (%d > %d)" % [index, level, previous_level])
+		previous_level = level
+
+		var label := group.find_child("GroupLabel_%d" % level, true, false) as Label
+		if index == 0:
+			_check(label == null, "die Start-Gruppe braucht keine Beschriftung")
+		else:
+			_check(
+				label != null and label.text == BuildCatalogUI.group_label_text(level),
+				"Gruppe %d sagt, ab wann sie gilt" % index
+			)
+
+		# Jede Karte in der Gruppe traegt auch wirklich diese Stufe.
+		for card in group.find_children("Card_*", "BuildCard", true, false):
+			_check(
+				BuildCatalogUI.card_unlock_level(card as BuildCard) == level,
+				"'%s' steht in der Gruppe seiner Stufe" % card.name
+			)
+
+
+## HT-194/HT-196: die Schublade startet eingeklappt, klappt auf etwa ein Zehntel
+## der Breite aus und meldet dabei, wie viel Rand sie belegt – daran haengen HUD
+## und Kamera.
+func _test_catalog_drawer() -> void:
+	_check(not _build_catalog.is_open(), "die Schublade startet eingeklappt")
+
+	var toggle := _build_catalog.find_child("CatalogToggle", true, false) as Button
+	_check(toggle != null, "der Ein-/Ausklapp-Knopf ist da")
+	if toggle == null:
+		return
+	_check(
+		toggle.custom_minimum_size.x >= UiTokens.TOUCH_MIN
+		and toggle.custom_minimum_size.y >= UiTokens.TOUCH_MIN,
+		"der Knopf ist fingertauglich"
+	)
+
+	var scroll := _build_catalog.find_child("CatalogScroll", true, false) as ScrollContainer
+	_check(scroll != null, "die Spalte ist senkrecht scrollbar")
+	if scroll != null:
+		_check(
+			scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED
+			and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED,
+			"und zwar nur senkrecht"
+		)
+
+	# Ein Zehntel der Breite, aber nie schmaler als eine Karte.
+	_check(
+		is_equal_approx(BuildCatalogUI.drawer_width(4000.0), 4000.0 * BuildCatalogUI.WIDTH_RATIO),
+		"auf einem breiten Bildschirm ist die Schublade ein Zehntel breit"
+	)
+	_check(
+		is_equal_approx(BuildCatalogUI.drawer_width(200.0), float(BuildCatalogUI.MIN_WIDTH)),
+		"auf einem schmalen bleibt sie so breit wie eine Karte"
+	)
+	_check(
+		BuildCatalogUI.MIN_WIDTH > int(BuildCard.CARD_SIZE.x),
+		"und damit breiter als die Karte selbst"
+	)
+
+	# Der gemeldete Rand ist der, dem HUD und Kamera ausweichen (HT-196). Fuer den
+	# Test „reduzierte Bewegung" (HT-180) einschalten: dann setzt die Schublade
+	# ihren Zustand sofort statt ueber eine Tween – und damit ist genau das
+	# Akzeptanzkriterium „Uebergang abschaltbar" mitgeprueft.
+	var settings := root.get_node("Settings") as SettingsStore
+	var motion_before: bool = settings.get_bool(SettingsStore.KEY_REDUCE_MOTION)
+	settings.set_value(SettingsStore.KEY_REDUCE_MOTION, true)
+
+	var reported: Array[float] = []
+	_build_catalog.inset_changed.connect(func(pixels: float) -> void: reported.append(pixels))
+
+	toggle.pressed.emit()
+	_check(_build_catalog.is_open(), "der Knopf klappt die Schublade aus")
+	_check(
+		reported.size() > 0 and reported[reported.size() - 1] > 0.0,
+		"sie meldet den belegten Rand sofort (reduzierte Bewegung)"
+	)
+	var open_inset: float = reported[reported.size() - 1] if reported.size() > 0 else 0.0
+
+	# Das HUD raeumt genau diesen Rand: die Sekundaer-Spalte rueckt nach links,
+	# die Kernressourcen links bleiben stehen.
+	var inset_node := _hud.find_child("RightInset", true, false) as Control
+	_check(inset_node != null, "das HUD hat seinen Platzhalter fuer die Schublade")
+	if inset_node != null:
+		_check(
+			inset_node.custom_minimum_size.x > 0.0,
+			"und macht bei offener Schublade Platz (%.0f px)" % inset_node.custom_minimum_size.x
+		)
+
+	# Die Kamera zaehlt den verdeckten Streifen nicht mehr zur Spielflaeche.
+	var rig := _world.get_node("CameraRig") as CameraRig
+	_check(rig != null, "die Kamera haengt in der Welt")
+	if rig != null:
+		var screen_width: float = rig.get_viewport().get_visible_rect().size.x
+		_check(
+			rig.playable_width() < screen_width,
+			"die Spielflaeche schrumpft um die Schublade (%.0f von %.0f)"
+				% [rig.playable_width(), screen_width]
+		)
+
+	toggle.pressed.emit()
+	_check(not _build_catalog.is_open(), "und wieder ein")
+	_check(
+		reported.size() > 0 and is_zero_approx(reported[reported.size() - 1]),
+		"eingeklappt gibt sie den Rand wieder frei"
+	)
+	if inset_node != null:
+		_check(
+			is_zero_approx(inset_node.custom_minimum_size.x),
+			"das HUD rueckt zurueck"
+		)
+	if rig != null:
+		_check(
+			is_equal_approx(rig.playable_width(), rig.get_viewport().get_visible_rect().size.x),
+			"und die volle Spielflaeche ist zurueck"
+		)
+	_check(open_inset > 0.0, "die offene Schublade belegte ueberhaupt einen Rand")
+
+	settings.set_value(SettingsStore.KEY_REDUCE_MOTION, motion_before)
 
 
 ## Der komplette Bau-Ablauf: Karte wählen, Zelle markieren, bestätigen.
 func _test_placement_flow() -> void:
 	_game_state.money = 5000.0
-	var house_card := _build_menu.find_child("Card_house", true, false) as BuildCard
+	var house_card := _build_catalog.find_child("Card_house", true, false) as BuildCard
 	if house_card == null:
 		return
 
-	# Karte antippen startet den Platzier-Modus.
+	# Aus der offenen Schublade heraus wird platziert (HT-197).
+	_build_catalog.open()
 	house_card.button_pressed = true
 	_check(_controller.get_placement_data() == house_card.get_data(), "Karte startet den Platzier-Modus")
 	_check(_placement_bar.visible, "Platzier-Leiste ist offen")
-	_check(not _build_menu.visible, "Bau-Leiste weicht der Platzier-Leiste")
+	_check(not _build_catalog.is_open(), "die Schublade klappt fuers Platzieren ein")
 
 	var confirm := _placement_bar.find_child("ConfirmButton", true, false) as Button
 	_check(
@@ -455,12 +607,20 @@ func _test_placement_flow() -> void:
 		"nach dem Bauen ist die Zielmarkierung wieder frei"
 	)
 
-	# Abbrechen führt zurück zur Bau-Leiste.
+	# Abbrechen raeumt den unteren Rand und hebt die Karten-Auswahl auf.
 	_controller.cancel_placement()
 	_check(_controller.get_placement_data() == null, "Abbrechen beendet den Platzier-Modus")
 	_check(not _placement_bar.visible, "Platzier-Leiste ist zu")
-	_check(_build_menu.visible, "Bau-Leiste ist zurueck")
-	_check(_build_menu.get_selected_data() == null, "die Karten-Auswahl ist aufgehoben")
+	_check(_build_catalog.get_selected_data() == null, "die Karten-Auswahl ist aufgehoben")
+
+	# Ein zweiter Tipp auf dieselbe Karte hebt die Auswahl wieder auf (HT-197).
+	house_card.button_pressed = true
+	_check(_controller.get_placement_data() != null, "die Karte startet den Modus erneut")
+	house_card.button_pressed = false
+	_check(
+		_controller.get_placement_data() == null,
+		"ein zweiter Tipp auf die aktive Karte beendet ihn wieder"
+	)
 
 
 ## Das Gebäude-Panel zeigt nur belegte Kennwerte und schaltet seine beiden
@@ -468,7 +628,6 @@ func _test_placement_flow() -> void:
 func _test_building_panel() -> void:
 	_controller.select_building_at(FREE_CELL)
 	_check(_building_panel.visible, "Auswahl oeffnet das Gebaeude-Panel")
-	_check(not _build_menu.visible, "das Panel verdraengt die Bau-Leiste")
 
 	var building := _building_panel.get_building()
 	_check(building != null, "das Panel kennt sein Gebaeude")
@@ -519,10 +678,9 @@ func _test_building_panel() -> void:
 	_check(not demolish.visible, "beim Rathaus fehlt der Abriss-Button")
 	_check(_stat_captions().has("Staatskapazität"), "Rathaus zeigt die gelieferte Kapazitaet")
 
-	# Abwählen schließt das Panel und bringt die Bau-Leiste zurück.
+	# Abwählen schließt das Panel und räumt den unteren Rand.
 	_controller.deselect()
 	_check(not _building_panel.visible, "Abwaehlen schliesst das Panel")
-	_check(_build_menu.visible, "die Bau-Leiste ist zurueck")
 
 
 ## Das Kontextmenü am Finger (HT-83): Long-Press meldet sich über
@@ -558,7 +716,7 @@ func _test_context_menu() -> void:
 	demolish.pressed.emit()
 	_check(_grid.is_free(FREE_CELL), "Kontextmenue reisst das Gebaeude ab")
 	_check(not _context_menu.visible, "das Kontextmenue schliesst nach dem Abriss")
-	_check(_build_menu.visible, "danach ist die Bau-Leiste zurueck")
+	_check(not _building_panel.visible, "und der Abriss laesst kein Panel stehen")
 	_controller.deselect()
 
 
@@ -1151,7 +1309,7 @@ func _visible_label_texts(node: Node) -> PackedStringArray:
 	return out
 
 
-## HUD, Bau-Leiste, Platzier-Leiste, Gebäude-Panel und Skill-Tree bauen ihren
+## HUD, Baukatalog, Platzier-Leiste, Gebäude-Panel und Skill-Tree bauen ihren
 ## Rand über `UiBuild.screen_margin()` – der muss seit HT-84 ein
 ## `SafeAreaContainer` sein, kein einfacher `MarginContainer` mehr.
 func _test_safe_area() -> void:
@@ -1159,7 +1317,7 @@ func _test_safe_area() -> void:
 
 	var carriers := {
 		"Hud": _hud,
-		"BuildMenu": _build_menu,
+		"BuildCatalog": _build_catalog,
 		"PlacementBar": _placement_bar,
 		"BuildingPanel": _building_panel,
 		"SkillTree": skill_tree,

@@ -59,6 +59,11 @@ var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
 
+# Breite des rechten Bildschirmstreifens, der von einer UI verdeckt ist
+# (Baukatalog-Schublade, HT-196). Solange sie größer als 0 ist, gilt nur der
+# Rest als Spielfläche.
+var _right_inset: float = 0.0
+
 # Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition). Pan (ein
 # Eintrag) und Pinch-Zoom (zwei Einträge) teilen sich diesen Zustand.
 var _touch_points: Dictionary = {}
@@ -112,6 +117,59 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _set_target_zoom(value: float) -> void:
 	_target_zoom = clampf(value, min_zoom, max_zoom)
+
+
+# --- Sichtbare Spielfläche (HT-196) ---------------------------------------
+
+## Meldet, dass die rechten `pixels` des Bildschirms von einer UI verdeckt sind
+## (der ausgeklappte Baukatalog, HT-E48). Die Kamera rückt daraufhin so weit zur
+## Seite, dass der Ausschnitt, der vorher mittig im Bild stand, mittig in der
+## **freien** Fläche steht – der Staat wandert also unter der Schublade hervor,
+## statt hinter ihr zu verschwinden.
+##
+## Bewusst nur ein Versatz der Kamera und kein zweiter Viewport: die Grenze der
+## Staatsfläche, Pan, Zoom und alle Raycasts bleiben unverändert, es verschiebt
+## sich allein, wo der Ausschnitt im Bild liegt.
+func set_view_inset(pixels: float) -> void:
+	_right_inset = maxf(0.0, pixels)
+	_apply_view_offset()
+
+
+## Der rechte Rand der Spielfläche in Bildschirmpixeln – alles rechts davon ist
+## verdeckt. Auch das Edge-Scrolling hält sich daran, sonst schöbe schon der Weg
+## zum Katalog-Knopf die Kamera weiter.
+func playable_width() -> float:
+	return maxf(1.0, get_viewport().get_visible_rect().size.x - _right_inset)
+
+
+## Verschiebt die Kamera seitlich um genau den Weg, den ein Bodenpunkt zwischen
+## Bildmitte und Mitte der freien Fläche zurücklegt.
+##
+## Der Versatz ist eine reine Verschiebung der Kamera und verschiebt damit **alle**
+## Bodenpunkte um denselben Betrag – die Differenz zweier Bodenpunkte ist deshalb
+## unabhängig davon, wie weit die Kamera gerade schon versetzt ist. Sie lässt sich
+## also aus der Kamera in ihrer aktuellen Lage ausrechnen, ohne sie vorher
+## zurückzustellen. Weil Weltmaß je Bildschirmpixel am Zoom hängt, wird der
+## Versatz bei jeder Zoom-Änderung neu bestimmt (siehe `_apply_zoom`).
+func _apply_view_offset() -> void:
+	if _camera == null:
+		return
+
+	if is_zero_approx(_right_inset):
+		_camera.position.x = 0.0
+		return
+
+	var screen: Vector2 = get_viewport().get_visible_rect().size
+	var full_centre := Vector2(screen.x * 0.5, screen.y * 0.5)
+	var free_centre := Vector2(playable_width() * 0.5, screen.y * 0.5)
+
+	var at_full: Variant = _ground_point(full_centre)
+	var at_free: Variant = _ground_point(free_centre)
+	if at_full == null or at_free == null:
+		return
+	# Zuweisung, nicht Aufaddieren: die Differenz ist der **volle** nötige Versatz,
+	# egal wie weit die Kamera gerade schon versetzt ist.
+	_camera.position.x = (at_full - at_free).x
 
 
 # --- Touch: Pan (HT-81) & Pinch-Zoom (HT-82) -----------------------------
@@ -225,6 +283,9 @@ func _edge_scroll_direction() -> Vector2:
 	var viewport := get_viewport()
 	var mouse := viewport.get_mouse_position()
 	var size := viewport.get_visible_rect().size
+	# Der rechte Rand der Spielfläche, nicht der des Fensters: über einer offenen
+	# Schublade (HT-196) soll die Kamera nicht davonlaufen.
+	var right_edge: float = playable_width()
 	var result := Vector2.ZERO
 
 	# Nur scrollen, wenn der Mauszeiger tatsächlich im Fenster liegt.
@@ -233,7 +294,7 @@ func _edge_scroll_direction() -> Vector2:
 
 	if mouse.x <= edge_scroll_margin:
 		result.x -= 1.0
-	elif mouse.x >= size.x - edge_scroll_margin:
+	elif mouse.x >= right_edge - edge_scroll_margin and mouse.x <= right_edge:
 		result.x += 1.0
 	if mouse.y <= edge_scroll_margin:
 		result.y -= 1.0
@@ -255,6 +316,9 @@ func _update_zoom(delta: float) -> void:
 
 func _apply_zoom() -> void:
 	_camera.position = Vector3(0.0, camera_height * _zoom, camera_distance * _zoom)
+	# Wie viele Weltmeter ein Bildschirmpixel breit ist, hängt am Zoom – der
+	# Seitenversatz für die verdeckte Fläche (HT-196) muss also mitwandern.
+	_apply_view_offset()
 
 
 func _clamp_to_area() -> void:

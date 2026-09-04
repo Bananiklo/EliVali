@@ -2,7 +2,7 @@ extends Node
 class_name GameUi
 ## Zusammenbau und Verdrahtung der Spiel-UI (Epic HT-E18).
 ##
-## Eine einzige Stelle, an der HUD (HT-62/63), Bau-Leiste (HT-64),
+## Eine einzige Stelle, an der HUD (HT-62/63), Baukatalog (HT-E48),
 ## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69),
 ## Leaderboard-Panel (HT-88), der Offline-Bericht (HT-94) und das Erfolge-Panel
 ## (HT-146) zusammenkommen und
@@ -10,10 +10,13 @@ class_name GameUi
 ## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
 ##
 ## Der wichtigste Job ist die Belegung des unteren Bildschirmrands: dort liegen
-## drei Zustände übereinander, und immer genau einer ist sichtbar.
-##  - **Bau-Leiste** – Grundzustand.
+## zwei Zustände übereinander, und höchstens einer ist sichtbar.
 ##  - **Platzier-Leiste** – solange ein Gebäudetyp gewählt ist.
 ##  - **Gebäude-Panel** – solange ein gebautes Gebäude ausgewählt ist.
+##
+## Im Grundzustand bleibt der untere Rand leer: die Auswahl eines Gebäudetyps
+## kommt seit HT-197 aus der Baukatalog-Schublade am rechten Rand (HT-E48), die
+## die waagerechte Bau-Leiste (HT-64) abgelöst hat.
 ##
 ## Ohne diese Arbeitsteilung müsste jedes Panel die anderen kennen; so bleibt der
 ## Zustandswechsel an einer Stelle nachlesbar.
@@ -21,8 +24,13 @@ class_name GameUi
 ## Der `BuildController` in der Welt (Regeln fürs Bauen, Ausbauen, Abreißen).
 @export var build_controller_path: NodePath
 
+## Die Weltkamera. Sie muss wissen, wie viel des rechten Randes die offene
+## Baukatalog-Schublade belegt, damit die Spielfläche entsprechend schrumpft
+## (HT-196). Ohne Angabe bleibt der Ausschnitt unverändert.
+@export var camera_rig_path: NodePath
+
 @onready var _hud: GameHud = $Hud
-@onready var _build_menu: BuildMenu = $BuildMenu
+@onready var _build_catalog: BuildCatalogUI = $BuildCatalog
 @onready var _placement_bar: PlacementBar = $PlacementBar
 @onready var _building_panel: BuildingPanel = $BuildingPanel
 @onready var _tax_panel: TaxPanel = $TaxPanel
@@ -32,21 +40,34 @@ class_name GameUi
 @onready var _achievement_panel: AchievementPanel = $AchievementPanel
 
 var _controller: BuildController
+var _camera_rig: CameraRig
 var _skill_tree: SkillTreeUI
 
 
 func _ready() -> void:
 	_skill_tree = get_node_or_null("/root/SkillTree") as SkillTreeUI
+	_camera_rig = get_node_or_null(camera_rig_path) as CameraRig
 
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
 	_hud.achievements_pressed.connect(_achievement_panel.toggle)
 
+	# Platz für die Schublade (HT-196): **eine** Meldung, zwei Empfänger. Die
+	# Kopfzeile rückt nach links, die Spielfläche schrumpft – beide hängen an
+	# derselben Bewegung, es gibt also keine zweite Animation, die danebenlaufen
+	# könnte.
+	_build_catalog.inset_changed.connect(_on_catalog_inset_changed)
+
 	_controller = get_node_or_null(build_controller_path) as BuildController
 	if _controller == null:
 		push_warning("GameUi: build_controller_path zeigt auf keinen BuildController – Bau-UI ohne Funktion.")
 		return
+
+	# Die Karten-Auswahl startet den Platzier-Modus (HT-197). Verdrahtet wird das
+	# hier, damit der `BuildController` nicht weiß, aus welcher UI die Auswahl
+	# kommt – `start_placement(null)` beendet den Modus wieder.
+	_build_catalog.building_selected.connect(_controller.start_placement)
 
 	_controller.placement_changed.connect(_on_placement_changed)
 	_controller.placement_status_changed.connect(_placement_bar.set_status)
@@ -72,8 +93,8 @@ func _ready() -> void:
 
 	# Entdeckte Gebäudetypen (HT-193) aus dem Spielstand: der `BuildController`
 	# lädt ihn in seinem eigenen `_ready()`, das je nach Knoten-Reihenfolge nach
-	# dem Aufbau der Bau-Leiste kommt. Aufgeschoben stimmen die Karten sicher.
-	_build_menu.refresh_discovery.call_deferred()
+	# dem Aufbau des Katalogs kommt. Aufgeschoben stimmen die Karten sicher.
+	_build_catalog.refresh_discovery.call_deferred()
 
 	# Offline-Bericht (HT-94) erst am Ende des Frames: der `BuildController` lädt
 	# den Spielstand in seinem eigenen `_ready()`, und je nach Knoten-Reihenfolge
@@ -81,12 +102,25 @@ func _ready() -> void:
 	show_offline_report.call_deferred()
 
 
+# --- Platz für die Schublade (HT-196) --------------------------------------
+
+## Die Schublade belegt gerade `pixels` des rechten Randes. HUD und Kamera
+## bekommen denselben Wert, damit Kopfzeile und Spielfläche im Gleichschritt
+## ausweichen.
+func _on_catalog_inset_changed(pixels: float) -> void:
+	_hud.set_right_inset(pixels)
+	if _camera_rig != null:
+		_camera_rig.set_view_inset(pixels)
+
+
 # --- Unterer Bildschirmrand -------------------------------------------------
 
 func _on_placement_changed(data: BuildingData) -> void:
 	if data != null:
 		_building_panel.close()
-		_build_menu.visible = false
+		# Die Schublade klappt fürs Platzieren ein (HT-197): gebaut wird auf der
+		# vollen Fläche, nicht neben einem offenen Katalog.
+		_build_catalog.close()
 		_placement_bar.show_for(data)
 		# Der Schnellbau-Schalter zeigt beim Öffnen den Zustand, den der
 		# Controller aus den Einstellungen hat – eine Quelle der Wahrheit.
@@ -94,21 +128,16 @@ func _on_placement_changed(data: BuildingData) -> void:
 		return
 
 	_placement_bar.close()
-	_build_menu.clear_selection()
-	_build_menu.visible = true
+	_build_catalog.clear_selection()
 
 
 func _on_selection_changed(building: Building) -> void:
 	if building != null:
-		_build_menu.visible = false
 		_building_panel.show_for(building)
 		return
 
 	_building_panel.close()
 	_context_menu.close()
-	# Nach dem Abwählen kommt die Bau-Leiste zurück – außer der Spieler ist
-	# gerade dabei, ein neues Gebäude zu setzen.
-	_build_menu.visible = _controller.get_placement_data() == null
 
 
 # --- Kontextmenü am Finger (HT-83) ----------------------------------------
@@ -121,7 +150,6 @@ func _on_context_requested(building: Building, screen_position: Vector2) -> void
 	if building == null or building.data == null:
 		return
 	_building_panel.close()
-	_build_menu.visible = false
 	_context_menu.open_for(building.data, screen_position)
 
 
@@ -136,13 +164,12 @@ func _on_context_demolish() -> void:
 
 
 ## Nach einer Kontextmenü-Aktion: Ist noch ein Gebäude ausgewählt (Ausbauen),
-## kommt sein Panel zurück; sonst (Abriss hebt die Auswahl auf) die Bau-Leiste.
+## kommt sein Panel zurück; sonst (Abriss hebt die Auswahl auf) bleibt der untere
+## Rand leer – der Katalog steht seit HT-197 unabhängig davon am rechten Rand.
 func _restore_after_context() -> void:
 	var selected := _controller.get_selected_building()
 	if selected != null:
 		_building_panel.show_for(selected)
-	else:
-		_build_menu.visible = _controller.get_placement_data() == null
 
 
 # --- Weitergereichte Wünsche ------------------------------------------------
