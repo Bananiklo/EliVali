@@ -23,6 +23,9 @@ class_name PopulationRegister
 ##  - Wissens-Modulator (HT-89): der Wissensstand hebt die Zuzugsrate zusätzlich
 ##    über `knowledge_growth_factor()` – sättigend und nie bremsend. Damit
 ##    schließt sich die Kette Bevölkerung → Wissen → Bevölkerung.
+##  - Offline-Zuzug (HT-93): `apply_offline_growth()` holt den Zuzug für eine
+##    Abwesenheit in einem Schritt nach – gleiche Rate, gleicher Helfer, gleicher
+##    Stopp an der Kapazität wie beim Tick.
 ##  - Dieser Manager ist der einzige Schreiber von `GameManager.population`
 ##    (und `GameManager.happiness`) außerhalb von Debug-Werkzeugen und hält
 ##    damit die Invariante `population <= housing_capacity`.
@@ -156,6 +159,8 @@ var growth_multiplier: float = 1.0
 # `int` (Leaderboard-Stat), der Zuzug wächst aber anteilig pro Tick. Die
 # Nachkommastelle wird hier gehalten und nur der abgerundete Wert nach außen
 # geschrieben, damit die Bevölkerung schrittweise statt sprunghaft steigt.
+# Schreibt jemand von außen (Spielstand laden, Debug), zieht
+# `_sync_exact_population()` den Wert nach.
 var _population_exact: float = 0.0
 
 # Summe der `BuildingData.happiness`-Werte aller platzierten Gebäude (HT-E9).
@@ -255,10 +260,24 @@ func _on_tax_rate_changed(_value: float) -> void:
 
 
 func _on_population_changed(_value: int) -> void:
+	# Hat jemand von außen geschrieben (Spielstand laden, Debug-Werkzeug), muss
+	# der exakte Stand mitziehen – sonst rechnet der Zuzugs-Tick vom alten Wert
+	# weiter und macht den geladenen Stand beim nächsten Schritt wieder kaputt.
+	_sync_exact_population()
 	# Auslastung (Bevölkerung / Kapazität) verändert den Wohnraummangel-Malus.
 	_recompute_happiness()
 	# Und die Bevölkerung ist die Basis der Arbeitskräfte (HT-E10).
 	_recompute_workforce()
+
+
+## Zieht `_population_exact` an einen von außen gesetzten Bevölkerungsstand nach.
+## Eigene Schreibvorgänge (`_write_population()`) setzen immer genau
+## `floori(_population_exact)` – weicht der Stand davon ab, kam er von außen.
+## Die Nachkommastelle geht dabei bewusst verloren, sie ist nicht Teil des
+## Spielstands.
+func _sync_exact_population() -> void:
+	if _game_state.population != floori(_population_exact):
+		_population_exact = float(_game_state.population)
 
 
 ## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9). Nur echte
@@ -371,6 +390,28 @@ func _on_growth_tick() -> void:
 		GROWTH_TICK_INTERVAL_SECONDS
 	)
 	_write_population()
+
+
+## Holt den Zuzug für eine Offline-Zeit in einem Schritt nach (HT-93) und gibt
+## die tatsächlich dazugekommenen Einwohner zurück. Nutzt dieselbe Rate und
+## denselben Helfer wie der Tick, nur mit `seconds` statt einem Tick-Intervall
+## und um `efficiency` abgeschwächt – dadurch gelten automatisch alle
+## Modulatoren (Steuer, Zufriedenheit, Wissen) und der Stopp an der
+## Wohnkapazität. Der Aufrufer (SaveManager) bleibt so von der Rechnung frei;
+## dieser Manager bleibt der einzige Schreiber von `GameManager.population`.
+func apply_offline_growth(seconds: float, efficiency: float) -> int:
+	if seconds <= 0.0 or efficiency <= 0.0:
+		return 0
+
+	var before: int = _game_state.population
+	_population_exact = grow_toward(
+		_population_exact,
+		float(housing_capacity),
+		get_growth_rate_per_minute() * efficiency,
+		seconds
+	)
+	_write_population()
+	return _game_state.population - before
 
 
 func _clamp_population_to_capacity() -> void:

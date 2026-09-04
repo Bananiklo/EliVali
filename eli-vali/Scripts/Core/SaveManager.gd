@@ -13,9 +13,17 @@ class_name SaveLedger
 ##     Zufriedenheit, Staatslevel, Steuersatz),
 ##   - jedes platzierte Gebäude (Typ-id, Ursprungszelle, Ausbaustufe),
 ##   - die gekauften Skills (ids),
-##   - die Leaderboard-Bestwerte (HT-86; überleben bewusst auch `new_game()`).
+##   - die Leaderboard-Bestwerte (HT-86; überleben bewusst auch `new_game()`),
+##   - der Zeitpunkt des Speicherns (`saved_at_unix`, HT-92) als Grundlage für
+##     den Offline-Fortschritt.
 ## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
 ## Fach-Manager nach dem Laden von selbst wieder aus dem Grid ab.
+##
+## Offline-Fortschritt (HT-E25): direkt nach dem Wiederaufbau rechnet
+## `_apply_offline_progress()` aus den frisch abgeleiteten Raten und der
+## verstrichenen Realzeit einmalig Geld, Bevölkerung und Wissen hoch. Das
+## Balancing dazu steht gebündelt in `OfflineProgress`; das Ergebnis liegt als
+## Bericht bereit (`get_last_offline_report()`), den die UI beim Start zeigt.
 ##
 ## Der `BuildController` meldet sich beim Start über `register_world()` an und
 ## übernimmt das eigentliche Erzeugen/Entfernen der Gebäude-Knoten – dieser
@@ -49,6 +57,15 @@ var _loading: bool = false
 
 # Timer für den Auto-Save; in `_ready()` erzeugt.
 var _autosave_timer: Timer = null
+
+# Angerechnete Abwesenheit des letzten Ladevorgangs in Sekunden (HT-92), schon
+# geklemmt. 0 ohne Spielstand, nach `new_game()` und bei einem Spielstand ohne
+# Zeitstempel.
+var _last_offline_seconds: float = 0.0
+
+# Ertrag des letzten Ladevorgangs (HT-93) – die Vorlage für den
+# „Während du weg warst"-Bericht. Aufbau siehe `empty_report()`.
+var _last_offline_report: Dictionary = empty_report()
 
 
 func _ready() -> void:
@@ -102,7 +119,11 @@ func save_game() -> bool:
 		return false
 
 	var payload := build_payload(
-		_capture_game_state(), _capture_skills(), _capture_buildings(), _capture_leaderboard()
+		_capture_game_state(),
+		_capture_skills(),
+		_capture_buildings(),
+		_capture_leaderboard(),
+		Time.get_unix_time_from_system()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -160,6 +181,23 @@ func load_game() -> bool:
 	if game.has("state_level"):
 		_game_state().state_level = int(game["state_level"])
 
+	# Bevölkerung ebenfalls erst jetzt: der Wiederaufbau leert das Grid einmal
+	# komplett, die Wohnkapazität fällt dabei auf 0 – und der PopulationManager
+	# hält die Invariante `population <= housing_capacity`, quartiert die eben
+	# geladenen Einwohner also aus. Nach dem Aufbau steht der Wohnraum wieder,
+	# darum wird der gespeicherte Stand hier ein zweites Mal gesetzt.
+	if game.has("population"):
+		_game_state().population = int(game["population"])
+
+	# Offline-Fortschritt (HT-E25) ganz zum Schluss: erst jetzt stehen die
+	# Gebäude wieder und die Fach-Manager haben ihre Raten frisch abgeleitet.
+	_last_offline_seconds = OfflineProgress.offline_seconds(
+		payload_saved_at(payload),
+		Time.get_unix_time_from_system(),
+		OfflineProgress.OFFLINE_SECONDS_CAP
+	)
+	_last_offline_report = _apply_offline_progress(_last_offline_seconds)
+
 	_loading = false
 	return true
 
@@ -174,6 +212,11 @@ func load_game() -> bool:
 func new_game() -> void:
 	_loading = true
 
+	# Ein Neustart hat keine Abwesenheit – sonst würde der Bericht des vorigen
+	# Ladevorgangs weiterhin bereitliegen.
+	_last_offline_seconds = 0.0
+	_last_offline_report = empty_report()
+
 	delete_save()
 	_game_state().reset_state()
 	# Leere Liste: markiert nichts als gekauft und setzt alle Skill-Multiplikatoren
@@ -184,6 +227,64 @@ func new_game() -> void:
 		_world.reset_to_new_game()
 
 	_loading = false
+
+
+# --- Offline-Fortschritt (HT-E25) -------------------------------------------
+
+## Angerechnete Abwesenheit des letzten Ladevorgangs in Sekunden – schon auf
+## `OfflineProgress.OFFLINE_SECONDS_CAP` geklemmt (HT-92). 0 ohne Spielstand,
+## nach `new_game()` und bei einem Spielstand ohne Zeitstempel.
+func get_last_offline_seconds() -> float:
+	return _last_offline_seconds
+
+
+## Der Ertrag des letzten Ladevorgangs als Bericht (`seconds`, `money`,
+## `population`, `knowledge`) – Vorlage fürs „Während du weg warst"-Modal
+## (HT-94). Kopie, damit die UI ihn nicht verändern kann.
+func get_last_offline_report() -> Dictionary:
+	return _last_offline_report.duplicate()
+
+
+## Rechnet den Offline-Ertrag aus den frisch abgeleiteten Raten hoch und
+## schreibt ihn einmalig gut (HT-93). Jede Ressource geht über die reguläre API
+## ihres Fach-Managers, damit die bestehenden Invarianten gelten: Geld über
+## `earn()`, Wissen über `earn_knowledge()`, Bevölkerung über
+## `apply_offline_growth()` (stoppt exakt an der Wohnkapazität).
+##
+## Bewusst **keine** Simulation: Level-Aufstiege, Skill-Käufe und Events werden
+## nicht nachgeholt. Die Staatslevel-Prüfung läuft ohnehin an, weil sie an
+## `money_changed` / `knowledge_changed` / `population_changed` hängt.
+func _apply_offline_progress(seconds: float) -> Dictionary:
+	var report := empty_report()
+	report["seconds"] = seconds
+	if seconds <= 0.0:
+		return report
+
+	var efficiency: float = OfflineProgress.OFFLINE_EFFICIENCY
+
+	var economy := _economy_ledger()
+	if economy != null:
+		var money: float = OfflineProgress.offline_gain(
+			economy.get_total_income_per_minute(), seconds, efficiency
+		)
+		economy.earn(money)
+		report["money"] = money
+
+	var progression := _progression_core()
+	if progression != null:
+		var knowledge: float = OfflineProgress.offline_gain(
+			progression.knowledge_per_minute, seconds, efficiency
+		)
+		progression.earn_knowledge(knowledge)
+		report["knowledge"] = knowledge
+
+	# Die Bevölkerung rechnet der PopulationManager selbst hoch – er ist ihr
+	# einziger Schreiber und hält dabei die Kapazitätsgrenze ein.
+	var population := _population_register()
+	if population != null:
+		report["population"] = population.apply_offline_growth(seconds, efficiency)
+
+	return report
 
 
 # --- Zustand einsammeln ------------------------------------------------------
@@ -250,15 +351,43 @@ func _apply_leaderboard(data: Dictionary) -> void:
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
-## Baut das Spielstand-Dictionary aus seinen vier Teilen.
-static func build_payload(game: Dictionary, skills: Array, buildings: Array, leaderboard: Dictionary) -> Dictionary:
+## Baut das Spielstand-Dictionary aus seinen Teilen. `saved_at_unix` ist der
+## Speicherzeitpunkt als Unix-Zeit in UTC (HT-92) – Grundlage des
+## Offline-Fortschritts. Ein älterer Spielstand ohne diesen Schlüssel bleibt
+## lesbar und liefert beim Laden einfach 0 Sekunden Abwesenheit.
+static func build_payload(
+	game: Dictionary,
+	skills: Array,
+	buildings: Array,
+	leaderboard: Dictionary,
+	saved_at_unix: float
+) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
 		"game": game,
 		"skills": skills,
 		"buildings": buildings,
 		"leaderboard": leaderboard,
+		"saved_at_unix": saved_at_unix,
 	}
+
+
+## Der Speicherzeitpunkt eines Spielstands, 0.0 wenn er fehlt oder kaputt ist
+## (Spielstände vor HT-92). Verträgt sowohl Zahl als auch Zahl-als-Text, weil
+## JSON-Zahlen je nach Schreiber unterschiedlich ankommen können.
+static func payload_saved_at(payload: Dictionary) -> float:
+	var raw: Variant = payload.get("saved_at_unix", 0.0)
+	if raw is float or raw is int:
+		return float(raw)
+	if raw is String:
+		return float(raw) if (raw as String).is_valid_float() else 0.0
+	return 0.0
+
+
+## Leerer Offline-Bericht – zugleich die Beschreibung seines Aufbaus: die
+## angerechnete Abwesenheit in Sekunden plus der Zuwachs je Ressource.
+static func empty_report() -> Dictionary:
+	return {"seconds": 0.0, "money": 0.0, "population": 0, "knowledge": 0.0}
 
 
 ## Spielstand-Dictionary -> hübsch eingerückter JSON-Text.
@@ -299,3 +428,15 @@ func _skill_ledger() -> SkillLedger:
 
 func _leaderboard_ledger() -> LeaderboardLedger:
 	return get_node_or_null("/root/LeaderboardManager") as LeaderboardLedger
+
+
+func _economy_ledger() -> EconomyLedger:
+	return get_node_or_null("/root/EconomyManager") as EconomyLedger
+
+
+func _population_register() -> PopulationRegister:
+	return get_node_or_null("/root/PopulationManager") as PopulationRegister
+
+
+func _progression_core() -> ProgressionCore:
+	return get_node_or_null("/root/ProgressionManager") as ProgressionCore
