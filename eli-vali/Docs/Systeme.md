@@ -1042,6 +1042,11 @@ Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
   Core-Loops sind zu: Wissen → Zuzug (HT-89), Bevölkerung → Wissensrate (HT-90),
   Nachbarschaft → Einkommen (HT-91). Alle drei als reine, getestete Helfer mit
   benannten Balancing-Konstanten.
+- **Offline-Fortschritt (HT-E25):** umgesetzt – siehe Abschnitt
+  „Offline-Fortschritt & Rückkehr-Bericht" unter „Spielstand & Pause".
+  Zeitstempel im Spielstand, Hochrechnung der drei Raten mit Deckel und
+  Wirkungsgrad, „Während du weg warst"-Modal und das Balancing gebündelt in
+  `OfflineProgress`.
 - **Upgrades (HT-E16):** umgesetzt – siehe Abschnitt „Gebäude-Upgrades (HT-E16)"
   unter der Säule „Bauen". Upgrade-Aktion (Taste U), datengetriebene
   Stat-Skalierung über die `get_*`-Getter, sichtbarer Modell-/Größenwechsel und
@@ -1438,7 +1443,9 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     Speichern trifft nur die Zwischendatei, der letzte gültige Stand bleibt heil.
   - Gespeichert: die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung,
     Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
-    Ursprungszelle, Ausbaustufe), die gekauften Skill-ids. Alles Abgeleitete
+    Ursprungszelle, Ausbaustufe), die gekauften Skill-ids, die
+    Leaderboard-Bestwerte und seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
+    UTC, Grundlage des Offline-Fortschritts). Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
   - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
@@ -1452,8 +1459,16 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     Auto-Save oder Beenden-Signal mitten im Laden/Neustart schreiben; ohne
     registrierte Welt (`_world == null`) passiert ohnehin nichts.
   - Lade-Reihenfolge: erst die Ressourcen (`_apply_game_state`), dann die Skills
-    (`_apply_skills`), dann der Gebäude-Aufbau, zuletzt `state_level` hart gesetzt
-    (der Aufbau kann es über die Rathaus-Stufe nur anheben, HT-51).
+    (`_apply_skills`), dann der Gebäude-Aufbau, danach `state_level` **und**
+    `population` hart gesetzt, zuletzt der Offline-Fortschritt (HT-E25).
+    - `state_level`: der Aufbau kann es über die Rathaus-Stufe nur anheben, ein
+      erreichtes Level bleibt aber erhalten (HT-51).
+    - `population`: der Wiederaufbau leert das Grid einmal komplett, die
+      Wohnkapazität fällt dabei auf 0 – und der PopulationManager hält die
+      Invariante `population <= housing_capacity`, quartiert die eben geladenen
+      Einwohner also aus. Nach dem Aufbau steht der Wohnraum wieder, darum wird
+      der gespeicherte Stand ein zweites Mal gesetzt.
+    - Offline-Ertrag ganz am Ende, weil er die frisch abgeleiteten Raten braucht.
   - **`new_game()`** (HT-80) – `delete_save()` + `GameState.reset_state()` +
     `_apply_skills([])` (Multiplikatoren zurück auf 1.0) +
     `BuildController.reset_to_new_game()`. Danach ist der Zustand identisch zu
@@ -1495,6 +1510,87 @@ Tests: `SaveManagerTest` (reine Serialisierung) und `SaveRoundTripTest`
 Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart).
 
 Kein Balancing-Anspruch – reines Infrastruktur-Feature.
+
+### Offline-Fortschritt & Rückkehr-Bericht (Epic HT-E25)
+
+Das Spiel läuft über zeitbasierte Ticks und speichert automatisch – also lässt
+sich der Fortschritt für die Zeit nachrechnen, in der es geschlossen war. Ziel
+ist ein Wiederkehr-Anreiz, **ohne** dass eine Pause bestraft wird: wer
+zurückkommt, findet Fortschritt vor, wer durchspielt, bleibt trotzdem im Vorteil
+(Wirkungsgrad < 1).
+
+Bewusst **keine Simulation**: Events, Level-Aufstiege und Skill-Käufe werden
+nicht nachgeholt, nur die drei laufenden Raten hochgerechnet.
+
+- **`OfflineProgress`** (`Scripts/Core/OfflineProgress.gd`, `extends RefCounted`,
+  kein Autoload) – Balancing **und** reine Rechnung an einer Stelle (HT-95,
+  Muster wie `UiFormat`). Die drei Werte lassen sich anpassen, ohne dass
+  irgendeine Logik mitgeändert werden muss:
+  - **`OFFLINE_SECONDS_CAP`** (8 h) – Obergrenze der angerechneten Abwesenheit.
+    Eine Woche Pause soll keinen Staat verschenken, eine Nacht soll sich lohnen.
+    Wirkt zugleich als Schutz gegen eine grob verstellte Systemuhr.
+  - **`OFFLINE_EFFICIENCY`** (0.5) – der Staat läuft ohne Aufsicht mit halber
+    Kraft weiter.
+  - **`OFFLINE_REPORT_MIN_SECONDS`** (60 s) – erst ab hier erscheint der
+    Bericht. Darunter bleibt der Start still, der Ertrag wird trotzdem gebucht.
+  - Reine Helfer (in `SaveManagerTest` getestet): `offline_seconds(saved_at, now,
+    cap)` (kein Zeitstempel → 0, zurückgestellte Uhr → 0, über dem Cap →
+    geklemmt), `offline_gain(rate_per_minute, seconds, efficiency)` (nie
+    negativ), `should_report(seconds, money, population, knowledge)`.
+- **`SaveManager`** (HT-92/HT-93):
+  - `saved_at_unix` im Spielstand, bei jedem Speichern aus
+    `Time.get_unix_time_from_system()`. `payload_saved_at(payload)` liest ihn
+    verträglich (Zahl, Text oder gar nicht → 0), darum bleibt ein Spielstand von
+    **vor** HT-92 lesbar und liefert einfach 0 Sekunden Abwesenheit –
+    `SAVE_VERSION` musste nicht hoch.
+  - `get_last_offline_seconds()` und `get_last_offline_report()` (Kopie von
+    `{seconds, money, population, knowledge}`). Beide sind nach `new_game()`
+    wieder leer.
+  - `_apply_offline_progress(seconds)` bucht den Ertrag **über die reguläre API**
+    der Fach-Manager, damit alle bestehenden Invarianten gelten:
+    `EconomyManager.earn()`, `ProgressionManager.earn_knowledge()` und
+    `PopulationManager.apply_offline_growth()`.
+- **`PopulationManager.apply_offline_growth(seconds, efficiency)`** – holt den
+  Zuzug in einem Schritt nach und liefert die dazugekommenen Einwohner. Nutzt
+  dieselbe Rate und denselben `grow_toward()`-Helfer wie der Tick, nur mit
+  `seconds` statt dem Tick-Intervall. Dadurch gelten automatisch **alle**
+  Modulatoren (Steuer HT-E8, Zufriedenheit HT-E9, Wissen HT-89) und der Zuzug
+  stoppt exakt an der Wohnkapazität – kein Überlauf.
+- **`PopulationManager._sync_exact_population()`** – zieht den intern gehaltenen
+  `_population_exact` an einen von außen gesetzten Stand nach (Spielstand laden,
+  Debug-Werkzeug). Eigene Schreibvorgänge setzen immer genau
+  `floori(_population_exact)`; weicht der Stand davon ab, kam er von außen. Ohne
+  diesen Abgleich rechnete der Zuzug vom internen Altstand weiter und machte die
+  geladene Bevölkerung beim nächsten Schritt wieder kaputt.
+- **`OfflineReport`** (`Scenes/UI/OfflineReport.tscn` +
+  `Scripts/UI/OfflineReport.gd`, `class_name OfflineReportPanel`, HT-94) – Modal
+  im Stil von Steuer- und Leaderboard-Panel, code-gebaut aus `UiBuild`/`UiTokens`:
+  Titel „Während du weg warst", die Dauer als Wert rechts und eine `stat_row` je
+  Ressource (`UiFormat.compact_signed`, Positiv-Farbe). Ebene **30** – über HUD
+  und Panels (10/11), unter Skill-Tree (50), Pause-Menü (80) und Toasts (100):
+  eine Startmeldung darf sich nicht über eine bewusst geöffnete Fläche legen.
+  - `maybe_show(report)` prüft die Schwelle selbst (`should_report`) und meldet
+    zurück, ob es aufgegangen ist – der Aufrufer muss das Balancing nicht kennen.
+  - Schließt über **Weiter** (`primary_button` in `TOUCH_MIN`-Höhe), einen Tipp
+    auf die abdunkelnde Fläche oder **Escape** (`set_input_as_handled()`, damit
+    derselbe Druck nicht zusätzlich das Pause-Menü aufmacht).
+- **`GameUi.show_offline_report()`** – fragt den `SaveManager` und übergibt dem
+  Modal. Der Aufruf ist in `_ready()` per `call_deferred()` aufgeschoben, weil der
+  `BuildController` den Spielstand in seinem **eigenen** `_ready()` lädt und die
+  Knoten-Reihenfolge das sonst entscheiden würde.
+- **`UiFormat.duration(seconds)`** – grobe Dauer: „45 s", „12 min", „3 h 12 min",
+  „2 d 5 h". Die kleinste Einheit fällt weg, sobald eine größere da ist.
+
+Tests: `OfflineProgressTest` fährt die echte `World.tscn` samt Autoloads, baut
+einen kleinen Staat, speichert, **datiert den Spielstand von Hand zurück** und
+lädt ihn wieder – nur so lässt sich eine Abwesenheit prüfen, ohne im Test
+wirklich zu warten. Geprüft werden die erkannte Zeit, der Ertrag je Ressource,
+der Stopp an der Wohnkapazität, die Kette bis ins Modal und die Deckelung eines
+100 Tage alten Spielstands. Die Schwellenlogik und das Öffnen/Schließen des
+Modals deckt zusätzlich `GameUiTest` ab.
+
+Verifikationsscreenshot: `Docs/Screenshots/HT-94/offline_report_1280x720.png`
+(echter Spielstart mit einem um 3 h 12 min zurückdatierten Spielstand).
 
 ## Debug
 
@@ -1617,7 +1713,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   je nach Kassenlage, Ausbau über denselben Pfad wie Taste U, Rathaus ohne
   Abriss-Button) sowie Steuer-Panel, Skill-Tree, das Leaderboard-Panel (Zeile
   je Kategorie zeigt aktuellen Wert und Bestwert, ein neuer Bestwert meldet
-  sich per Toast, HT-88), die Toast-Stapelung und dass HUD, Bau-Leiste,
+  sich per Toast, HT-88), den Offline-Bericht (bleibt unter der Schwelle und
+  ohne Ertrag still, zeigt oberhalb Dauer und alle drei Zuwächse, „Weiter"
+  schließt, HT-94), die Toast-Stapelung und dass HUD, Bau-Leiste,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
@@ -1625,9 +1723,22 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/SaveManagerTest.gd` – Spielstand-Serialisierung (HT-E20): der
   JSON-Roundtrip eines kompletten Spielstands (Werte, Skills, Gebäude, seit
   HT-86 auch die Leaderboard-Bestwerte bleiben erhalten), abweisende Behandlung
-  von kaputtem/leerem Text und JSON-Arrays, die fünf Payload-Schlüssel, der
+  von kaputtem/leerem Text und JSON-Arrays, die sechs Payload-Schlüssel, der
   Gebäude-Eintrag hin und zurück (`building_entry` / `entry_origin`) und
-  `entry_origin` an fehlenden/zu kurzen Zell-Werten.
+  `entry_origin` an fehlenden/zu kurzen Zell-Werten. Dazu die reine
+  Offline-Rechnung (HT-E25): `payload_saved_at` an Zahl/Text/fehlendem Wert,
+  `offline_seconds` (zurückgestellte Uhr, Deckelung), `offline_gain` und die
+  Berichtsschwelle `should_report`.
+- `Tests/OfflineProgressTest.gd` – Offline-Fortschritt gegen die echte
+  `World.tscn` samt Autoloads (HT-E25 / HT-92 + HT-93): baut Wohnraum, Büro und
+  Schule, speichert, **datiert den Spielstand von Hand zurück** und lädt ihn
+  wieder – nur so lässt sich eine Abwesenheit prüfen, ohne im Test zu warten.
+  Geprüft werden die erkannte Zeit, dass Geld/Bevölkerung/Wissen um genau den
+  gemeldeten Betrag steigen, dass die gespeicherte Bevölkerung den Wiederaufbau
+  übersteht und der Zuzug exakt an der Wohnkapazität stoppt, dass ein von außen
+  gesetzter Bevölkerungsstand einen Offline-Schritt übersteht
+  (`_sync_exact_population`), dass der Bericht bis ins Modal durchkommt und dass
+  ein 100 Tage alter Spielstand auf `OFFLINE_SECONDS_CAP` geklemmt wird.
 - `Tests/LeaderboardTest.gd` – die reinen Leaderboard-Helfer (HT-86/HT-87,
   Epic HT-E23): `is_new_record` (höherer Wert = Rekord, Gleichstand/niedrigerer
   Wert nicht), `updated_best` (steigt auf den höheren Wert, fällt nie unter den
