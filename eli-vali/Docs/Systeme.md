@@ -824,7 +824,8 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
   `cost_knowledge`, `cost_money`, `effect_type` (freier `StringName`-Schlüssel
   statt Enum, z. B. `&"income_multiplier"`), `effect_value`,
   `requires: Array[StringName]` (Voraussetzungs-ids, leer = keine – erlaubt
-  Skill-Ketten und -Bäume).
+  Skill-Ketten und -Bäume). Ab HT-E36 dazu `branch`, `sort_order`, `excludes`
+  und `research_time` (siehe „Skill-Tree-Ausbau").
 - **`SkillManager`** (Autoload, `Scripts/Progression/SkillManager.gd`,
   `class_name SkillLedger`) – Fach-Manager der Skill-Käufe. Klassenname bewusst
   abweichend vom Autoload-Namen (Muster wie `GameState`/`GameManager`).
@@ -832,7 +833,8 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
     `BuildingCatalog`): `get_all()`, `get_data(id)`, `reload()`.
   - **Status-API** fürs UI: `is_purchased(id)`, `requirements_met(id)`,
     `can_afford(id)`, `can_purchase(id)`, `get_status(id) -> Status`
-    (`LOCKED` / `PURCHASABLE` / `PURCHASED`).
+    (`LOCKED` / `BLOCKED` / `PURCHASABLE` / `RESEARCHING` / `PURCHASED` – die
+    beiden mittleren kommen aus HT-E36).
   - **`purchase(id) -> bool`** – prüft `can_purchase`, zieht `cost_knowledge`
     über `ProgressionManager.spend_knowledge()` und `cost_money` über
     `EconomyManager.spend()` ab (bucht das Wissen zurück, falls der
@@ -851,10 +853,10 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
   (je 1.0 = kein Bonus, einziger Schreiber `SkillManager`), gehen direkt in
   `_recompute_income()`, `_recompute_knowledge_per_minute()` bzw.
   `get_growth_rate_per_minute()` ein – der Effekt wirkt dadurch sofort messbar.
-- **`Data/Skills/*.tres`** – 3 Einstiegs-Skills, je einer pro Ast:
+- **`Data/Skills/*.tres`** – die drei Einstiegs-Skills, je einer pro Ast:
   `ResearchBasics` (+10 % Wissen, 50 Wissen), `TradeEfficiency` (+5 %
   Einkommen, 30 Wissen + 200 Geld), `CommunityWelcome` (+10 % Zuzug, 30 Wissen
-  + 100 Geld). Alle ohne Voraussetzung.
+  + 100 Geld). Alle ohne Voraussetzung; darüber baut HT-E36 auf.
 - **`SkillTree`** (Autoload, `Scenes/UI/SkillTree.tscn` +
   `Scripts/UI/SkillTree.gd`, `extends CanvasLayer`) – Vollbild-Overlay mit einer
   Karte je Skill (Name, Beschreibung, Wirkung, Kosten, Status); der
@@ -864,6 +866,129 @@ umwandeln – der Langzeit-Grund, weiterzuspielen.
 
 Kein Balancing-Anspruch: Kosten und Effekt-Werte der drei Skills sind
 Platzhalter.
+
+### Skill-Tree-Ausbau: Äste & exklusive Pfade (Epic HT-E36)
+
+Aus den drei Einstiegs-Skills wird ein echter Baum: 15 Skills in vier Ästen,
+mehrere Stufen tief, mit einer nicht rückgängig machbaren Weichenstellung und
+Forschungsprojekten, die Zeit brauchen. Das ist der Langzeit-Grund
+weiterzuspielen – und die erste Stelle, an der der Spieler etwas **ausschließt**,
+statt nur zu sammeln.
+
+#### Äste & Tiefe (HT-140)
+
+- **`SkillData.branch`** – freier `StringName`-Schlüssel für den Ast
+  (`&"knowledge"`, `&"economy"`, `&"population"`, `&"state"`). Die **Tiefe**
+  steht dagegen nirgends in den Daten: `SkillLedger.depth_of()` leitet sie aus
+  `requires` ab (0 ohne Voraussetzung, sonst eine Stufe hinter der tiefsten).
+  Ein Zyklus in fehlerhaften Daten endet dort in 0 statt in einer
+  Endlosschleife.
+- **`SkillData.sort_order`** und **`SkillLedger.BRANCH_ORDER`** – Anzeige- und
+  Layout-Reihenfolge. Nötig, weil die Ordner-Reihenfolge nicht garantiert ist:
+  ohne beides könnten zwei Skills derselben Tiefe bei jedem Start die Plätze
+  tauschen. Die Ast-Reihenfolge steht bewusst im Manager und nicht als Zahl in
+  jeder `.tres` – sie ist eine Eigenschaft des Baums, nicht des Skills.
+- **`Data/Skills/*.tres`** – 15 Skills:
+  - **Wissen** (4): Grundlagenforschung → Wissenschaftliche Methode →
+    Öffentliche Bibliotheken → Forschungsinstitut.
+  - **Wirtschaft** (6): Handelsabkommen → Logistiknetz → **Schwerindustrie |
+    Ökologische Wende** → Börsenplatz bzw. Kreislaufwirtschaft.
+  - **Bevölkerung** (4): Willkommenskultur → Gesundheitsreform → Stadtplanung →
+    Einwanderungsbehörde (braucht zusätzlich Grundlagenforschung – eine Kette
+    über Ast-Grenzen hinweg).
+  - **Staat** (1): Verfassungsreform als Kapstein, braucht Forschungsinstitut
+    **und** Einwanderungsbehörde.
+- Ein noch laufendes Forschungsprojekt zählt **nicht** als Voraussetzung – erst
+  der fertige Effekt schaltet die nächste Stufe frei.
+
+#### Exklusive Äste (HT-141)
+
+- **`SkillData.excludes: Array[StringName]`** – der Kauf sperrt die genannten
+  Skills dauerhaft. Beispiel: Schwerindustrie (+25 % Einkommen) gegen
+  Ökologische Wende (+25 % Zuzug) – beide hängen an derselben Voraussetzung und
+  wirken auf **verschiedene** Ziele, die Wahl macht also einen Unterschied.
+- **`SkillLedger.blocked_by(id, by_id, committed)`** – reiner Helfer, prüft die
+  Beziehung in **beide** Richtungen („ein entschiedener Skill nennt mich" und
+  „ich nenne einen entschiedenen"). Deshalb muss eine Weiche nur auf **einer**
+  Seite in den Daten stehen; eine asymmetrisch gepflegte Regel kann nicht
+  entstehen. Ein bereits entschiedener Skill sperrt sich nicht selbst.
+- **„Entschieden" heißt gekauft *oder* laufend** (`_committed()`): ein laufendes
+  Projekt ist bezahlt, seine Weiche ist gestellt.
+- Erzwungen wird die Sperre in `can_purchase()` **und** in
+  `restore_purchased()`: ein von Hand bearbeiteter Spielstand mit beiden Seiten
+  bekommt nicht beide Effekte – der zuerst genannte gilt, der zweite wird mit
+  Warnung übersprungen.
+- Was hinter einer gesperrten Seite hängt, bleibt damit automatisch
+  unerreichbar (die Voraussetzung ist nie erfüllbar).
+
+#### Forschungsprojekte mit Laufzeit (HT-142)
+
+- **`SkillData.research_time`** (Sekunden, 0 = sofort) – darüber wird aus dem
+  Kauf ein Projekt: die Kosten sind sofort weg, der Effekt greift erst nach
+  Ablauf. Fünf Skills tief im Baum tragen eine Laufzeit (5–10 min); Wartezeit
+  ist bewusst eine Spätspiel-Mechanik.
+- Gemerkt wird der **absolute** Fertigstellungs-Zeitpunkt (Unix-Zeit), nicht die
+  Restzeit. Dadurch läuft ein Projekt weiter, während das Spiel geschlossen ist
+  – der Offline-Fortschritt (HT-92) muss dafür nichts nachrechnen, und ein
+  Spielstand, dessen Zeitpunkt beim Laden vorbei ist, ist sofort fertig.
+- API: `is_researching(id)`, `research_remaining_seconds(id)`,
+  `research_progress(id)`, `complete_due_research()`, Signal
+  `research_started(id)`. Ein `Timer` (`RESEARCH_TICK_SECONDS`) prüft laufend
+  auf Fertigstellung; der Takt bestimmt nur, wie schnell sie auffällt, nicht
+  **ob** sie eintritt.
+- Fertigstellung feuert `skill_purchased(id)` wie ein normaler Kauf und meldet
+  sich per `Toast.show_research_done()` in der Ereignis-Form.
+- **Spielstand:** neuer Payload-Schlüssel `research` (id →
+  Fertigstellungs-Zeitpunkt) über `capture_research()` /
+  `restore_research(data)`. `restore_purchased()` leert auch die laufenden
+  Projekte – die Reihenfolge im `SaveManager` ist deshalb erst `_apply_skills()`,
+  dann `_apply_research()`. Reiner Helfer:
+  `progress_from_remaining(remaining, total)`.
+
+#### Baum-Layout (HT-143)
+
+- **`SkillLedger.layout_slots(skills, by_id)`** – reiner Helfer, liefert je
+  Skill `Vector2i(spalte, zeile)`: Spalte = Tiefe, Zeile = Bahn. Jeder Ast
+  bekommt einen eigenen Block untereinander, und innerhalb eines Astes stapeln
+  sich Skills derselben Tiefe (genau die beiden Seiten einer Weiche). Damit ist
+  die Layout-Rechnung ohne Szene testbar; `get_layout_slots()` ist der bequeme
+  Zugriff mit dem eigenen Katalog.
+- **`SkillTreeUI`** setzt die Karten auf ihre Rasterplätze statt in einen
+  `HFlowContainer`. Die Zeilenhöhe kommt aus der höchsten Karte, ermittelt in
+  einem aufgeschobenen `_layout_cards()` – vorher kennen die Karten ihre
+  Mindesthöhe nicht.
+- **`SkillTreeEdges`** (`Scripts/UI/SkillTreeEdges.gd`, `extends Control`) –
+  reine Zeichenfläche unter den Karten. Sie kennt keine Skills, nur fertige
+  Segmente: Voraussetzungs-Kanten rechtwinklig in gedämpfter Textfarbe,
+  Ausschluss-Kanten als Klammer in der Negativ-Farbe (ohne Pfeil – die
+  Beziehung hat keine Richtung).
+- **Pan & Zoom:** Pan über den `ScrollContainer` (zieht auf dem Handy mit dem
+  Finger mit), Zoom über zwei Buttons in Touch-Größe im Kopf plus Strg + Mausrad
+  am Desktop. `set_zoom()` / `get_zoom()` klemmen auf `[MIN_ZOOM, MAX_ZOOM]`.
+  - **Knoten-Reihenfolge zählt:** die skalierte Ebene (`ZoomRoot`) hängt
+    absichtlich **nicht** direkt im `ScrollContainer`, sondern in einem
+    einfachen `Control` (`TreeSizer`). Ein `Container` setzt Rotation und
+    Skalierung seiner direkten Kinder bei jedem Layout-Durchlauf zurück – der
+    Zoom wäre sonst im nächsten Frame wieder weg. `TreeSizer` meldet über seine
+    Mindestgröße zugleich die Größe des Scrollbereichs (Baumgröße × Zoom).
+- **`SkillCard`** zeigt die neuen Zustände: „Ausgeschlossen" mit rotem Schloss
+  und dem Gegen-Skill im Klartext (endgültig, darum Negativ-Farbe) sowie
+  „Läuft …" mit Fortschrittsbalken und Restzeit (`UiFormat.duration`).
+
+Tests: `SkillManagerTest` (Katalog, Äste und Reihenfolge, Ketten über
+Ast-Grenzen, die Weiche, die Projekte, das Raster des echten Baums; dazu die
+reinen Helfer `blocked_by`, `depth_of`, `progress_from_remaining`,
+`branch_rank`, `layout_slots`). `SkillResearchTest` fährt die echte
+`World.tscn`: Kette von unten nach oben kaufen, abgebuchte Kosten und gesetzte
+Multiplikatoren, die Weiche stellen und die Gegenseite gegen `purchase()`
+verteidigen, ein Projekt starten und es über einen zurückdatierten Spielstand
+fertig werden lassen. `GameUiTest` deckt Rasterplätze, Überlappungsfreiheit,
+Kanten, Zoom-Klemmung und die beiden neuen Kartenzustände ab.
+
+Verifikationsscreenshot: `Docs/Screenshots/HT-143/skill_tree_1280x720.png`.
+
+Kein Balancing-Anspruch: Kosten, Effekt-Werte und Laufzeiten aller 15 Skills
+sind Platzhalter in den `.tres`.
 
 ### Staatskapazität (HT-E13)
 
@@ -1147,9 +1272,11 @@ Platzhalter in den `.tres`.
 - **Rathaus (HT-E17):** umgesetzt – siehe Abschnitt „Rathaus (HT-E17)" unter der
   Säule „Bauen". Einzigartiges 2×2-Startgebäude mit Modell, liefert die
   Staatskapazität, ausbaubar über HT-E16.
-- **Skill-Tree (HT-E12):** umgesetzt – siehe Abschnitt „Skill-Tree (HT-E12)".
-  Drei Einstiegs-Skills sind spielbar; weitere Äste/Ketten nutzen das bereits
-  vorbereitete `requires`-Feld.
+- **Skill-Tree (HT-E12 / HT-E36):** umgesetzt – siehe „Skill-Tree (HT-E12)" und
+  „Skill-Tree-Ausbau: Äste & exklusive Pfade (Epic HT-E36)". Aus den drei
+  Einstiegs-Skills ist ein Baum mit 15 Skills in vier Ästen geworden, samt
+  exklusiver Weiche, Forschungsprojekten mit Laufzeit und einem echten
+  Baum-Layout mit gezeichneten Kanten.
 - **Datengetriebene Gebäude-Level-Tabellen (HT-E19):** umgesetzt – siehe
   Abschnitt „Datengetriebene Gebäude-Level-Tabellen (HT-E19)" unter der Säule
   „Bauen". `BuildingLevelData` + `BuildingData.levels` lösen die
@@ -1460,23 +1587,30 @@ Balancing-Konstanten zu stehen.
 **`Scenes/UI/SkillTree.tscn`** + **`Scripts/UI/SkillTree.gd`**
 (`class_name SkillTreeUI`, Autoload) – löst die Liste aus HT-43 ab: ein
 Vollbild-Overlay auf eigener Fläche (`SheetPanel`) mit Kopfzeile (Wissens- und
-Geldstand) und einem `HFlowContainer`, der die Karten in so viele Spalten
-umbricht, wie auf den Bildschirm passen. Öffnen über den HUD-Button oder F4,
-schließen über Kreuz, Escape oder einen Tipp daneben. Startet **geschlossen**.
+Geldstand). Öffnen über den HUD-Button oder F4, schließen über Kreuz, Escape
+oder einen Tipp daneben. Startet **geschlossen**.
+
+Seit HT-143 kein `HFlowContainer` mehr, sondern ein **Baum-Layout** mit
+gezeichneten Kanten, Pan und Zoom – Details im Abschnitt „Skill-Tree-Ausbau"
+unter der Säule „Wissen".
 
 **`Scenes/UI/SkillCard.tscn`** + **`Scripts/UI/SkillCard.gd`**
 (`class_name SkillCard`) – Name, Beschreibung, Wirkung (`UiFormat.skill_effect`),
-Kosten als Kacheln und der Kaufen-Button. Vier unterscheidbare Zustände:
+Kosten als Kacheln und der Kaufen-Button. Unterscheidbare Zustände:
 
 | Zustand | Darstellung |
 | --- | --- |
 | gekauft | Haken, Akzent-Rahmen, Button aus |
+| läuft (HT-142) | Akzent-Rahmen, Fortschrittsbalken + „Läuft noch …", Button „Läuft …" |
+| ausgeschlossen (HT-141) | rotes Schloss + „Ausgeschlossen durch: …", Button „Ausgeschlossen" |
 | gesperrt (`requirements_met == false`) | Schloss + „Benötigt: …" |
 | zu teuer | die fehlende Ressource steht rot |
 | kaufbar | Button aktiv |
 
 Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
-`skill_purchased`, `money_changed` und `knowledge_changed` neu.
+`skill_purchased`, `research_started`, `money_changed` und `knowledge_changed`
+neu – und für den Fortschrittsbalken zusätzlich in einem langsamen Timer-Takt,
+solange wirklich ein Projekt läuft (eine laufende Zeit feuert kein Signal).
 
 ### Meldungen (HT-71)
 
@@ -1485,10 +1619,13 @@ Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 - **Meldung** (`show_message`) – schmale Pille unten mittig über der Bau-Leiste.
   Mehrere Meldungen **stapeln** sich nach oben (`MAX_MESSAGES = 3`, die älteste
   weicht) statt sich zu überschreiben wie im Provisorium aus HT-E6.
-- **Aufstieg** (`show_level_up(level, name)`) – größere Karte oben mittig mit
-  Akzent-Rahmen und `LEVEL_UP_SECONDS = 4` s Standzeit; der `ProgressionManager`
-  ruft sie beim Staatslevel-Aufstieg (HT-E15). Ein Aufstieg ist ein Ereignis und
-  keine Randnotiz.
+- **Ereignis** – größere Karte oben mittig mit Akzent-Rahmen und
+  `LEVEL_UP_SECONDS = 4` s Standzeit. Es steht immer nur **eine**; zwei
+  gleichzeitig wären keine Ereignisse mehr. Drei Anlässe teilen sich dieselbe
+  Karte (`_show_event`):
+  - `show_level_up(level, name)` – Staatslevel-Aufstieg (HT-E15).
+  - `show_achievement(name, reward)` – freigeschalteter Erfolg (HT-146).
+  - `show_research_done(name, effect)` – fertiges Forschungsprojekt (HT-142).
 
 Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
 Spiel-UI, unter dem DebugOverlay.
@@ -1537,7 +1674,8 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
     Ursprungszelle, Ausbaustufe), die gekauften Skill-ids, die
     Leaderboard-Bestwerte, seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
-    UTC, Grundlage des Offline-Fortschritts) und seit HT-145 die
+    UTC, Grundlage des Offline-Fortschritts), seit HT-142 die laufenden
+    Forschungsprojekte (id → Fertigstellungs-Zeitpunkt) und seit HT-145 die
     freigeschalteten Erfolge. Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
@@ -1782,11 +1920,29 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Bedingungsprüfung (`level_requirements_met`) mit jeder Teil-Bedingung einzeln,
   der stufenweise Aufstieg (`highest_reached_level`) inkl. Lücke und
   `level_data_for`.
-- `Tests/SkillManagerTest.gd` – Vollständigkeit der 3 Basis-Skills,
-  Rollen-Plausibilität der Werte (passender `effect_type` je Ast, positiver
-  Effekt, Wissenskosten, keine Voraussetzung), Verhalten bei unbekannter `id`
-  sowie die reine Voraussetzungs-Prüfung (`prerequisites_met`) inkl.
-  Skill-Ketten (HT-E12).
+- `Tests/SkillManagerTest.gd` – Skill-Katalog und Baum (HT-E12, Epic HT-E36).
+  Teil 1 gegen die echten `.tres`: Vollzähligkeit der 15 Skills,
+  Rollen-Plausibilität (bekannter `effect_type`, positiver Effekt,
+  Wissenskosten, Name und Beschreibung), Äste und die von der Ordner-Reihenfolge
+  **unabhängige** Anzeige-Reihenfolge, je genau ein Einstiegs-Skill pro
+  Säulen-Ast, zusammenhängende Ketten über Ast-Grenzen samt Mindesttiefe, die
+  exklusive Weiche (nur einseitig deklariert, gleiche Voraussetzung,
+  verschiedene Ziele, kein Selbst- oder Ins-Leere-Ausschluss), die
+  Forschungsprojekte (nur tief im Baum, Einstieg wirkt sofort), unbekannte `id`
+  und das Raster des echten Baums (ein Platz je Skill, Spalte = Tiefe, Weiche
+  gestapelt, Äste ohne gemeinsame Zeile). Teil 2 die reinen Helfer:
+  `prerequisites_met`, `blocked_by` (beide Richtungen, Selbstsperre,
+  unbeteiligte und unbekannte ids), `depth_of` (inkl. mehrerer
+  Voraussetzungen und eines Zyklus), `progress_from_remaining`, `branch_rank`.
+- `Tests/SkillResearchTest.gd` – Kauf-API, exklusive Äste und
+  Forschungsprojekte gegen die echte `World.tscn` (HT-141 + HT-142): eine Kette
+  lässt sich nur von unten nach oben kaufen, der Kauf bucht die Kosten ab und
+  summiert die Multiplikatoren, die gestellte Weiche sperrt die Gegenseite
+  (auch gegen einen direkten `purchase()`) und macht alles dahinter
+  unerreichbar, ein Projekt ist sofort bezahlt aber noch nicht wirksam – und
+  wird über einen **zurückdatierten Fertigstellungs-Zeitpunkt im Spielstand**
+  fertig, was zugleich die Offline-Tauglichkeit prüft. Zuletzt: Weiche und
+  Projekt-Effekt überstehen den Spielstand.
 - `Tests/BuildingUpgradeTest.gd` – Gebäude-Upgrades (HT-E16): die lineare
   Level-Kurve (`scaled_by_level`) inkl. Rändern, der wachsende Upgrade-Preis
   (`get_next_upgrade_cost`), die Ausbau-Sperre (`can_upgrade`) bei fehlendem
@@ -1809,7 +1965,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   „Bauen", Bestätigen bucht ab und belegt die Zelle, Modus bleibt aktiv,
   Abbrechen räumt auf), das Gebäude-Panel (nur belegte Kennwerte, Ausbau-Button
   je nach Kassenlage, Ausbau über denselben Pfad wie Taste U, Rathaus ohne
-  Abriss-Button) sowie Steuer-Panel, Skill-Tree, das Leaderboard-Panel (Zeile
+  Abriss-Button) sowie Steuer-Panel, der Skill-Tree (Karten-Zustände und Kauf;
+  seit HT-143 dazu die Rasterplätze, Überlappungsfreiheit, die Kanten-Fläche,
+  die Zoom-Klemmung samt Buttons und die Knoten-Reihenfolge der Zoom-Ebene,
+  „Ausgeschlossen durch: …" und der Balken eines laufenden Projekts), das
+  Leaderboard-Panel (Zeile
   je Kategorie zeigt aktuellen Wert und Bestwert, ein neuer Bestwert meldet
   sich per Toast, HT-88), den Offline-Bericht (bleibt unter der Schwelle und
   ohne Ertrag still, zeigt oberhalb Dauer und alle drei Zuwächse, „Weiter"
