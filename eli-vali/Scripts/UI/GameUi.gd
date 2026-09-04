@@ -4,7 +4,8 @@ class_name GameUi
 ##
 ## Eine einzige Stelle, an der HUD (HT-62/63), Bau-Leiste (HT-64),
 ## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69),
-## Leaderboard-Panel (HT-88) und der Offline-Bericht (HT-94) zusammenkommen und
+## Leaderboard-Panel (HT-88), der Offline-Bericht (HT-94) und das Erfolge-Panel
+## (HT-146) zusammenkommen und
 ## mit dem `BuildController` verbunden werden. Die Panels
 ## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
 ##
@@ -28,6 +29,7 @@ class_name GameUi
 @onready var _context_menu: BuildContextMenu = $ContextMenu
 @onready var _leaderboard_panel: LeaderboardPanel = $LeaderboardPanel
 @onready var _offline_report: OfflineReportPanel = $OfflineReport
+@onready var _achievement_panel: AchievementPanel = $AchievementPanel
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -39,6 +41,7 @@ func _ready() -> void:
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
+	_hud.achievements_pressed.connect(_achievement_panel.toggle)
 
 	_controller = get_node_or_null(build_controller_path) as BuildController
 	if _controller == null:

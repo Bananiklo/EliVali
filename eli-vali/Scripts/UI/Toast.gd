@@ -11,9 +11,10 @@ class_name ToastLayer
 ##    Meldungen stapeln sich nach oben, statt sich zu überschreiben; die älteste
 ##    weicht, wenn es zu viele werden. Das ist der Unterschied zum Provisorium
 ##    aus HT-E6, das jede Meldung durch die nächste ersetzt hat.
-##  - **Aufstieg** (`show_level_up`) – größere Karte oben mittig mit
-##    Akzent-Rahmen. Ein Staatslevel ist ein Ereignis, kein Hinweis, und darf
-##    deshalb aus der Reihe fallen.
+##  - **Ereignis** (`show_level_up`, `show_achievement`) – größere Karte oben
+##    mittig mit Akzent-Rahmen. Ein Staatslevel oder ein dauerhafter Erfolg
+##    (HT-146) ist ein Ereignis, kein Hinweis, und darf deshalb aus der Reihe
+##    fallen. Es steht immer nur eine Ereignis-Karte.
 ##
 ## Animiert wird nur die Deckkraft (Ein-/Ausblenden) – sparsam, wie im
 ## Style-Guide vorgesehen.
@@ -92,6 +93,30 @@ func show_level_up(level: int, display_name: String) -> void:
 	texts.add_child(UiBuild.label("Staatslevel %d" % level, &"TitleLabel"))
 	if not display_name.is_empty():
 		texts.add_child(UiBuild.label(display_name, &"MutedLabel"))
+
+	_events.add_child(card)
+	_fade(card, LEVEL_UP_SECONDS)
+
+
+## Zeigt eine Erfolgs-Freischaltung hervorgehoben an (HT-146). Nutzt dieselbe
+## Ereignis-Form wie der Staatslevel-Aufstieg – ein dauerhafter Erfolg ist kein
+## Hinweis. `reward` darf leer sein (Erfolg ohne Bonus), dann steht nur der Name.
+func show_achievement(display_name: String, reward: String) -> void:
+	for child in _events.get_children():
+		_events.remove_child(child)
+		child.queue_free()
+
+	var card := _make_panel(UiTokens.COLOR_ACCENT)
+	var row := UiBuild.hbox(UiTokens.SPACE_MD)
+	card.add_child(row)
+
+	row.add_child(UiBuild.icon(&"achievement", 28, UiTokens.COLOR_ACCENT))
+
+	var texts := UiBuild.vbox(UiTokens.SPACE_XS)
+	row.add_child(texts)
+	texts.add_child(UiBuild.label("Erfolg: %s" % display_name, &"TitleLabel"))
+	if not reward.is_empty():
+		texts.add_child(UiBuild.label(reward, &"MutedLabel"))
 
 	_events.add_child(card)
 	_fade(card, LEVEL_UP_SECONDS)

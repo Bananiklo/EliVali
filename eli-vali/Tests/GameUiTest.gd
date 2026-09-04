@@ -32,6 +32,7 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/SkillCard.tscn",
 	"res://Scenes/UI/Leaderboard.tscn",
 	"res://Scenes/UI/OfflineReport.tscn",
+	"res://Scenes/UI/AchievementPanel.tscn",
 ]
 
 # Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
@@ -52,6 +53,8 @@ var _context_menu: BuildContextMenu
 var _tax_panel: TaxPanel
 var _leaderboard_panel: LeaderboardPanel
 var _offline_report: OfflineReportPanel
+var _achievement_panel: AchievementPanel
+var _achievements: AchievementLedger
 
 var _game_state: GameState
 var _grid: GridState
@@ -90,6 +93,7 @@ func _process(_delta: float) -> bool:
 	_test_skill_tree()
 	_test_leaderboard_panel()
 	_test_offline_report()
+	_test_achievement_panel()
 	_test_toasts()
 	_test_safe_area()
 
@@ -235,9 +239,15 @@ func _collect_nodes() -> void:
 	_tax_panel = ui.get_node("TaxPanel") as TaxPanel
 	_leaderboard_panel = ui.get_node("LeaderboardPanel") as LeaderboardPanel
 	_offline_report = ui.get_node("OfflineReport") as OfflineReportPanel
+	_achievement_panel = ui.get_node("AchievementPanel") as AchievementPanel
+	_achievements = root.get_node("AchievementManager") as AchievementLedger
 
 	_check(_controller != null, "BuildController in der Welt")
 	_check(_offline_report != null, "Offline-Bericht in der GameUi")
+	_check(
+		_achievement_panel != null and _achievements != null,
+		"Erfolge-Panel in der GameUi und AchievementManager als Autoload"
+	)
 	_check(_hud != null and _build_menu != null, "HUD und Bau-Leiste in der GameUi")
 	_check(
 		_placement_bar != null and _building_panel != null and _tax_panel != null,
@@ -712,6 +722,82 @@ func _check_offline_row(key: String, expected: String) -> void:
 	_check(value != null, "Wert-Label der Zeile '%s'" % key)
 	if value != null:
 		_check_text(value.text, expected, "Zeile '%s' zeigt den Zuwachs" % key)
+
+
+## Das Erfolge-Panel (HT-146): Fortschritt je Erfolg, versteckte bleiben vor der
+## Freischaltung anonym, und der Freischalt-Pfad zieht Zeile, Zähler und Toast
+## nach.
+func _test_achievement_panel() -> void:
+	_achievement_panel.open()
+	_check(_achievement_panel.visible, "Erfolge-Panel oeffnet")
+
+	var open_id: StringName = &"growing_state"
+	var hidden_id: StringName = &"dense_city"
+
+	# Eine offene Zeile zeigt „aktuell / Ziel" und einen Fortschrittsbalken.
+	var open_row := _achievement_panel.find_child("Row_%s" % open_id, true, false)
+	_check(open_row != null, "Zeile fuer '%s' vorhanden" % open_id)
+	if open_row != null:
+		var data := _achievements.get_data(open_id)
+		var name_label := open_row.find_child("Name", true, false) as Label
+		_check(
+			name_label != null and name_label.text == data.display_name,
+			"offene Zeile zeigt ihren Namen"
+		)
+		var bar := open_row.find_child("Progress", true, false) as ProgressBar
+		_check(bar != null, "offene Zeile hat einen Fortschrittsbalken")
+		if bar != null:
+			_check(
+				bar.value < 1.0,
+				"der Balken eines offenen Erfolgs ist nicht voll (ist %.2f)" % bar.value
+			)
+
+	# Ein versteckter Erfolg verrät vorher nichts.
+	var hidden_row := _achievement_panel.find_child("Row_%s" % hidden_id, true, false)
+	_check(hidden_row != null, "Zeile fuer den versteckten Erfolg vorhanden")
+	if hidden_row != null:
+		var hidden_name := hidden_row.find_child("Name", true, false) as Label
+		_check(
+			hidden_name != null and hidden_name.text == AchievementPanel.HIDDEN_NAME,
+			"versteckter Erfolg zeigt statt des Namens den Platzhalter"
+		)
+		var hidden_value := hidden_row.find_child("Value", true, false) as Label
+		_check(
+			hidden_value != null and hidden_value.text.is_empty(),
+			"versteckter Erfolg zeigt keinen Fortschritt"
+		)
+
+	# Freischalt-Pfad: Zähler, Zeile und Toast ziehen nach.
+	var before: int = _achievements.unlocked_count()
+	var toast := root.get_node("Toast") as ToastLayer
+	_check(_achievements.unlock(open_id), "'%s' laesst sich freischalten" % open_id)
+	_check(
+		_achievements.unlocked_count() == before + 1,
+		"der Zaehler steigt um eins (ist %d)" % _achievements.unlocked_count()
+	)
+
+	if open_row != null:
+		var value_label := open_row.find_child("Value", true, false) as Label
+		_check_text(value_label.text, "Erreicht", "freigeschaltete Zeile zeigt 'Erreicht'")
+		var bar := open_row.find_child("Progress", true, false) as ProgressBar
+		_check(is_equal_approx(bar.value, 1.0), "der Balken ist voll")
+
+	var expected_toast: String = "Erfolg: %s" % _achievements.get_data(open_id).display_name
+	var has_toast := false
+	for node in toast.find_children("", "Label", true, false):
+		if (node as Label).text == expected_toast:
+			has_toast = true
+	_check(has_toast, "die Freischaltung meldet sich per Toast ('%s')" % expected_toast)
+
+	# Kein Doppel-Auslösen aus der UI heraus.
+	_check(not _achievements.unlock(open_id), "ein zweiter unlock() tut nichts")
+	_check(
+		_achievements.unlocked_count() == before + 1,
+		"und laesst den Zaehler unveraendert"
+	)
+
+	_achievement_panel.close()
+	_check(not _achievement_panel.visible, "Erfolge-Panel schliesst")
 
 
 ## Toasts stapeln sich, statt sich zu überschreiben, und der Aufstieg bekommt

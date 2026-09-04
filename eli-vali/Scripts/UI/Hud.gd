@@ -25,6 +25,9 @@ signal skills_pressed()
 ## Öffnet das Leaderboard-Panel (HT-88).
 signal leaderboard_pressed()
 
+## Öffnet das Erfolge-Panel (HT-146).
+signal achievements_pressed()
+
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
 const LAYER: int = 10
@@ -147,6 +150,11 @@ func _build_right_column() -> VBoxContainer:
 	leaderboard_button.tooltip_text = "Bestenliste"
 	leaderboard_button.pressed.connect(func() -> void: leaderboard_pressed.emit())
 	actions.add_child(leaderboard_button)
+
+	var achievements_button := UiBuild.icon_button(&"achievement")
+	achievements_button.tooltip_text = "Erfolge"
+	achievements_button.pressed.connect(func() -> void: achievements_pressed.emit())
+	actions.add_child(achievements_button)
 
 	return column
 
