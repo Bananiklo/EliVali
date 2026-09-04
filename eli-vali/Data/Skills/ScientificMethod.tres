@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"scientific_method"
+display_name = "Wissenschaftliche Methode"
+branch = &"knowledge"
+sort_order = 20
+description = "Systematische Forschung hebt die Wissensrate um weitere 15 %."
+cost_knowledge = 150.0
+effect_type = &"knowledge_multiplier"
+effect_value = 0.15
+requires = Array[StringName]([&"research_basics"])

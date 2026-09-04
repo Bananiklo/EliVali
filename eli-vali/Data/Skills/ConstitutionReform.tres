@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"constitution_reform"
+display_name = "Verfassungsreform"
+branch = &"state"
+sort_order = 10
+description = "Der Umbau des ganzen Staates: +25 % Wissensrate. Braucht Forschungsinstitut und Einwanderungsbehörde."
+cost_knowledge = 1200.0
+cost_money = 8000.0
+effect_type = &"knowledge_multiplier"
+effect_value = 0.25
+requires = Array[StringName]([&"research_institute", &"immigration_office"])
+research_time = 600.0

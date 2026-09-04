@@ -16,6 +16,18 @@ class_name SkillData
 ## Anzeigename im Skill-Tree-UI (HT-43).
 @export var display_name: String = "Skill"
 
+## Ast, zu dem dieser Skill gehört (z. B. &"knowledge", &"economy",
+## &"population", &"state"). Das Baum-Layout (HT-143) legt daraus die Zeilen an;
+## die Tiefe leitet es dagegen aus `requires` ab. Bewusst ein freier Schlüssel,
+## damit ein neuer Ast ohne Änderung an dieser Klasse dazukommt.
+@export var branch: StringName = &""
+
+## Anzeige- und Layout-Reihenfolge innerhalb eines Astes (aufsteigend). Nötig,
+## weil die Lade-Reihenfolge aus dem Ordner nicht garantiert ist – ohne diesen
+## Wert könnten zwei Skills derselben Tiefe bei jedem Start die Plätze tauschen
+## (gleiches Muster wie `BuildingData.sort_order`).
+@export var sort_order: int = 0
+
 ## Kurzbeschreibung des Effekts fürs UI (HT-43).
 @export_multiline var description: String = ""
 
@@ -37,5 +49,22 @@ class_name SkillData
 @export var effect_value: float = 0.0
 
 ## Ids der Skills, die vor diesem gekauft sein müssen (leer = keine
-## Voraussetzung). Mehrere Einträge erlauben Skill-Ketten und -Bäume.
+## Voraussetzung). Mehrere Einträge erlauben Skill-Ketten und -Bäume; sie dürfen
+## auch aus einem anderen Ast kommen.
 @export var requires: Array[StringName] = []
+
+## Ids der Skills, die dieser Skill dauerhaft ausschließt (HT-141). Der Kauf
+## sperrt sie unwiderruflich – echte Weichenstellungen (z. B. Industrie gegen
+## Ökologie) statt „alles irgendwann".
+##
+## Die Beziehung wirkt **in beide Richtungen** und muss deshalb nur auf einer
+## Seite stehen: `SkillLedger.blocked_by()` prüft sowohl „ein gekaufter Skill
+## schließt mich aus" als auch „ich schließe einen gekauften aus".
+@export var excludes: Array[StringName] = []
+
+## Laufzeit des Forschungsprojekts in Sekunden (HT-142). 0 = der Effekt greift
+## sofort beim Kauf. Darüber werden die Kosten sofort abgebucht, der Effekt
+## setzt aber erst nach Ablauf ein – auch, wenn das Spiel dazwischen geschlossen
+## war (der `SkillManager` merkt sich den Fertigstellungs-Zeitpunkt, nicht die
+## Restzeit).
+@export var research_time: float = 0.0

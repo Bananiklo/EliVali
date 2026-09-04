@@ -6,6 +6,8 @@
 script = ExtResource("1_data")
 id = &"research_basics"
 display_name = "Grundlagenforschung"
+branch = &"knowledge"
+sort_order = 10
 description = "Steigert die Wissensproduktion aller Bildungsgebäude um 10 %."
 cost_knowledge = 50.0
 effect_type = &"knowledge_multiplier"

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"logistics"
+display_name = "Logistiknetz"
+branch = &"economy"
+sort_order = 20
+description = "Kurze Lieferwege: +10 % Einkommen."
+cost_knowledge = 120.0
+cost_money = 800.0
+effect_type = &"income_multiplier"
+effect_value = 0.1
+requires = Array[StringName]([&"trade_efficiency"])

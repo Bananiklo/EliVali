@@ -5,7 +5,9 @@
 [resource]
 script = ExtResource("1_data")
 id = &"trade_efficiency"
-display_name = "Effiziente Betriebe"
+display_name = "Handelsabkommen"
+branch = &"economy"
+sort_order = 10
 description = "Erhöht das Einkommen aller Betriebe um 5 %."
 cost_knowledge = 30.0
 cost_money = 200.0

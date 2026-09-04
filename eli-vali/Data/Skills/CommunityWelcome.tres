@@ -6,7 +6,9 @@
 script = ExtResource("1_data")
 id = &"community_welcome"
 display_name = "Willkommenskultur"
-description = "Erhöht die Zuzugsrate um 10 %."
+branch = &"population"
+sort_order = 10
+description = "Beschleunigt den Zuzug um 10 %."
 cost_knowledge = 30.0
 cost_money = 100.0
 effect_type = &"growth_multiplier"

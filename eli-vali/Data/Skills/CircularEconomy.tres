@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="SkillData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/SkillData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"circular_economy"
+display_name = "Kreislaufwirtschaft"
+branch = &"economy"
+sort_order = 41
+description = "Nichts wird verschwendet: +20 % Einkommen nach der Aufbauzeit."
+cost_knowledge = 700.0
+cost_money = 4000.0
+effect_type = &"income_multiplier"
+effect_value = 0.2
+requires = Array[StringName]([&"green_economy"])
+research_time = 420.0
