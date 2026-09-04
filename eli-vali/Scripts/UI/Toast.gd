@@ -11,10 +11,11 @@ class_name ToastLayer
 ##    Meldungen stapeln sich nach oben, statt sich zu überschreiben; die älteste
 ##    weicht, wenn es zu viele werden. Das ist der Unterschied zum Provisorium
 ##    aus HT-E6, das jede Meldung durch die nächste ersetzt hat.
-##  - **Ereignis** (`show_level_up`, `show_achievement`) – größere Karte oben
-##    mittig mit Akzent-Rahmen. Ein Staatslevel oder ein dauerhafter Erfolg
-##    (HT-146) ist ein Ereignis, kein Hinweis, und darf deshalb aus der Reihe
-##    fallen. Es steht immer nur eine Ereignis-Karte.
+##  - **Ereignis** (`show_level_up`, `show_achievement`, `show_research_done`) –
+##    größere Karte oben mittig mit Akzent-Rahmen. Ein Staatslevel, ein
+##    dauerhafter Erfolg (HT-146) oder ein fertiges Forschungsprojekt (HT-142)
+##    ist ein Ereignis, kein Hinweis, und darf deshalb aus der Reihe fallen. Alle
+##    drei nutzen dieselbe Karte (`_show_event`), und es steht immer nur eine.
 ##
 ## Animiert wird nur die Deckkraft (Ein-/Ausblenden) – sparsam, wie im
 ## Style-Guide vorgesehen.
@@ -27,6 +28,9 @@ const LEVEL_UP_SECONDS: float = 4.0
 
 ## So viele Meldungen sind gleichzeitig sichtbar; darüber weicht die älteste.
 const MAX_MESSAGES: int = 3
+
+## Icon-Kantenlänge auf der Ereignis-Karte – größer als in der Meldungs-Pille.
+const EVENT_ICON_SIZE: int = 28
 
 ## Abstand des Meldungs-Stapels vom unteren Rand – hoch genug, damit die
 ## Bau-Leiste (HT-64) frei bleibt.
@@ -78,48 +82,21 @@ func show_message(text: String) -> void:
 ## Zeigt einen Staatslevel-Aufstieg hervorgehoben an (HT-E15). `display_name`
 ## darf leer sein – dann steht nur die Stufe da.
 func show_level_up(level: int, display_name: String) -> void:
-	for child in _events.get_children():
-		_events.remove_child(child)
-		child.queue_free()
-
-	var card := _make_panel(UiTokens.COLOR_ACCENT)
-	var row := UiBuild.hbox(UiTokens.SPACE_MD)
-	card.add_child(row)
-
-	row.add_child(UiBuild.icon(&"state_level", 28, UiTokens.COLOR_ACCENT))
-
-	var texts := UiBuild.vbox(UiTokens.SPACE_XS)
-	row.add_child(texts)
-	texts.add_child(UiBuild.label("Staatslevel %d" % level, &"TitleLabel"))
-	if not display_name.is_empty():
-		texts.add_child(UiBuild.label(display_name, &"MutedLabel"))
-
-	_events.add_child(card)
-	_fade(card, LEVEL_UP_SECONDS)
+	_show_event(&"state_level", "Staatslevel %d" % level, display_name)
 
 
 ## Zeigt eine Erfolgs-Freischaltung hervorgehoben an (HT-146). Nutzt dieselbe
 ## Ereignis-Form wie der Staatslevel-Aufstieg – ein dauerhafter Erfolg ist kein
 ## Hinweis. `reward` darf leer sein (Erfolg ohne Bonus), dann steht nur der Name.
 func show_achievement(display_name: String, reward: String) -> void:
-	for child in _events.get_children():
-		_events.remove_child(child)
-		child.queue_free()
+	_show_event(&"achievement", "Erfolg: %s" % display_name, reward)
 
-	var card := _make_panel(UiTokens.COLOR_ACCENT)
-	var row := UiBuild.hbox(UiTokens.SPACE_MD)
-	card.add_child(row)
 
-	row.add_child(UiBuild.icon(&"achievement", 28, UiTokens.COLOR_ACCENT))
-
-	var texts := UiBuild.vbox(UiTokens.SPACE_XS)
-	row.add_child(texts)
-	texts.add_child(UiBuild.label("Erfolg: %s" % display_name, &"TitleLabel"))
-	if not reward.is_empty():
-		texts.add_child(UiBuild.label(reward, &"MutedLabel"))
-
-	_events.add_child(card)
-	_fade(card, LEVEL_UP_SECONDS)
+## Zeigt ein abgeschlossenes Forschungsprojekt hervorgehoben an (HT-142). Wieder
+## die Ereignis-Form: der Spieler hat darauf Minuten gewartet. `effect` darf leer
+## sein, dann steht nur der Name.
+func show_research_done(display_name: String, effect: String) -> void:
+	_show_event(&"skills", "Forschung fertig: %s" % display_name, effect)
 
 
 ## Anzahl der gerade sichtbaren Meldungen (ohne Aufstiegs-Karte). Für Tests.
@@ -128,6 +105,30 @@ func get_message_count() -> int:
 
 
 # --- Aufbau ----------------------------------------------------------------
+
+## Gemeinsame Ereignis-Karte für Aufstieg, Erfolg und Forschung: Akzent-Rahmen,
+## Icon links, Titel und optionaler Zusatz rechts. Es steht immer nur **eine**
+## Ereignis-Karte – zwei gleichzeitig wären keine Ereignisse mehr.
+func _show_event(icon_id: StringName, title: String, subtitle: String) -> void:
+	for child in _events.get_children():
+		_events.remove_child(child)
+		child.queue_free()
+
+	var card := _make_panel(UiTokens.COLOR_ACCENT)
+	var row := UiBuild.hbox(UiTokens.SPACE_MD)
+	card.add_child(row)
+
+	row.add_child(UiBuild.icon(icon_id, EVENT_ICON_SIZE, UiTokens.COLOR_ACCENT))
+
+	var texts := UiBuild.vbox(UiTokens.SPACE_XS)
+	row.add_child(texts)
+	texts.add_child(UiBuild.label(title, &"TitleLabel"))
+	if not subtitle.is_empty():
+		texts.add_child(UiBuild.label(subtitle, &"MutedLabel"))
+
+	_events.add_child(card)
+	_fade(card, LEVEL_UP_SECONDS)
+
 
 ## Stapel für Meldungen: unten mittig und nach oben wachsend, bzw. oben mittig
 ## und nach unten wachsend.

@@ -12,7 +12,9 @@ class_name SaveLedger
 ##   - die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung, Wissen,
 ##     Zufriedenheit, Staatslevel, Steuersatz),
 ##   - jedes platzierte Gebäude (Typ-id, Ursprungszelle, Ausbaustufe),
-##   - die gekauften Skills (ids),
+##   - die gekauften Skills (ids) und die laufenden Forschungsprojekte
+##     (HT-142: id -> Fertigstellungs-Zeitpunkt, damit sie auch während der
+##     Abwesenheit weiterlaufen),
 ##   - die Leaderboard-Bestwerte (HT-86) und die freigeschalteten Erfolge
 ##     (HT-145) – beide überleben bewusst auch `new_game()` und bilden damit den
 ##     „Meta"-Teil des Spielstands,
@@ -126,7 +128,8 @@ func save_game() -> bool:
 		_capture_buildings(),
 		_capture_leaderboard(),
 		Time.get_unix_time_from_system(),
-		_capture_achievements()
+		_capture_achievements(),
+		_capture_research()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -179,7 +182,11 @@ func load_game() -> bool:
 	# Dann die Ressourcen (Geld/Wissen/Bevölkerung), damit die Level-Prüfung beim
 	# anschließenden Gebäude-Aufbau die richtigen Werte sieht.
 	_apply_game_state(payload.get("game", {}))
+	# Skills und laufende Forschungsprojekte gehören zusammen: `_apply_skills()`
+	# leert den kompletten Skill-Zustand, `_apply_research()` setzt die Projekte
+	# danach wieder auf (HT-142).
 	_apply_skills(payload.get("skills", []))
+	_apply_research(payload.get("research", {}))
 	_apply_leaderboard(payload.get("leaderboard", {}))
 
 	if _world != null and _world.has_method("rebuild_from_save"):
@@ -230,8 +237,8 @@ func new_game() -> void:
 
 	delete_save()
 	_game_state().reset_state()
-	# Leere Liste: markiert nichts als gekauft und setzt alle Skill-Multiplikatoren
-	# auf den neutralen Wert 1.0 zurück.
+	# Leere Liste: markiert nichts als gekauft, räumt laufende Forschungsprojekte
+	# ab (HT-142) und setzt alle Skill-Multiplikatoren auf 1.0 zurück.
 	_apply_skills([])
 
 	if _world != null and _world.has_method("reset_to_new_game"):
@@ -343,6 +350,13 @@ func _capture_achievements() -> Array:
 	return achievements.capture_state()
 
 
+func _capture_research() -> Dictionary:
+	var skills := _skill_ledger()
+	if skills == null:
+		return {}
+	return skills.capture_research()
+
+
 # --- Zustand anwenden -------------------------------------------------------
 
 func _apply_game_state(data: Dictionary) -> void:
@@ -367,6 +381,12 @@ func _apply_leaderboard(data: Dictionary) -> void:
 		leaderboard.restore_bests(data)
 
 
+func _apply_research(data: Dictionary) -> void:
+	var skills := _skill_ledger()
+	if skills != null:
+		skills.restore_research(data)
+
+
 func _apply_achievements(ids: Array) -> void:
 	var achievements := _achievement_ledger()
 	if achievements != null:
@@ -385,7 +405,8 @@ static func build_payload(
 	buildings: Array,
 	leaderboard: Dictionary,
 	saved_at_unix: float,
-	achievements: Array = []
+	achievements: Array = [],
+	research: Dictionary = {}
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -395,6 +416,7 @@ static func build_payload(
 		"leaderboard": leaderboard,
 		"saved_at_unix": saved_at_unix,
 		"achievements": achievements,
+		"research": research,
 	}
 
 
