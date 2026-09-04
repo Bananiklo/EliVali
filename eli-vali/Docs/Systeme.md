@@ -1011,6 +1011,94 @@ Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
   und dieselben vier Signale, die `POPULATION`/`MONEY`/`KNOWLEDGE`/
   `STATE_LEVEL` aktualisieren, stoßen zusätzlich `_record(OVERALL, …)` an.
 
+### Erfolge & Meilensteine (Epic HT-E37)
+
+Dauerhafte Auszeichnungen mit spürbaren Belohnungen: Zusatzziele neben den
+Leaderboards, die den Fortschritt markieren. Ein Erfolg ist immer **eine**
+Bedingung mit **einer** Schwelle („erreiche X von Y") – das reicht für
+Meilensteine und hält die Daten lesbar; verkettete Bedingungen sind Sache der
+`LevelData` (Staatslevel, HT-E15).
+
+- **`AchievementData`** (`Scripts/Progression/AchievementData.gd`,
+  `extends Resource`, HT-144) – reine Datenbeschreibung, keine Logik (Muster wie
+  `BuildingData`/`SkillData`/`SynergyRuleData`). Felder: `id`, `display_name`,
+  `description`, `icon`, `sort_order`, `condition` + `target` + `threshold`
+  (Bedingung), `reward_type` + `reward_value` (Belohnung), `hidden`.
+  - `condition` und `reward_type` sind freie `StringName`-Schlüssel (Muster wie
+    `SkillData.effect_type`), damit neue Bedingungs- und Belohnungsarten ohne
+    Änderung an der Resource-Klasse dazukommen. Welche der Manager kennt, steht
+    dort als Konstanten.
+- **`AchievementManager`** (Autoload, `Scripts/Progression/AchievementManager.gd`,
+  `class_name AchievementLedger`, HT-145) – lädt alle `.tres` aus
+  `Data/Achievements/` (Muster wie `SynergyCatalog`), sortiert nach `sort_order`
+  und prüft bei jeder Änderung von Bevölkerung, Geld, Wissen, Staatslevel und
+  bei `GridManager.cell_changed` nach. **Kein Timer** – Erfolge sind Ereignisse,
+  keine Rate.
+  - Bedingungen: `&"population"`, `&"money"`, `&"knowledge"`, `&"state_level"`,
+    `&"buildings"` (Gesamtzahl) und `&"building_type"` (Anzahl eines Typs, dann
+    zählt `target`). Eine unbekannte Bedingung misst 0 – der Erfolg ist also nie
+    erfüllt, statt zu krachen; beim Laden gibt es dafür eine Warnung.
+  - Belohnungen: `&"knowledge"` und `&"money"`, gebucht **über die reguläre API**
+    der Fach-Manager (`ProgressionManager.earn_knowledge()`,
+    `EconomyManager.earn()`). Dieser Manager schreibt selbst nichts in den
+    `GameState`. Ein leerer `reward_type` bedeutet „nur die Auszeichnung".
+    Weitere Arten (z. B. Verfassungspunkte) lassen sich ergänzen, sobald es die
+    Ressource gibt.
+  - **Kein Doppel-Auslösen:** `unlock(id)` setzt die Freischaltung, **bevor** es
+    die Belohnung bucht, und ein zweiter Aufruf für dieselbe id tut nichts. Der
+    Schutz sitzt im Manager, nicht bei den Aufrufern – auch ein direkter Aufruf
+    ist damit sicher. Weil eine Belohnung selbst wieder eine Bedingung erfüllen
+    kann, ruft sich die Prüfung rekursiv auf; sie endet, weil jede
+    Freischaltung sich zuerst markiert.
+  - Signal `achievement_unlocked(id)`; `is_unlocked(id)`, `unlocked_count()`,
+    `progress_of(id)`, `collect_stats()`, `check_all()`.
+  - `collect_stats()` sammelt den Zustand **einmal** pro Prüfrunde ein – sonst
+    würde jede Geldänderung einmal pro Erfolg über alle Gebäude iterieren.
+  - **Meta-Save:** `capture_state()` / `restore_state(ids)` halten die
+    Freischaltungen; wie die Leaderboard-Bestwerte (HT-86) überleben sie auch
+    `SaveManager.new_game()` – eine Neugründung kostet keine Auszeichnung. Der
+    Fortschritt **zu** einem offenen Erfolg wird bewusst nicht gespeichert, er
+    ergibt sich jederzeit frisch aus dem Zustand. `restore_state()` bucht keine
+    Belohnung und feuert kein Signal (kein Toast beim Laden, gleiches Muster wie
+    `LeaderboardLedger.restore_bests()`).
+  - **Reihenfolge beim Laden:** `SaveManager.load_game()` stellt die Erfolge
+    **vor** `_apply_game_state()` wieder her. Andernfalls würde ein längst
+    freigeschalteter Erfolg beim Laden in einem frischen Prozess erneut
+    auslösen und seine Belohnung ein zweites Mal buchen.
+- **`Data/Achievements/*.tres`** – 7 Erfolge als Startpool: zwei
+  Bevölkerungs-Meilensteine (25/250), Geld (10000), Wissen (500), drei Schulen,
+  Staatslevel 3 und ein **versteckter** (40 bebaute Zellen).
+- **`AchievementPanel`** (`Scenes/UI/AchievementPanel.tscn` +
+  `Scripts/UI/AchievementPanel.gd`, HT-146) – Modal wie Steuer- und
+  Leaderboard-Panel (Ebene 20), erreichbar über einen vierten HUD-Button
+  (`Hud.achievements_pressed`). Eine Zeile je Erfolg mit Icon, Name,
+  Beschreibung, Fortschrittsbalken und „aktuell / Ziel"; erreichte in
+  Akzentfarbe mit „Erreicht" und der Belohnung statt der Aufgabe. In der
+  Kopfzeile „freigeschaltet / gesamt". Die Liste scrollt
+  (`LIST_MAX_HEIGHT`), damit der Pool wachsen kann. Schließt über das Kreuz,
+  einen Tipp daneben oder Escape.
+  - **Versteckte Erfolge** zeigen vor der Freischaltung Schloss-Icon,
+    Platzhaltertext und **keinen** Fortschritt – sie sollen überraschen, nicht
+    abgearbeitet werden.
+- **`Toast.show_achievement(display_name, reward)`** – Freischaltung in der
+  Ereignis-Form (dieselbe größere Karte wie der Staatslevel-Aufstieg, HT-71).
+- **Neues Icon** `achievement.svg` (Medaille, HT-61-Stil): HUD-Button,
+  Panel-Header, Toast und als Fallback für Erfolge ohne eigenes Icon.
+- **`project.godot`** – Autoload `AchievementManager` nach `LeaderboardManager`.
+
+Tests: `AchievementTest` (reiner Evaluator gegen selbst gebaute Daten; der
+geladene Pool auf Vollzähligkeit, bekannte Bedingungen und echte Schwellen; der
+Doppel-Auslöse-Schutz und der Meta-Save-Roundtrip). `GameUiTest` deckt das Panel
+ab (Fortschritt einer offenen Zeile, anonyme Darstellung des versteckten
+Erfolgs, Freischalt-Pfad mit Zähler, Zeile und Toast). `SaveRoundTripTest`
+prüft an der echten `World.tscn`, dass eine Freischaltung Laden **und**
+Neugründung übersteht und die Belohnung dabei nicht erneut gebucht wird.
+
+Verifikationsscreenshot: `Docs/Screenshots/HT-146/achievement_panel_1280x720.png`.
+
+Kein Balancing-Anspruch: Schwellen und Belohnungen der 7 Erfolge sind
+Platzhalter in den `.tres`.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
@@ -1042,6 +1130,10 @@ Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
   Core-Loops sind zu: Wissen → Zuzug (HT-89), Bevölkerung → Wissensrate (HT-90),
   Nachbarschaft → Einkommen (HT-91). Alle drei als reine, getestete Helfer mit
   benannten Balancing-Konstanten.
+- **Achievements & Meilensteine (HT-E37):** umgesetzt – siehe Abschnitt
+  „Erfolge & Meilensteine" unter der Säule „Langzeitprogression & Wettbewerb".
+  Datengetriebene Bedingungen, Belohnungen über die Fach-Manager, Meta-Save und
+  Panel plus Toast stehen.
 - **Offline-Fortschritt (HT-E25):** umgesetzt – siehe Abschnitt
   „Offline-Fortschritt & Rückkehr-Bericht" unter „Spielstand & Pause".
   Zeitstempel im Spielstand, Hochrechnung der drei Raten mit Deckel und
@@ -1444,8 +1536,9 @@ automatisch geladen – das Spiel läuft dann echt weiter.
   - Gespeichert: die nicht abgeleiteten `GameState`-Werte (Geld, Bevölkerung,
     Zufriedenheit, Wissen, Staatslevel, Steuersatz), jedes Gebäude (Typ-id,
     Ursprungszelle, Ausbaustufe), die gekauften Skill-ids, die
-    Leaderboard-Bestwerte und seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
-    UTC, Grundlage des Offline-Fortschritts). Alles Abgeleitete
+    Leaderboard-Bestwerte, seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
+    UTC, Grundlage des Offline-Fortschritts) und seit HT-145 die
+    freigeschalteten Erfolge. Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
   - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
@@ -1458,9 +1551,14 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     damit der Takt im Pause-Menü weiterläuft. Ein `_loading`-Flag verhindert, dass
     Auto-Save oder Beenden-Signal mitten im Laden/Neustart schreiben; ohne
     registrierte Welt (`_world == null`) passiert ohnehin nichts.
-  - Lade-Reihenfolge: erst die Ressourcen (`_apply_game_state`), dann die Skills
-    (`_apply_skills`), dann der Gebäude-Aufbau, danach `state_level` **und**
-    `population` hart gesetzt, zuletzt der Offline-Fortschritt (HT-E25).
+  - Lade-Reihenfolge: erst die Erfolge (`_apply_achievements`, HT-145), dann die
+    Ressourcen (`_apply_game_state`), dann die Skills (`_apply_skills`), dann der
+    Gebäude-Aufbau, danach `state_level` **und** `population` hart gesetzt,
+    zuletzt der Offline-Fortschritt (HT-E25).
+    - Erfolge zuerst: der `AchievementManager` prüft bei jeder Ressourcen-
+      Änderung nach. Stünde die Wiederherstellung später, würde ein längst
+      freigeschalteter Erfolg beim Laden in einem frischen Prozess erneut
+      auslösen und seine Belohnung ein zweites Mal buchen.
     - `state_level`: der Aufbau kann es über die Rathaus-Stufe nur anheben, ein
       erreichtes Level bleibt aber erhalten (HT-51).
     - `population`: der Wiederaufbau leert das Grid einmal komplett, die
@@ -1715,7 +1813,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   je Kategorie zeigt aktuellen Wert und Bestwert, ein neuer Bestwert meldet
   sich per Toast, HT-88), den Offline-Bericht (bleibt unter der Schwelle und
   ohne Ertrag still, zeigt oberhalb Dauer und alle drei Zuwächse, „Weiter"
-  schließt, HT-94), die Toast-Stapelung und dass HUD, Bau-Leiste,
+  schließt, HT-94), das Erfolge-Panel (Fortschritt einer offenen Zeile,
+  anonyme Darstellung des versteckten Erfolgs, Freischalt-Pfad mit Zähler,
+  Zeile und Toast, HT-146), die Toast-Stapelung und dass HUD, Bau-Leiste,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
@@ -1746,6 +1846,17 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   0, ein Staatslevel-Punkt wiegt in `DEFAULT_WEIGHTS` mehr als 100 Geld). Die
   signal-gebundene Verdrahtung und die Persistenz prüft `SaveRoundTripTest.gd`
   an der echten `World.tscn`.
+- `Tests/AchievementTest.gd` – Erfolge (HT-E37 / HT-144 + HT-145). Zwei Teile:
+  der reine Evaluator gegen selbst gebaute `AchievementData` (`measure` je
+  Bedingung inkl. unbekannter, `is_met` an der Schwelle und knapp darunter,
+  `progress_ratio` inkl. Klemmung und Schwelle 0, `reward_text` inkl. leerer und
+  unbekannter Belohnung) und der geladene `.tres`-Pool über einen eigenen
+  `AchievementLedger` (Vollzähligkeit, nur bekannte Bedingungen, echte
+  Schwellen, Sortierung nach `sort_order`, steigende Meilenstein-Kette, genau
+  ein versteckter Erfolg). Dazu der Doppel-Auslöse-Schutz (zweiter `unlock()`
+  tut nichts, Signal kommt genau einmal) und der Meta-Save-Roundtrip
+  (`capture_state`/`restore_state`, kein Signal beim Laden, unbekannte ids im
+  Spielstand werden ignoriert).
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße
