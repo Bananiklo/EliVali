@@ -3,9 +3,12 @@ class_name SkillCard
 ## Karte eines Skills im Skill-Tree (HT-70, Epic HT-E18).
 ##
 ## Zeigt einen Skill vollständig: Name, Beschreibung, Wirkung, Voraussetzungen,
-## Kosten und den Kaufen-Button. Die vier Zustände sind auf einen Blick
+## Kosten und den Kaufen-Button. Die Zustände sind auf einen Blick
 ## unterscheidbar:
 ##  - **gekauft**: Haken, Akzent-Rahmen, Button aus.
+##  - **läuft** (HT-142): Akzent-Rahmen, Fortschrittsbalken und Restzeit.
+##  - **ausgeschlossen** (HT-141): rotes Schloss und der Gegen-Skill im
+##    Klartext – eine getroffene Weiche ist endgültig.
 ##  - **gesperrt**: Schloss und die fehlende Voraussetzung im Klartext.
 ##  - **zu teuer**: die Kosten, die gerade nicht reichen, stehen rot.
 ##  - **kaufbar**: Button aktiv – die einzige Karte mit einer offenen Aktion.
@@ -36,6 +39,9 @@ var _status_icon: TextureRect
 var _description_label: Label
 var _effect_label: Label
 var _requires_label: Label
+var _research_box: VBoxContainer
+var _research_label: Label
+var _research_bar: ProgressBar
 var _knowledge_chip: KitStatChip
 var _money_chip: KitStatChip
 var _buy_button: Button
@@ -99,6 +105,22 @@ func _build_ui() -> void:
 	_requires_label = UiBuild.wrapped_label("", TEXT_WIDTH)
 	content.add_child(_requires_label)
 
+	# Forschungs-Fortschritt (HT-142): Balken plus Restzeit, nur solange etwas läuft.
+	_research_box = UiBuild.vbox(UiTokens.SPACE_XS)
+	_research_box.visible = false
+	content.add_child(_research_box)
+
+	_research_label = UiBuild.label("", &"MutedLabel")
+	_research_box.add_child(_research_label)
+
+	_research_bar = ProgressBar.new()
+	_research_bar.name = "ResearchBar"
+	_research_bar.min_value = 0.0
+	_research_bar.max_value = 1.0
+	_research_bar.show_percentage = false
+	_research_bar.custom_minimum_size = Vector2(0, UiTokens.SPACE_XS)
+	_research_box.add_child(_research_bar)
+
 	var costs := UiBuild.hbox(UiTokens.SPACE_SM)
 	content.add_child(costs)
 
@@ -132,24 +154,46 @@ func refresh() -> void:
 	if _data == null or _skills == null:
 		return
 
-	var purchased: bool = _skills.is_purchased(_data.id)
+	var status: SkillLedger.Status = _skills.get_status(_data.id)
+	var purchased: bool = status == SkillLedger.Status.PURCHASED
+	var researching: bool = status == SkillLedger.Status.RESEARCHING
 	var requirements_met: bool = _skills.requirements_met(_data.id)
 
-	_refresh_requires(requirements_met, purchased)
-	_refresh_costs(purchased)
+	_refresh_requires(requirements_met, purchased or researching, status)
+	_refresh_costs(purchased or researching)
+	_refresh_research(researching)
 
-	if purchased:
-		_apply_state(&"check", UiTokens.COLOR_ACCENT, "Gekauft", true)
-		_set_accent_border(true)
+	# Fertig und „läuft noch" sind beide bezahlt – der Akzent-Rahmen zeigt also
+	# beides, der Button-Text unterscheidet sie.
+	_set_accent_border(purchased or researching)
+
+	match status:
+		SkillLedger.Status.PURCHASED:
+			_apply_state(&"check", UiTokens.COLOR_ACCENT, "Gekauft", true)
+		SkillLedger.Status.RESEARCHING:
+			_apply_state(&"skills", UiTokens.COLOR_ACCENT, "Läuft …", true)
+		SkillLedger.Status.BLOCKED:
+			# Eine getroffene Weiche ist endgültig – hier gibt es nichts mehr zu
+			# holen, das sagt der Button auch so.
+			_apply_state(&"lock", UiTokens.COLOR_NEGATIVE, "Ausgeschlossen", true)
+		SkillLedger.Status.PURCHASABLE:
+			_apply_state(&"", UiTokens.COLOR_TEXT_MUTED, "Kaufen", false)
+		_:
+			if not requirements_met:
+				_apply_state(&"lock", UiTokens.COLOR_TEXT_MUTED, "Gesperrt", true)
+			else:
+				_apply_state(&"", UiTokens.COLOR_TEXT_MUTED, "Kaufen", true)
+
+
+## Balken und Restzeit eines laufenden Forschungsprojekts (HT-142).
+func _refresh_research(researching: bool) -> void:
+	_research_box.visible = researching
+	if not researching:
 		return
-
-	_set_accent_border(false)
-
-	if not requirements_met:
-		_apply_state(&"lock", UiTokens.COLOR_TEXT_MUTED, "Gesperrt", true)
-		return
-
-	_apply_state(&"", UiTokens.COLOR_TEXT_MUTED, "Kaufen", not _skills.can_purchase(_data.id))
+	_research_bar.value = _skills.research_progress(_data.id)
+	_research_label.text = "Läuft noch %s" % UiFormat.duration(
+		_skills.research_remaining_seconds(_data.id)
+	)
 
 
 func _apply_state(icon_id: StringName, icon_color: Color, button_text: String, disabled: bool) -> void:
@@ -159,9 +203,24 @@ func _apply_state(icon_id: StringName, icon_color: Color, button_text: String, d
 	_buy_button.disabled = disabled
 
 
-## „Benötigt: …" – nur solange die Voraussetzung wirklich fehlt.
-func _refresh_requires(requirements_met: bool, purchased: bool) -> void:
-	if requirements_met or purchased or _data.requires.is_empty():
+## Die Zeile unter der Wirkung erklärt, **warum** hier nichts geht:
+##  - „Ausgeschlossen durch: …" bei einer getroffenen Weiche (HT-141) – das ist
+##    endgültig, deshalb in der Negativ-Farbe.
+##  - „Benötigt: …" bei einer fehlenden Voraussetzung – das lässt sich noch
+##    erledigen, deshalb nur eine Warnung.
+## Sonst bleibt sie leer.
+func _refresh_requires(requirements_met: bool, committed: bool, status: SkillLedger.Status) -> void:
+	if status == SkillLedger.Status.BLOCKED:
+		var blocker := _skills.blocking_skill(_data.id)
+		var blocker_data := _skills.get_data(blocker)
+		_requires_label.text = "Ausgeschlossen durch: %s" % (
+			blocker_data.display_name if blocker_data != null else String(blocker)
+		)
+		_requires_label.add_theme_color_override("font_color", UiTokens.COLOR_NEGATIVE)
+		_requires_label.visible = true
+		return
+
+	if requirements_met or committed or _data.requires.is_empty():
 		_requires_label.visible = false
 		return
 

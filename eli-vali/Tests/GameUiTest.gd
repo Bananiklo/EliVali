@@ -626,8 +626,176 @@ func _test_skill_tree() -> void:
 	_check(skills.purchase(first.id), "Kauf ueber den SkillManager gelingt")
 	_check(buy.disabled and buy.text == "Gekauft", "gekaufte Karte zeigt ihren Zustand")
 
+	_test_skill_tree_layout(skill_tree, skills)
+	_test_skill_tree_zoom(skill_tree)
+	_test_skill_tree_states(skill_tree, skills)
+
 	skill_tree.close()
 	_check(not skill_tree.visible, "der Skill-Tree schliesst")
+
+
+## Baum-Layout (HT-143): jede Karte sitzt auf ihrem Rasterplatz, die Spalten
+## liegen nebeneinander, die Äste untereinander – und die Kanten sind gezeichnet.
+func _test_skill_tree_layout(skill_tree: SkillTreeUI, skills: SkillLedger) -> void:
+	var slots: Dictionary = skills.get_layout_slots()
+
+	var root_card := skill_tree.find_child("Card_research_basics", true, false) as SkillCard
+	var second_card := skill_tree.find_child("Card_scientific_method", true, false) as SkillCard
+	_check(root_card != null and second_card != null, "beide Karten der Wissens-Kette gefunden")
+	if root_card == null or second_card == null:
+		return
+
+	_check(
+		second_card.position.x > root_card.position.x,
+		"die naechste Stufe steht rechts von ihrer Voraussetzung (%.0f vs %.0f)"
+			% [second_card.position.x, root_card.position.x]
+	)
+	_check(
+		is_equal_approx(second_card.position.y, root_card.position.y),
+		"eine gerade Kette bleibt in derselben Zeile"
+	)
+
+	# Die beiden Seiten der Weiche: gleiche Spalte, verschiedene Zeilen.
+	var industry := skill_tree.find_child("Card_heavy_industry", true, false) as SkillCard
+	var green := skill_tree.find_child("Card_green_economy", true, false) as SkillCard
+	if industry != null and green != null:
+		_check(
+			is_equal_approx(industry.position.x, green.position.x),
+			"die Weichen-Karten stehen in derselben Spalte"
+		)
+		_check(
+			not is_equal_approx(industry.position.y, green.position.y),
+			"aber auf verschiedenen Zeilen"
+		)
+
+	# Ein anderer Ast liegt tiefer als der Wissens-Ast.
+	var economy_root := skill_tree.find_child("Card_trade_efficiency", true, false) as SkillCard
+	if economy_root != null:
+		_check(
+			economy_root.position.y > root_card.position.y,
+			"der Wirtschafts-Ast liegt unter dem Wissens-Ast"
+		)
+
+	# Karten ueberlappen sich nicht.
+	var cards: Array = []
+	for id in slots:
+		var card := skill_tree.find_child("Card_%s" % id, true, false) as SkillCard
+		if card != null:
+			cards.append(card)
+	for i in cards.size():
+		for j in range(i + 1, cards.size()):
+			var a: SkillCard = cards[i]
+			var b: SkillCard = cards[j]
+			_check(
+				not Rect2(a.position, a.size).intersects(Rect2(b.position, b.size)),
+				"'%s' und '%s' ueberlappen sich nicht" % [a.name, b.name]
+			)
+
+	var edges := skill_tree.find_child("Edges", true, false) as SkillTreeEdges
+	_check(edges != null, "die Kanten-Flaeche liegt im Baum")
+	if edges != null:
+		_check(edges.size.x > 0.0 and edges.size.y > 0.0, "sie ist auf den Baum aufgespannt")
+
+
+## Zoom (HT-143): geklemmt an beiden Enden, die Buttons gehen beide Wege.
+func _test_skill_tree_zoom(skill_tree: SkillTreeUI) -> void:
+	skill_tree.set_zoom(1.0)
+	_check(is_equal_approx(skill_tree.get_zoom(), 1.0), "Zoom laesst sich setzen")
+
+	skill_tree.set_zoom(10.0)
+	_check(
+		is_equal_approx(skill_tree.get_zoom(), SkillTreeUI.MAX_ZOOM),
+		"nach oben geklemmt (ist %.2f)" % skill_tree.get_zoom()
+	)
+	skill_tree.set_zoom(0.01)
+	_check(
+		is_equal_approx(skill_tree.get_zoom(), SkillTreeUI.MIN_ZOOM),
+		"nach unten geklemmt (ist %.2f)" % skill_tree.get_zoom()
+	)
+
+	skill_tree.set_zoom(1.0)
+	var zoom_in := skill_tree.find_child("ZoomInButton", true, false) as Button
+	var zoom_out := skill_tree.find_child("ZoomOutButton", true, false) as Button
+	_check(zoom_in != null and zoom_out != null, "beide Zoom-Buttons vorhanden")
+	if zoom_in == null or zoom_out == null:
+		return
+	_check(
+		zoom_in.custom_minimum_size.y >= UiTokens.TOUCH_MIN,
+		"die Zoom-Buttons haben Touch-Groesse"
+	)
+
+	zoom_in.pressed.emit()
+	_check(skill_tree.get_zoom() > 1.0, "der Plus-Button vergroessert")
+	zoom_out.pressed.emit()
+	zoom_out.pressed.emit()
+	_check(skill_tree.get_zoom() < 1.0, "der Minus-Button verkleinert")
+
+	# Die skalierte Ebene darf nicht direkt im ScrollContainer haengen: ein
+	# `Container` setzt Rotation und Skalierung seiner **direkten** Kinder bei
+	# jedem Layout-Durchlauf zurueck – der Zoom waere beim naechsten Frame weg.
+	var zoom_root := skill_tree.find_child("ZoomRoot", true, false) as Control
+	var scroll := skill_tree.find_child("TreeScroll", true, false) as ScrollContainer
+	_check(zoom_root != null and scroll != null, "Zoom-Ebene und Scrollbereich vorhanden")
+	if zoom_root != null and scroll != null:
+		_check(
+			zoom_root.get_parent() != scroll,
+			"die Zoom-Ebene haengt nicht direkt im ScrollContainer"
+		)
+		_check(
+			is_equal_approx(zoom_root.scale.x, skill_tree.get_zoom()),
+			"die Skalierung der Zoom-Ebene entspricht dem Zoom (%.2f vs %.2f)"
+				% [zoom_root.scale.x, skill_tree.get_zoom()]
+		)
+
+	skill_tree.set_zoom(1.0)
+
+
+## Die Karte zeigt die neuen Zustände: Ausschluss mit Grund (HT-141) und ein
+## laufendes Forschungsprojekt mit Balken (HT-142).
+func _test_skill_tree_states(skill_tree: SkillTreeUI, skills: SkillLedger) -> void:
+	_game_state.knowledge = 100000.0
+	_game_state.money = 100000.0
+
+	for id in [&"trade_efficiency", &"logistics"]:
+		if not skills.is_purchased(id):
+			_check(skills.purchase(id), "'%s' fuer die Weiche gekauft" % id)
+
+	_check(skills.purchase(&"heavy_industry"), "Schwerindustrie gekauft (Weiche gestellt)")
+	skill_tree.refresh()
+
+	var green := skill_tree.find_child("Card_green_economy", true, false) as SkillCard
+	_check(green != null, "Karte der Gegenseite gefunden")
+	if green != null:
+		var green_buy := green.find_child("BuyButton", true, false) as Button
+		_check(
+			green_buy != null and green_buy.disabled and green_buy.text == "Ausgeschlossen",
+			"die gesperrte Gegenseite sagt 'Ausgeschlossen'"
+		)
+		var reason_shown := false
+		for node in green.find_children("", "Label", true, false):
+			if (node as Label).text.begins_with("Ausgeschlossen durch:"):
+				reason_shown = true
+		_check(reason_shown, "und nennt den Grund im Klartext")
+
+	# Forschungsprojekt starten: Balken und Restzeit erscheinen.
+	_check(skills.purchase(&"stock_exchange"), "Forschungsprojekt gestartet")
+	skill_tree.refresh()
+
+	var project := skill_tree.find_child("Card_stock_exchange", true, false) as SkillCard
+	_check(project != null, "Karte des Projekts gefunden")
+	if project != null:
+		var bar := project.find_child("ResearchBar", true, false) as ProgressBar
+		_check(bar != null and bar.visible, "der Fortschrittsbalken ist sichtbar")
+		var buy_button := project.find_child("BuyButton", true, false) as Button
+		_check(
+			buy_button != null and buy_button.disabled and buy_button.text == "Läuft …",
+			"der Button zeigt das laufende Projekt"
+		)
+		var remaining_shown := false
+		for node in project.find_children("", "Label", true, false):
+			if (node as Label).text.begins_with("Läuft noch"):
+				remaining_shown = true
+		_check(remaining_shown, "und die Restzeit steht daneben")
 
 
 ## Das Leaderboard-Panel zeigt je Kategorie "aktueller Wert / Bestwert" und
