@@ -31,6 +31,7 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/SkillTree.tscn",
 	"res://Scenes/UI/SkillCard.tscn",
 	"res://Scenes/UI/Leaderboard.tscn",
+	"res://Scenes/UI/OfflineReport.tscn",
 ]
 
 # Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
@@ -50,6 +51,7 @@ var _building_panel: BuildingPanel
 var _context_menu: BuildContextMenu
 var _tax_panel: TaxPanel
 var _leaderboard_panel: LeaderboardPanel
+var _offline_report: OfflineReportPanel
 
 var _game_state: GameState
 var _grid: GridState
@@ -87,6 +89,7 @@ func _process(_delta: float) -> bool:
 	_test_tax_panel()
 	_test_skill_tree()
 	_test_leaderboard_panel()
+	_test_offline_report()
 	_test_toasts()
 	_test_safe_area()
 
@@ -147,6 +150,17 @@ func _test_ui_format() -> void:
 		"skill_effect Wissen"
 	)
 	_check_text(UiFormat.skill_effect(&"unbekannt", 1.0), "", "skill_effect unbekannter Schluessel")
+
+	# Dauer für den Offline-Bericht (HT-94): grob, aber nie falsch gerundet.
+	_check_text(UiFormat.duration(0.0), "0 s", "duration(0)")
+	_check_text(UiFormat.duration(45.0), "45 s", "duration unter einer Minute")
+	_check_text(UiFormat.duration(-30.0), "0 s", "duration negativ -> 0 s")
+	_check_text(UiFormat.duration(60.0), "1 min", "duration exakt eine Minute")
+	_check_text(UiFormat.duration(750.0), "12 min", "duration abgerundet auf Minuten")
+	_check_text(UiFormat.duration(3600.0), "1 h", "duration exakt eine Stunde ohne Minuten")
+	_check_text(UiFormat.duration(11520.0), "3 h 12 min", "duration Stunden und Minuten")
+	_check_text(UiFormat.duration(86400.0), "1 d", "duration exakt ein Tag")
+	_check_text(UiFormat.duration(190800.0), "2 d 5 h", "duration Tage und Stunden")
 
 
 ## Die Steuersatz-Auswahl rastet auf die konfigurierten Stufen ein.
@@ -220,8 +234,10 @@ func _collect_nodes() -> void:
 	_context_menu = ui.get_node("ContextMenu") as BuildContextMenu
 	_tax_panel = ui.get_node("TaxPanel") as TaxPanel
 	_leaderboard_panel = ui.get_node("LeaderboardPanel") as LeaderboardPanel
+	_offline_report = ui.get_node("OfflineReport") as OfflineReportPanel
 
 	_check(_controller != null, "BuildController in der Welt")
+	_check(_offline_report != null, "Offline-Bericht in der GameUi")
 	_check(_hud != null and _build_menu != null, "HUD und Bau-Leiste in der GameUi")
 	_check(
 		_placement_bar != null and _building_panel != null and _tax_panel != null,
@@ -633,6 +649,69 @@ func _test_leaderboard_panel() -> void:
 
 	_leaderboard_panel.close()
 	_check(not _leaderboard_panel.visible, "Leaderboard-Panel schliesst")
+
+
+## Der Offline-Bericht (HT-94): startet still, erscheint nur oberhalb der
+## Schwelle, zeigt Dauer und die drei Zuwächse und schließt über „Weiter".
+func _test_offline_report() -> void:
+	_check(not _offline_report.visible, "Offline-Bericht startet unsichtbar (kein Spielstand im Test)")
+
+	# Unter der Schwelle bleibt es still – auch wenn Ertrag da wäre.
+	var too_short := {
+		"seconds": OfflineProgress.OFFLINE_REPORT_MIN_SECONDS - 1.0,
+		"money": 500.0,
+		"population": 4,
+		"knowledge": 20.0,
+	}
+	_check(
+		not _offline_report.maybe_show(too_short),
+		"kurze Pause -> maybe_show meldet 'nicht gezeigt'"
+	)
+	_check(not _offline_report.visible, "kurze Pause -> Bericht bleibt zu")
+
+	# Lange weg, aber nichts verdient: ebenfalls kein leeres Modal.
+	var nothing_earned := {
+		"seconds": 11520.0, "money": 0.0, "population": 0, "knowledge": 0.0
+	}
+	_check(not _offline_report.maybe_show(nothing_earned), "ohne Ertrag kein Bericht")
+	_check(not _offline_report.visible, "ohne Ertrag bleibt der Bericht zu")
+
+	# Der echte Fall: 3 h 12 min weg, alle drei Ressourcen gewachsen.
+	var report := {"seconds": 11520.0, "money": 1250.0, "population": 12, "knowledge": 84.0}
+	_check(_offline_report.maybe_show(report), "langer Ertrag -> maybe_show meldet 'gezeigt'")
+	_check(_offline_report.visible, "Offline-Bericht oeffnet")
+
+	_check_offline_row("money", UiFormat.compact_signed(1250.0))
+	_check_offline_row("population", UiFormat.compact_signed(12.0))
+	_check_offline_row("knowledge", UiFormat.compact_signed(84.0))
+
+	var duration_shown := false
+	for node in _offline_report.find_children("", "Label", true, false):
+		if (node as Label).text == UiFormat.duration(11520.0):
+			duration_shown = true
+	_check(duration_shown, "Bericht zeigt die Abwesenheitsdauer '%s'" % UiFormat.duration(11520.0))
+
+	var button := _offline_report.find_child("ContinueButton", true, false) as Button
+	_check(button != null, "Weiter-Button vorhanden")
+	if button != null:
+		_check(
+			button.custom_minimum_size.y >= UiTokens.TOUCH_MIN,
+			"Weiter-Button in Touch-Groesse"
+		)
+		button.pressed.emit()
+	_check(not _offline_report.visible, "Weiter schliesst den Bericht")
+
+
+## Prüft den Wert einer Ertragszeile im Offline-Bericht.
+func _check_offline_row(key: String, expected: String) -> void:
+	var row := _offline_report.find_child("Row_%s" % key, true, false)
+	_check(row != null, "Zeile '%s' im Offline-Bericht vorhanden" % key)
+	if row == null:
+		return
+	var value := row.find_child("Value", true, false) as Label
+	_check(value != null, "Wert-Label der Zeile '%s'" % key)
+	if value != null:
+		_check_text(value.text, expected, "Zeile '%s' zeigt den Zuwachs" % key)
 
 
 ## Toasts stapeln sich, statt sich zu überschreiben, und der Aufstieg bekommt

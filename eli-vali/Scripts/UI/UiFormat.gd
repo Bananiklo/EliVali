@@ -23,6 +23,12 @@ const COMPACT_FROM: float = 10000.0
 ## Bis zu diesem Kurzwert bleibt eine Nachkommastelle stehen (12.4k, aber 124k).
 const DECIMAL_LIMIT: float = 100.0
 
+## Zeit-Stufen für `duration()`. Bewusst benannt, damit die Umrechnung im Code
+## nicht als nackte 60/24 dasteht.
+const SECONDS_PER_MINUTE: int = 60
+const MINUTES_PER_HOUR: int = 60
+const HOURS_PER_DAY: int = 24
+
 # Effekt-Schlüssel der Skills (`SkillData.effect_type`) -> lesbare Wirkung. Der
 # Wert wird als Prozentsatz eingesetzt, weil alle bisherigen Effekte
 # Multiplikatoren sind.
@@ -83,6 +89,34 @@ static func percent(ratio_value: float) -> String:
 ## Multiplikator als "×1.15". Für den Zuzugs-Faktor im Steuer-Panel.
 static func multiplier(value: float) -> String:
 	return "×%.2f" % value
+
+
+## Zeitspanne in Sekunden als grobe Dauer: "45 s", "12 min", "3 h 12 min",
+## "2 d 5 h". Für den „Während du weg warst"-Bericht (HT-94), wo die
+## Größenordnung zählt und nicht die Sekunde. Die jeweils kleinste Einheit fällt
+## weg, sobald eine größere da ist – "3 h 12 min 07 s" liest niemand.
+## Negative Werte gelten als 0.
+static func duration(seconds: float) -> String:
+	var total: int = maxi(0, int(seconds))
+	if total < SECONDS_PER_MINUTE:
+		return "%d s" % total
+
+	var minutes: int = total / SECONDS_PER_MINUTE
+	if minutes < MINUTES_PER_HOUR:
+		return "%d min" % minutes
+
+	var hours: int = minutes / MINUTES_PER_HOUR
+	var rest_minutes: int = minutes % MINUTES_PER_HOUR
+	if hours < HOURS_PER_DAY:
+		if rest_minutes == 0:
+			return "%d h" % hours
+		return "%d h %d min" % [hours, rest_minutes]
+
+	var days: int = hours / HOURS_PER_DAY
+	var rest_hours: int = hours % HOURS_PER_DAY
+	if rest_hours == 0:
+		return "%d d" % days
+	return "%d d %d h" % [days, rest_hours]
 
 
 ## Wirkung eines Skills als kurzer Satzteil: "+10 % Einkommen". Unbekannte

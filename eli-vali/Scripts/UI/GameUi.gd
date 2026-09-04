@@ -3,9 +3,9 @@ class_name GameUi
 ## Zusammenbau und Verdrahtung der Spiel-UI (Epic HT-E18).
 ##
 ## Eine einzige Stelle, an der HUD (HT-62/63), Bau-Leiste (HT-64),
-## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69)
-## und Leaderboard-Panel (HT-88) zusammenkommen und mit dem `BuildController`
-## verbunden werden. Die Panels
+## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69),
+## Leaderboard-Panel (HT-88) und der Offline-Bericht (HT-94) zusammenkommen und
+## mit dem `BuildController` verbunden werden. Die Panels
 ## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
 ##
 ## Der wichtigste Job ist die Belegung des unteren Bildschirmrands: dort liegen
@@ -27,6 +27,7 @@ class_name GameUi
 @onready var _tax_panel: TaxPanel = $TaxPanel
 @onready var _context_menu: BuildContextMenu = $ContextMenu
 @onready var _leaderboard_panel: LeaderboardPanel = $LeaderboardPanel
+@onready var _offline_report: OfflineReportPanel = $OfflineReport
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -63,6 +64,11 @@ func _ready() -> void:
 	# Der Controller stellt beim Start das Rathaus auf; je nach Knoten-Reihenfolge
 	# war das HUD dabei schon fertig. Ein Nachziehen kostet nichts.
 	_hud.refresh()
+
+	# Offline-Bericht (HT-94) erst am Ende des Frames: der `BuildController` lädt
+	# den Spielstand in seinem eigenen `_ready()`, und je nach Knoten-Reihenfolge
+	# ist das hier noch nicht passiert. Aufgeschoben steht der Bericht sicher.
+	show_offline_report.call_deferred()
 
 
 # --- Unterer Bildschirmrand -------------------------------------------------
@@ -144,3 +150,18 @@ func _on_demolish_requested() -> void:
 func _on_skills_pressed() -> void:
 	if _skill_tree != null:
 		_skill_tree.toggle()
+
+
+# --- Offline-Bericht (HT-94) ------------------------------------------------
+
+## Fragt den `SaveManager` nach dem Ertrag der letzten Abwesenheit und lässt das
+## Modal selbst entscheiden, ob er einen Bericht wert ist. Ohne Spielstand oder
+## nach kurzer Pause passiert nichts. Gibt zurück, ob der Bericht aufgegangen ist.
+##
+## Öffentlich, weil der Aufruf beim Start aufgeschoben ist und sich sonst nicht
+## prüfen ließe (`OfflineProgressTest`).
+func show_offline_report() -> bool:
+	var save := get_node_or_null("/root/SaveManager") as SaveLedger
+	if save == null:
+		return false
+	return _offline_report.maybe_show(save.get_last_offline_report())
