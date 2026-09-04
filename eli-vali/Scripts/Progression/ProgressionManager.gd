@@ -141,22 +141,27 @@ func _ready() -> void:
 	add_child(_tick_timer)
 	_tick_timer.timeout.connect(_on_knowledge_tick)
 
-	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
-	_connect_skills.call_deferred()
+	# Aufgeschoben, weil die Effekt-Quellen erst nach diesem Autoload entstehen.
+	_connect_effect_sources.call_deferred()
 
 
 ## Wissen, Geld oder Bevölkerung haben sich geändert – das kann eine
 ## Level-Bedingung erfüllen (HT-E15). Die Gebäude-Bedingung liegt gecacht vor,
 ## daher genügt hier die reine Neuprüfung.
-# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+# --- Modifikatoren (HT-165 / HT-132) ----------------------------------------
+# Gefragt wird nie eine einzelne Quelle, sondern `StateEffects`: es legt Skills
+# und Großprojekte zusammen. Verbunden werden dagegen alle Quellen einzeln – nur
+# sie wissen, wann sich bei ihnen etwas geändert hat.
 
-## Verbindet sich mit dem `SkillManager` und leitet einmal mit dessen Effekten
-## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
-func _connect_skills() -> void:
+## Verbindet sich mit allen Effekt-Quellen und leitet einmal mit ihren Effekten
+## nach. Fehlt eine (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
+func _connect_effect_sources() -> void:
 	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
-	if _skills == null:
-		return
-	_skills.effect_changed.connect(_on_effect_changed)
+	if _skills != null:
+		_skills.effect_changed.connect(_on_effect_changed)
+	var wonders := get_node_or_null("/root/WonderManager") as WonderLedger
+	if wonders != null:
+		wonders.effect_changed.connect(_on_effect_changed)
 	_refresh_from_grid()
 
 
@@ -166,9 +171,10 @@ func _on_effect_changed(_effect_type: StringName) -> void:
 	_refresh_from_grid()
 
 
-## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+## Summe eines Modifikators über alle Quellen (Skills, Großprojekte), oder 0.0
+## außerhalb einer laufenden Szene.
 func _effect(effect_type: StringName, target: StringName = &"") -> float:
-	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+	return StateEffects.total(effect_type, target)
 
 
 func _on_progress_stat_changed(_value: Variant) -> void:
@@ -251,7 +257,7 @@ func _refresh_from_grid() -> void:
 func _recompute_knowledge_per_minute() -> void:
 	var total: float = (
 		(
-			sum_knowledge(_grid.get_all_buildings())
+			sum_knowledge(_grid.get_active_buildings())
 			* population_knowledge_factor(_game_state.population)
 			+ civic_knowledge(
 				_game_state.population, _effect(SkillEffects.KNOWLEDGE_FROM_POPULATION)
@@ -279,10 +285,13 @@ func _on_knowledge_tick() -> void:
 ## `PopulationRegister._recompute_housing_capacity`). Die GameManager-Setter
 ## klemmen auf `>= 0` und feuern ihre Signale nur bei echter Änderung.
 func _recompute_state_capacity() -> void:
-	var buildings: Array = _grid.get_all_buildings()
-	_game_state.state_capacity_used = sum_capacity_cost(buildings)
+	# Zwei verschiedene Listen (HT-E33): **verbraucht** wird ab dem ersten Tag,
+	# auch von einer Baustelle – sonst ließe sich das Kapazitätslimit umgehen,
+	# indem man alles gleichzeitig anfängt. **Geliefert** wird erst, wenn der
+	# Versorgungsbau steht.
+	_game_state.state_capacity_used = sum_capacity_cost(_grid.get_all_buildings())
 	_game_state.state_capacity_max = int(
-		float(sum_capacity_supply(buildings))
+		float(sum_capacity_supply(_grid.get_active_buildings()))
 		* (1.0 + _effect(SkillEffects.STATE_CAPACITY_MULTIPLIER))
 	)
 
@@ -326,7 +335,8 @@ func _load_levels() -> void:
 ## jedem `cell_changed`, damit die Level-Prüfung bei Geld-/Bevölkerungs-Ticks
 ## nicht über alle Gebäude iterieren muss.
 func _recompute_building_snapshot() -> void:
-	var buildings: Array = _grid.get_all_buildings()
+	# Eine Baustelle erfüllt noch keine Level-Bedingung (HT-E33).
+	var buildings: Array = _grid.get_active_buildings()
 	_building_counts = count_buildings_by_id(buildings)
 	_town_hall_level = town_hall_level(buildings)
 

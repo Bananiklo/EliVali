@@ -224,19 +224,24 @@ func _ready() -> void:
 	add_child(_growth_timer)
 	_growth_timer.timeout.connect(_on_growth_tick)
 
-	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
-	_connect_skills.call_deferred()
+	# Aufgeschoben, weil die Effekt-Quellen erst nach diesem Autoload entstehen.
+	_connect_effect_sources.call_deferred()
 
 
-# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+# --- Modifikatoren (HT-165 / HT-132) ----------------------------------------
+# Gefragt wird nie eine einzelne Quelle, sondern `StateEffects`: es legt Skills
+# und Großprojekte zusammen. Verbunden werden dagegen alle Quellen einzeln – nur
+# sie wissen, wann sich bei ihnen etwas geändert hat.
 
-## Verbindet sich mit dem `SkillManager` und leitet einmal mit dessen Effekten
-## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
-func _connect_skills() -> void:
+## Verbindet sich mit allen Effekt-Quellen und leitet einmal mit ihren Effekten
+## nach. Fehlt eine (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
+func _connect_effect_sources() -> void:
 	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
-	if _skills == null:
-		return
-	_skills.effect_changed.connect(_on_effect_changed)
+	if _skills != null:
+		_skills.effect_changed.connect(_on_effect_changed)
+	var wonders := get_node_or_null("/root/WonderManager") as WonderLedger
+	if wonders != null:
+		wonders.effect_changed.connect(_on_effect_changed)
 	_refresh_from_buildings()
 	_broadcast_growth_rate()
 
@@ -248,15 +253,16 @@ func _on_effect_changed(_effect_type: StringName) -> void:
 	_broadcast_growth_rate()
 
 
-## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+## Summe eines Modifikators über alle Quellen (Skills, Großprojekte), oder 0.0
+## außerhalb einer laufenden Szene.
 func _effect(effect_type: StringName, target: StringName = &"") -> float:
-	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+	return StateEffects.total(effect_type, target)
 
 
 ## Obergrenze, bis zu der die Bevölkerung wachsen darf: die Wohnkapazität, und
 ## mit `overcrowding_growth` (HT-164) ein Stück darüber hinaus.
 func growth_limit() -> float:
-	if not (_skills != null and _skills.has_effect(SkillEffects.OVERCROWDING_GROWTH)):
+	if not StateEffects.has(SkillEffects.OVERCROWDING_GROWTH):
 		return float(housing_capacity)
 	return float(housing_capacity) * OVERCROWDING_CAPACITY_LIMIT
 
@@ -369,7 +375,7 @@ func _refresh_from_buildings() -> void:
 ## (gleiches Muster wie `EconomyLedger._recompute_income`).
 func _recompute_housing_capacity() -> void:
 	var total: int = sum_population_capacity(
-		_grid.get_all_buildings(), int(_effect(SkillEffects.HOUSING_BONUS_PER_HOUSE))
+		_grid.get_active_buildings(), int(_effect(SkillEffects.HOUSING_BONUS_PER_HOUSE))
 	)
 	if total != housing_capacity:
 		housing_capacity = total
@@ -396,7 +402,7 @@ func _recompute_workforce() -> void:
 ## `_recompute_housing_capacity`). Getrennt gehalten, damit der Zuzugs-Tick nicht
 ## bei jedem Schritt über alle Gebäude iterieren muss.
 func _recompute_building_happiness() -> void:
-	_building_happiness_sum = sum_building_happiness(_grid.get_all_buildings())
+	_building_happiness_sum = sum_building_happiness(_grid.get_active_buildings())
 
 
 ## Leitet den Synergie-Beitrag zur Happiness frisch aus der Nachbarschaft aller
@@ -411,8 +417,9 @@ func get_synergy_happiness_sum() -> float:
 
 
 func _recompute_synergy_happiness() -> void:
-	var bonuses: Dictionary = _skills.range_bonus_by_building() if _skills != null else {}
-	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(_grid, bonuses)
+	var pairs: Array = SynergyCatalog.collect_adjacent_type_pairs(
+		_grid, StateEffects.range_bonus_by_building()
+	)
 	var next: float = _synergy.sum_effect_for_pairs(pairs, &"happiness")
 	if is_equal_approx(next, _synergy_happiness_sum):
 		return

@@ -770,6 +770,138 @@ Kein Balancing-Anspruch: `touch_pan_sensitivity`, `touch_zoom_sensitivity`,
 `long_press_seconds` (0,45 s) und `tap_slop_px` (12 px) sind Platzhalter als
 `@export`.
 
+### Großprojekte / Wonders (HT-E33)
+
+Einzigartige Großbauten mit Bauzeit und staatsweiter Wirkung: das Fern-Ziel, auf
+das ein Staat hinarbeitet. Sie sind bewusst **kein** weiterer Gebäudetyp im
+Baukatalog – ein Wonder baut man einmal, es kostet ein Vielfaches, es dauert
+Minuten, und es wirkt danach auf alle Säulen.
+
+**Ein Wonder ist trotzdem ein Gebäude.** `WonderData`
+(`Scripts/Buildings/WonderData.gd`) **erbt** von `BuildingData` und bringt nur
+mit, was ein Haus nicht hat. Alles andere – Grundfläche, Modell, Icon, Baukosten,
+Kapazitätsverbrauch, Platzier-Vorschau, Spielstand-Eintrag – kommt unverändert
+aus dem bestehenden Bau-Weg. Es gibt keinen zweiten Platzier-Modus und keine
+zweite Gebäudeliste in der Welt.
+
+- **`unique`** – es gibt je Staat höchstens eines. Bewusst ein Feld und keine
+  feste Regel, damit ein späteres „davon darf es mehrere geben" ohne Sonderweg
+  auskommt.
+- **`build_time_minutes`** – die Bauzeit (HT-130).
+- **`effects: Array[EffectData]`** – die Modifikator-Liste (HT-132). Ein Wonder
+  wirkt auf mehrere Kennwerte; sonst wäre es ein teures Gebäude.
+- **`unlock_condition` / `unlock_target` / `unlock_threshold`** – die
+  Freischalt-Bedingung in der **Bedingungs-Sprache der Erfolge**
+  (`AchievementLedger.CONDITION_*`). Dieselbe Frage („erreiche X von Y") gibt es
+  im Spiel schon; sie wird nicht zweimal beantwortet. `measure_condition()` ist
+  dafür aus `measure()` herausgelöst, `condition_text()` schreibt sie als Satz.
+  Das geerbte `unlock_level` gilt zusätzlich – es ist eine Eigenschaft **jedes**
+  Gebäudetyps, keine Wonder-Besonderheit.
+
+**Katalog.** Die `.tres` liegen in `Data/Wonders/`; der `BuildingRegistry` lädt
+den Ordner mit (`_load_dir`), führt Wonders aber in einer eigenen Liste:
+`get_all()` bleibt der Baukatalog, `get_wonders()` ist die Wonder-Liste. In
+welche Liste ein Eintrag gehört, entscheidet sein **Typ** und nicht sein Ordner.
+Über `get_data(id)` sind beide erreichbar – nur so findet ein Spielstand ein
+Wonder wieder.
+
+Drei Platzhalter (Balancing ausdrücklich vorläufig, Werte direkt in den `.tres`):
+
+| Wonder | Bedingung | Kosten | Bauzeit | Wirkung |
+| --- | --- | --- | --- | --- |
+| Große Bibliothek (2×2) | Staatslevel 2, 500 Wissen | 6 000 | 10 min | +25 % Wissen, −15 % Forschungszeit |
+| Handelsbörse (2×2) | Staatslevel 3, 250 Einwohner | 12 000 | 20 min | +20 % Einkommen, +5 % steuerfreie Spanne |
+| Volkspark (3×3) | Staatslevel 3, 40 Gebäude | 9 000 | 15 min | +25 % Zuzug, +10 Punkte Zuzugs-Toleranz |
+
+Alle drei sind `player_buildable = false` (sie stehen nicht im Baukatalog) und
+`demolishable = false` (ein Wahrzeichen bleibt). Ihre eigenen Kennwerte
+(Einkommen, Jobs, Wissen) sind bewusst 0 bis auf Zufriedenheit und
+Kapazitätsverbrauch: die Kraft eines Wonders steckt in seinem globalen Effekt,
+nicht in seiner Kachel. Ein eigenes Modell haben sie noch nicht – sie nutzen den
+Platzhalter-Klotz in ihrer Astfarbe.
+
+#### Bauzeit & Baustelle (HT-130)
+
+- **`WonderManager`** (Autoload, `Scripts/Progression/WonderManager.gd`,
+  `class_name WonderLedger`) merkt sich je laufendem Bau den **absoluten**
+  Fertigstellungs-Zeitpunkt (Unix-Zeit), genau wie ein Forschungsprojekt
+  (HT-142). Damit läuft die Bauzeit weiter, während das Spiel geschlossen ist –
+  der Offline-Fortschritt (HT-92) muss dafür **nichts** nachrechnen, der Bau ist
+  beim Laden schlicht fällig. Ein Sekunden-Timer (`complete_due()`) schließt ab,
+  was dran ist, und meldet `wonder_completed(id)`.
+- **`Building`** stellt die Bauzeit nur dar: `construction_ends_at` schaltet auf
+  eine **Baustelle** um – ein flacher Klotz über der belegten Grundfläche und
+  darüber die Restzeit als `Label3D` (`UiFormat.duration`, im Sekundentakt
+  nachgezogen). Das Gebäude entscheidet nicht, wann es fertig ist; der
+  `BuildController` ruft auf `wonder_completed` sein `finish_construction()`,
+  das Modell tritt an die Stelle der Baustelle und bekommt denselben kurzen
+  „Pop" wie ein Ausbau.
+- Kennwerte gelten ab dem ersten Tag: eine Baustelle belegt ihre Zellen und
+  verbraucht ihre Staatskapazität. Nur die **Wirkung** kommt mit der
+  Fertigstellung – sonst wäre die Bauzeit folgenlos.
+- **`BuildController`** kennt zwei zusätzliche Nein: `PLACEMENT_BUILT` („gibt es
+  nur einmal") und der schon vorhandene `PLACEMENT_LOCKED`, der bei einem Wonder
+  seine eigene Bedingung nennt statt eines Staatslevels (`PlacementBar`,
+  `PlacementGhost.color_for_status` / `icon_for_status`). Beide Prüfungen stehen
+  **vor** der Geldprüfung: niemand soll erst sparen und dann abprallen.
+
+#### Auswahl-UI (HT-131)
+
+- **`WonderPanel`** (`Scenes/UI/WonderPanel.tscn` + `Scripts/UI/WonderPanel.gd`)
+  – Modal wie Steuer-, Leaderboard- und Erfolge-Panel (Ebene 20, `SheetPanel`,
+  Backdrop, Escape schließt), erreichbar über einen eigenen HUD-Knopf
+  (`Assets/Icons/wonder.svg`).
+- Eine Zeile je Wonder, und jede Zeile ist in **genau einem** von vier
+  Zuständen: *fertig* (Wirkung aktiv), *im Bau* (Restzeit + Balken), *baubar*
+  (Preis, Bauzeit, Kapazität, „Bauen") oder *gesperrt* (Bedingung + Balken zum
+  Fortschritt dahin). Gesperrte Wonders bleiben ausdrücklich sichtbar – sie sind
+  das Fern-Ziel; wer sie nicht sieht, arbeitet nicht darauf hin.
+- Der Bauen-Button bleibt auch bei leerer Kasse anwählbar (der Preis färbt sich
+  rot): der Platzier-Modus sagt danach, was fehlt – ein toter Button verschwiege
+  denselben Grund.
+- Die Auswahl startet den ganz normalen Platzier-Modus. Verdrahtet wird das in
+  der `GameUi` (`wonder_selected` → `BuildController.start_placement`), genau wie
+  bei der Baukatalog-Schublade – der Controller merkt nicht, aus welcher Liste
+  die Auswahl kam.
+
+#### Wirkung & Spielstand (HT-132)
+
+Bis HT-165 gab es genau **eine** Quelle globaler Modifikatoren: gekaufte Skills.
+Mit den Wonders gibt es eine zweite, die dieselben `SkillEffects`-Schlüssel
+setzt. Damit kein Fach-Manager anfängt, seine Modifikatoren aus zwei Töpfen
+zusammenzusuchen, sind drei Teile entstanden:
+
+- **`EffectTotals`** (`Scripts/Progression/EffectTotals.gd`) – die Buchhaltung
+  `effect_type -> { effect_target -> Summe }`, die vorher direkt im
+  `SkillLedger` lag. Beide Quellen führen jetzt je eine davon und geben sie über
+  `get_effect_totals()` heraus.
+- **`StateEffects`** (`Scripts/Progression/StateEffects.gd`) – die **eine**
+  Auskunft: `total()`, `multiplier()`, `has()`, `targets()`,
+  `range_bonus_by_building()` legen die Summen aller Quellen (`SOURCES`)
+  zusammen. `EconomyLedger`, `PopulationRegister`, `ProgressionCore`,
+  `BuildingCosts` und der Offline-Bonus im `SaveLedger` fragen ab sofort dort.
+  Eine dritte Quelle (Events, Verfassung) braucht damit keine Zeile in den
+  Fach-Managern, nur einen Eintrag in `SOURCES`.
+- **`StateEffects.push_multipliers()`** – die drei ältesten Effekte (HT-42)
+  gehen weiter einen Push-Weg in ihr Zielsystem. Geschrieben wird dabei immer
+  die **Gesamtsumme**, nie der Anteil einer Quelle: sonst überschriebe die
+  zweite Quelle die erste. Jede Quelle ruft das nach einer Änderung, und auch
+  `SkillLedger.restore_purchased()` setzt darüber zurück statt hart auf 1.0.
+
+Die Fach-Manager verbinden sich weiterhin mit **jeder** Quelle einzeln
+(`_connect_effect_sources`, vormals `_connect_skills`) – nur die Quelle weiß,
+wann sich bei ihr etwas geändert hat.
+
+Im Spielstand steht unter `wonders` beides: die fertigen ids und die laufenden
+Bauten mit ihrem absoluten Fertigstellungs-Zeitpunkt
+(`WonderLedger.capture_state()` / `restore_state()`). Wiederhergestellt wird
+**vor** dem Wiederaufbau der Gebäude – der `BuildController` fragt beim
+Aufstellen, ob ein Wonder noch im Bau ist, um seine Baustelle mit der richtigen
+Restzeit zu zeigen. Anders als Erfolge und Bestwerte sind Wonders Fortschritt
+**dieses** Staates: `new_game()` räumt sie mit ab.
+
+- **`project.godot`** – Autoload `WonderManager` (nach `SkillManager`).
+
 ## Säule „Wirtschaft"
 
 ### Geld & Einnahmen (HT-E6)
@@ -3003,6 +3135,23 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Die 3D-Ansicht selbst ist headless nicht prüfbar (kein Renderer) – geprüft wird,
   dass die Karten dann sauber auf ihr flaches Icon zurückfallen; das Bild steht
   als Screenshot unter `Docs/Screenshots/HT-193/`.
+- `Tests/WonderTest.gd` – Großprojekte (Epic HT-E33 / HT-129–HT-132). Zwei
+  Teile: die reinen Helfer ohne Szene (`WonderData.remaining_seconds` /
+  `is_complete` inkl. „nie gestartet zählt nicht als fertig", `build_seconds`
+  auch negativ, die Freischalt-Bedingung samt Fortschritt und leerer Bedingung,
+  `AchievementLedger.measure_condition` inkl. Gebäudetyp und unbekanntem
+  Schlüssel, die beiden Textbausteine `unlock_text` / `effect_text` und die
+  Buchhaltung `EffectTotals` – Addition, Ziele, Zell-Tabelle, Zurücksetzen) und
+  die echte `World.tscn`: die drei `.tres` stehen im Katalog, aber **nicht** in
+  der Gebäude-Liste, jedes nutzt nur bekannte Effekt-Typen; ein Wonder wird
+  wirklich platziert (2×2 belegt, Baustelle statt Modell, Wirkung noch aus), ein
+  zweites Exemplar prallt mit `PLACEMENT_BUILT` ab, ein **zurückdatierter**
+  Fertigstellungs-Zeitpunkt macht es fertig (zugleich der Offline-Fall) – erst
+  dann wirken beide Effekte und stehen im `ProgressionManager`; zuletzt der
+  Spielstand (fertiges Wonder samt Wirkung übersteht Störung und Laden) und die
+  Neugründung (Wonder und Wirkung sind weg). `SaveRoundTripTest.gd` prüft
+  zusätzlich den **laufenden** Bau: Restzeit und Baustelle stehen nach dem Laden
+  wieder da.
 - `Tests/SafeAreaTest.gd` – `SafeAreaContainer` (HT-84, Epic HT-E22): ohne
   Safe-Area-Info liefert `get_insets()` `Vector4i.ZERO` (der Desktop-Fallback,
   auch dieser Testlauf, sowie `null`), ohne zusätzliche Insets bleibt es beim

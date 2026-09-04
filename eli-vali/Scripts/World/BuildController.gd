@@ -66,6 +66,8 @@ const PLACEMENT_LOCKED: StringName = &"locked"
 const PLACEMENT_NO_MONEY: StringName = &"no_money"
 ## Die freie Staatskapazität reicht nicht (HT-E13).
 const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
+## Dieses Großprojekt steht schon im Staat (HT-129): einzigartig heißt einmal.
+const PLACEMENT_BUILT: StringName = &"built"
 
 ## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
 ## und mit der aktiven `BuildingData` bestückt wird.
@@ -109,6 +111,7 @@ var _economy: EconomyLedger
 var _progression: ProgressionCore
 var _registry: BuildingCatalog
 var _game_state: GameState
+var _wonders: WonderLedger
 var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
@@ -163,6 +166,7 @@ func _ready() -> void:
 	_registry = get_node("/root/BuildingRegistry") as BuildingCatalog
 	_game_state = get_node("/root/GameManager") as GameState
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
+	_wonders = get_node_or_null("/root/WonderManager") as WonderLedger
 
 	_build_markers()
 
@@ -189,6 +193,12 @@ func _ready() -> void:
 	_game_state.state_capacity_used_changed.connect(_on_placement_condition_changed)
 	_game_state.state_capacity_max_changed.connect(_on_placement_condition_changed)
 	_game_state.state_level_changed.connect(_on_placement_condition_changed)
+
+	# Ein fertiges Großprojekt (HT-130) tauscht seine Baustelle gegen das
+	# fertige Modell. Wann das so weit ist, entscheidet der `WonderManager`;
+	# hier steht nur, was in der Welt daraufhin passiert.
+	if _wonders != null:
+		_wonders.wonder_completed.connect(_on_wonder_completed)
 
 	# Spielstand (HT-E20): gibt es einen, baut ihn der SaveManager über die
 	# Rückrufe unten wieder auf – sonst startet ein frisches Spiel mit dem
@@ -348,6 +358,13 @@ func _spawn_saved_building(entry: Dictionary) -> void:
 	var saved_data := data.duplicate()
 	saved_data.level = maxi(1, int(entry.get("level", 1)))
 	var building := _spawn_building(saved_data, origin, size)
+
+	# Ein Großprojekt, das beim Speichern noch im Bau war, steht auch nach dem
+	# Laden als Baustelle da – mit der Restzeit, die inzwischen wirklich
+	# vergangen ist (HT-130). Der Zeitpunkt kommt aus dem `WonderManager`, den
+	# der `SaveManager` vor dem Wiederaufbau schon eingespielt hat.
+	if _wonders != null and _wonders.is_building(id):
+		building.construction_ends_at = _wonders.completion_time(id)
 
 	if not _grid.occupy_area(origin, size, building):
 		push_warning("BuildController: Spielstand-Gebäude '%s' bei %s passt nicht – übersprungen." % [id, origin])
@@ -646,6 +663,15 @@ func get_status_for_cell(cell: Vector2i) -> StringName:
 	# (HT-156), sonst ließe sich ein 2×2 halb über den Rand setzen.
 	if not _grid.is_area_free(cell, _placement_data.get_footprint()):
 		return PLACEMENT_OCCUPIED
+	# Großprojekte (HT-129) haben zwei zusätzliche Nein: es steht schon eines,
+	# oder ihre Bedingung ist noch nicht erfüllt. Beides vor dem Geld – der
+	# Spieler soll nicht erst sparen, um dann abzuprallen.
+	var wonder := _placement_data as WonderData
+	if wonder != null and _wonders != null:
+		if wonder.unique and _wonders.is_placed(wonder.id):
+			return PLACEMENT_BUILT
+		if not _wonders.is_unlocked(wonder.id):
+			return PLACEMENT_LOCKED
 	if BuildingCosts.unlock_level(_placement_data) > _game_state.state_level:
 		return PLACEMENT_LOCKED
 	if not _economy.can_afford(BuildingCosts.build_cost(_placement_data)):
@@ -683,6 +709,10 @@ func confirm_placement() -> bool:
 	# dass das Geld reicht.
 	_economy.spend(BuildingCosts.build_cost(_placement_data))
 
+	# Großprojekte (HT-130) stehen erst als Baustelle da. Den Zeitpunkt kennt der
+	# `WonderManager`; das Gebäude bekommt ihn nur zum Anzeigen der Restzeit.
+	_begin_wonder_construction(building)
+
 	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
 	# späterer Abriss nimmt das nicht zurück.
@@ -692,6 +722,41 @@ func confirm_placement() -> bool:
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
 	return true
+
+
+# --- Großprojekte (Epic HT-E33) --------------------------------------------
+# Der Controller entscheidet hier nichts über Wonders – er verbindet nur den
+# `WonderManager` mit der Welt: „gestartet" wird zur Baustelle, „fertig" zum
+# Modell. Die Bauzeit selbst läuft im Manager (und damit auch offline).
+
+## Startet die Bauzeit für ein gerade platziertes Großprojekt. Für jedes andere
+## Gebäude passiert nichts – es steht sofort fertig da.
+func _begin_wonder_construction(building: Building) -> void:
+	if _wonders == null or building == null:
+		return
+	var wonder := building.data as WonderData
+	if wonder == null:
+		return
+	if not _wonders.start_construction(wonder.id):
+		return
+	building.construction_ends_at = _wonders.completion_time(wonder.id)
+
+
+## Ein Großprojekt ist fertig: seine Baustelle in der Welt wird zum Modell.
+func _on_wonder_completed(id: StringName) -> void:
+	var building := _find_building_by_id(id)
+	if building != null:
+		building.finish_construction()
+
+
+## Das gebaute Gebäude eines Typs, oder `null`. Für die Großprojekte genau
+## richtig, weil es von ihnen nur eines gibt (`WonderData.unique`).
+func _find_building_by_id(id: StringName) -> Building:
+	for node in _grid.get_all_buildings():
+		var building := node as Building
+		if building != null and building.data != null and building.data.id == id:
+			return building
+	return null
 
 
 # --- Schnellbau (HT-152) ---------------------------------------------------
@@ -859,6 +924,8 @@ func _notify_placement_blocked(status: StringName) -> void:
 				"Nicht genug Staatskapazität für %s (%d)"
 				% [name_text, BuildingCosts.capacity_cost(_placement_data)]
 			)
+		PLACEMENT_BUILT:
+			_toast.show_message("%s gibt es nur einmal" % name_text)
 		_:
 			_toast.show_message("Zuerst ein freies Feld antippen")
 
@@ -918,6 +985,13 @@ func demolish_selected() -> bool:
 
 	var refund := _building_cost(_selected_building) * BuildingCosts.refund_ratio(refund_ratio)
 	_economy.earn(refund)
+
+	# Ein abgerissenes Großprojekt ist keines mehr: Bauzeit und Wirkung gehen mit
+	# (HT-132). Die Wonder-`.tres` sind `demolishable = false`, hier kommt also
+	# gerade keines an – die Zeile steht, damit ein späteres abreißbares
+	# Großprojekt keine hängengebliebene Wirkung hinterlässt.
+	if _wonders != null and building != null and building.data is WonderData:
+		_wonders.remove(building.data.id)
 
 	# `_selected_cell` ist die Ursprungszelle – ein Mehrfeld-Gebäude gibt damit
 	# alle seine Zellen frei, nicht nur die angetippte (HT-156).

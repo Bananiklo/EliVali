@@ -21,6 +21,9 @@ class_name SaveLedger
 ##   - die Leaderboard-Bestwerte (HT-86) und die freigeschalteten Erfolge
 ##     (HT-145) – beide überleben bewusst auch `new_game()` und bilden damit den
 ##     „Meta"-Teil des Spielstands,
+##   - die Großprojekte (HT-132): welche fertig sind und wann ein laufender Bau
+##     fertig wird – als **absoluter** Zeitpunkt, damit er auch während der
+##     Abwesenheit weiterläuft (wie die Forschungsprojekte),
 ##   - der Zeitpunkt des Speicherns (`saved_at_unix`, HT-92) als Grundlage für
 ##     den Offline-Fortschritt.
 ## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
@@ -133,7 +136,8 @@ func save_game() -> bool:
 		Time.get_unix_time_from_system(),
 		_capture_achievements(),
 		_capture_research(),
-		_game_state().get_discovered_buildings()
+		_game_state().get_discovered_buildings(),
+		_capture_wonders()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -192,6 +196,8 @@ func load_game() -> bool:
 	_apply_skills(payload.get("skills", []))
 	_apply_research(payload.get("research", {}))
 	_apply_leaderboard(payload.get("leaderboard", {}))
+	# Vor dem Wiederaufbau: die Gebäude fragen hier nach ihrer Restbauzeit.
+	_apply_wonders(payload.get("wonders", {}))
 
 	if _world != null and _world.has_method("rebuild_from_save"):
 		_world.rebuild_from_save(payload.get("buildings", []))
@@ -249,6 +255,9 @@ func new_game() -> void:
 	# Leere Liste: markiert nichts als gekauft, räumt laufende Forschungsprojekte
 	# ab (HT-142) und setzt alle Skill-Multiplikatoren auf 1.0 zurück.
 	_apply_skills([])
+	# Großprojekte sind Fortschritt **dieses** Staates, kein Meta-Fortschritt wie
+	# Erfolge und Bestwerte: eine Neugründung fängt ohne sie an (HT-132).
+	_apply_wonders({})
 
 	if _world != null and _world.has_method("reset_to_new_game"):
 		_world.reset_to_new_game()
@@ -287,14 +296,13 @@ func _apply_offline_progress(seconds: float) -> Dictionary:
 	if seconds <= 0.0:
 		return report
 
-	# Der Wirkungsgrad ist Balancing (HT-95); ein Skill kann ihn heben (HT-164,
-	# `offline_yield_multiplier`). Beides trifft sich an dieser einen Stelle, statt
-	# in jeder der drei Ressourcen-Hochrechnungen.
-	var skills := _skill_ledger()
-	var bonus: float = (
-		skills.effect_total(SkillEffects.OFFLINE_YIELD_MULTIPLIER) if skills != null else 0.0
+	# Der Wirkungsgrad ist Balancing (HT-95); ein Skill oder ein Großprojekt kann
+	# ihn heben (`offline_yield_multiplier`). Alles trifft sich an dieser einen
+	# Stelle, statt in jeder der drei Ressourcen-Hochrechnungen – und welche
+	# Quelle den Bonus stellt, fragt `StateEffects` (HT-132).
+	var efficiency: float = OfflineProgress.efficiency_with_bonus(
+		StateEffects.total(SkillEffects.OFFLINE_YIELD_MULTIPLIER)
 	)
-	var efficiency: float = OfflineProgress.efficiency_with_bonus(bonus)
 
 	var economy := _economy_ledger()
 	if economy != null:
@@ -373,6 +381,13 @@ func _capture_research() -> Dictionary:
 	return skills.capture_research()
 
 
+func _capture_wonders() -> Dictionary:
+	var wonders := _wonder_ledger()
+	if wonders == null:
+		return {}
+	return wonders.capture_state()
+
+
 # --- Zustand anwenden -------------------------------------------------------
 
 func _apply_game_state(data: Dictionary) -> void:
@@ -401,6 +416,15 @@ func _apply_research(data: Dictionary) -> void:
 	var skills := _skill_ledger()
 	if skills != null:
 		skills.restore_research(data)
+
+
+## Stellt die Großprojekte wieder her (HT-132). Muss **vor** dem Wiederaufbau der
+## Gebäude laufen: der `BuildController` fragt beim Aufstellen, ob ein Wonder
+## noch im Bau ist, um seine Baustelle mit der richtigen Restzeit zu zeigen.
+func _apply_wonders(data: Dictionary) -> void:
+	var wonders := _wonder_ledger()
+	if wonders != null:
+		wonders.restore_state(data)
 
 
 func _apply_achievements(ids: Array) -> void:
@@ -453,7 +477,8 @@ static func build_payload(
 	saved_at_unix: float,
 	achievements: Array = [],
 	research: Dictionary = {},
-	discovered: Array = []
+	discovered: Array = [],
+	wonders: Dictionary = {}
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -465,6 +490,7 @@ static func build_payload(
 		"achievements": achievements,
 		"research": research,
 		"discovered": discovered,
+		"wonders": wonders,
 	}
 
 
@@ -540,3 +566,7 @@ func _population_register() -> PopulationRegister:
 
 func _progression_core() -> ProgressionCore:
 	return get_node_or_null("/root/ProgressionManager") as ProgressionCore
+
+
+func _wonder_ledger() -> WonderLedger:
+	return get_node_or_null("/root/WonderManager") as WonderLedger

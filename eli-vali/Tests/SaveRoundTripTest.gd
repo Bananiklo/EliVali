@@ -19,6 +19,10 @@ const HOUSE_A: Vector2i = Vector2i(0, 0)
 const HOUSE_B: Vector2i = Vector2i(1, 0)
 const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
 const SKILL_ID: StringName = &"trade_efficiency"
+## Ein Großprojekt im Bau (HT-132): sein Fertigstellungs-Zeitpunkt muss den
+## Spielstand überstehen, sonst finge die Bauzeit beim Laden von vorne an.
+const WONDER_ID: StringName = &"great_library"
+const WONDER_CELL: Vector2i = Vector2i(0, 2)
 
 var _failures: int = 0
 var _frames: int = 0
@@ -33,6 +37,7 @@ var _registry: BuildingCatalog
 var _economy: EconomyLedger
 var _skills: SkillLedger
 var _save: SaveLedger
+var _wonders: WonderLedger
 var _leaderboard: LeaderboardLedger
 var _achievements: AchievementLedger
 
@@ -43,6 +48,7 @@ var _income_before: float = 0.0
 var _money_before: float = 0.0
 var _multiplier_before: float = 0.0
 var _knowledge_before: float = 0.0
+var _wonder_remaining_before: float = 0.0
 
 
 func _initialize() -> void:
@@ -52,6 +58,7 @@ func _initialize() -> void:
 	_economy = root.get_node("EconomyManager") as EconomyLedger
 	_skills = root.get_node("SkillManager") as SkillLedger
 	_save = root.get_node("SaveManager") as SaveLedger
+	_wonders = root.get_node("WonderManager") as WonderLedger
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 	_achievements = root.get_node("AchievementManager") as AchievementLedger
 
@@ -161,6 +168,20 @@ func _setup_and_save() -> void:
 	_check(_controller.upgrade_selected(), "erstes Haus ausgebaut")
 	_controller.deselect()
 
+	# Ein Großprojekt in Bau (HT-132). Staatslevel 2 von Hand: das Wonder ist ab
+	# dort freigeschaltet, und die reguläre Stufe käme erst über Einwohner, auf
+	# die dieser Test nicht warten kann.
+	_game_state.state_level = 2
+	var library := _registry.get_data(WONDER_ID)
+	_check(library != null, "Grossprojekt '%s' im Katalog" % WONDER_ID)
+	if library != null:
+		_controller.start_placement(library)
+		_controller.set_target_cell(WONDER_CELL)
+		_check(_controller.confirm_placement(), "Grossprojekt platziert")
+		_controller.cancel_placement()
+		_wonder_remaining_before = _wonders.remaining_seconds(WONDER_ID)
+		_check(_wonder_remaining_before > 0.0, "das Grossprojekt ist im Bau")
+
 	# Skill direkt als gekauft setzen (die Kauf-API braucht Wissen; hier zählt
 	# nur, dass der Effekt-Multiplikator den Round-Trip übersteht).
 	_skills.restore_purchased([SKILL_ID])
@@ -180,7 +201,10 @@ func _setup_and_save() -> void:
 	_multiplier_before = _economy.income_multiplier
 	_knowledge_before = _game_state.knowledge
 
-	_check(_buildings_before == 3, "Rathaus + 2 Haeuser stehen (ist %d)" % _buildings_before)
+	_check(
+		_buildings_before == 4,
+		"Rathaus + 2 Haeuser + Grossprojekt stehen (ist %d)" % _buildings_before
+	)
 	_check(_level_before == 2, "das ausgebaute Haus ist auf Stufe 2 (ist %d)" % _level_before)
 	_check(_multiplier_before > 1.0, "der Skill hebt den Einkommens-Multiplikator (ist %.3f)" % _multiplier_before)
 
@@ -196,8 +220,11 @@ func _perturb_and_load() -> void:
 	_check(_controller.demolish_selected(), "zweites Haus abgerissen (Stoerung)")
 	_controller.deselect()
 
-	_check(_grid.get_all_buildings().size() == 2, "nach der Stoerung stehen nur noch 2 Gebaeude")
+	_check(_grid.get_all_buildings().size() == 3, "nach der Stoerung stehen nur noch 3 Gebaeude")
 	_check(not _skills.is_purchased(SKILL_ID), "nach der Stoerung ist der Skill weg")
+
+	_wonders.reset()
+	_check(not _wonders.is_placed(WONDER_ID), "nach der Stoerung laeuft kein Grossprojekt mehr")
 
 	# Freischaltungen zuletzt leeren, direkt vor dem Laden: im echten Spiel wird
 	# ein Spielstand in einem **frischen Prozess** geladen, der noch keinen Erfolg
@@ -236,6 +263,23 @@ func _check_roundtrip_restored() -> void:
 		"die Einkommensrate ist wiederhergestellt (%.3f vs %.3f)"
 			% [_economy.income_per_minute, _income_before]
 	)
+	# Großprojekt (HT-132): es steht wieder als Baustelle da, und zwar mit der
+	# Restzeit von vorhin – gespeichert wird der absolute Fertigstellungs-
+	# Zeitpunkt, nicht die Restzeit, also darf der Ladevorgang die Uhr nicht
+	# zurueckdrehen. Ein paar Sekunden Toleranz: zwischen Speichern und Laden
+	# vergeht echte Zeit.
+	_check(_wonders.is_building(WONDER_ID), "das Grossprojekt ist wieder im Bau")
+	_check(
+		absf(_wonders.remaining_seconds(WONDER_ID) - _wonder_remaining_before) < 5.0,
+		"seine Restzeit stimmt noch (%.1f vs %.1f)"
+			% [_wonders.remaining_seconds(WONDER_ID), _wonder_remaining_before]
+	)
+	var wonder_building := _grid.get_building(WONDER_CELL) as Building
+	_check(
+		wonder_building != null and wonder_building.is_under_construction(),
+		"es steht als Baustelle in der Welt"
+	)
+
 	_check(_skills.is_purchased(SKILL_ID), "der gekaufte Skill ist wiederhergestellt")
 	_check(
 		is_equal_approx(_economy.income_multiplier, _multiplier_before),
@@ -272,6 +316,11 @@ func _check_new_game_reset() -> void:
 	)
 	_check(not _grid.is_free(TOWN_HALL_CELL), "das Start-Rathaus steht wieder in der Mitte")
 	_check(_grid.is_free(HOUSE_A), "die alten Haeuser sind weg")
+	_check(_grid.is_free(WONDER_CELL), "das Grossprojekt ist weg")
+	_check(
+		not _wonders.is_placed(WONDER_ID),
+		"'Neues Spiel' laesst das Grossprojekt neu bauen"
+	)
 	_check(is_equal_approx(_game_state.money, GameState.START_MONEY), "das Geld ist auf dem Startwert")
 	_check(not _skills.is_purchased(SKILL_ID), "nach 'Neues Spiel' ist kein Skill gekauft")
 	_check(is_equal_approx(_economy.income_multiplier, 1.0), "der Einkommens-Multiplikator ist wieder neutral")

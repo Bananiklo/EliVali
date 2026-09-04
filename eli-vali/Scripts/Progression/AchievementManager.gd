@@ -54,6 +54,18 @@ const CONDITIONS: Array[StringName] = [
 	CONDITION_BUILDING_TYPE,
 ]
 
+## Wie eine Bedingung im Fließtext heißt (`condition_text()`). Hier und nicht in
+## der UI, weil die Bedingungs-Sprache diesem Katalog gehört: seit HT-129 nutzt
+## sie auch die Freischaltung der Großprojekte (`WonderData.unlock_condition`),
+## und beide sollen dieselbe Bedingung gleich benennen.
+const CONDITION_LABELS: Dictionary = {
+	CONDITION_POPULATION: "Einwohner",
+	CONDITION_MONEY: "Geld",
+	CONDITION_KNOWLEDGE: "Wissen",
+	CONDITION_STATE_LEVEL: "Staatslevel",
+	CONDITION_BUILDINGS: "Gebäude",
+}
+
 # --- Belohnungs-Schlüssel (`AchievementData.reward_type`) --------------------
 
 ## Wissen gutschreiben (`ProgressionManager.earn_knowledge()`).
@@ -220,8 +232,9 @@ func collect_stats() -> Dictionary:
 		CONDITION_MONEY: _game_state.money,
 		CONDITION_KNOWLEDGE: _game_state.knowledge,
 		CONDITION_STATE_LEVEL: float(_game_state.state_level),
-		CONDITION_BUILDINGS: float(_grid.get_all_buildings().size()),
-		STAT_BUILDING_COUNTS: ProgressionCore.count_buildings_by_id(_grid.get_all_buildings()),
+		# Gezählt wird, was steht – eine Baustelle ist noch kein Gebäude (HT-E33).
+		CONDITION_BUILDINGS: float(_grid.get_active_buildings().size()),
+		STAT_BUILDING_COUNTS: ProgressionCore.count_buildings_by_id(_grid.get_active_buildings()),
 	}
 
 
@@ -337,10 +350,53 @@ func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 ## `collect_stats()`). Eine unbekannte Bedingung misst 0 – der Erfolg ist dann
 ## nie erfüllt, statt zu krachen.
 static func measure(data: AchievementData, stats: Dictionary) -> float:
-	if data.condition == CONDITION_BUILDING_TYPE:
+	return measure_condition(data.condition, data.target, stats)
+
+
+## Derselbe Messwert für eine **frei genannte** Bedingung. Getrennt von
+## `measure()`, weil die Bedingungs-Sprache seit HT-129 auch außerhalb der
+## Erfolge gebraucht wird (`WonderData.unlock_condition`) – dort gibt es keine
+## `AchievementData`, die man vorschieben könnte, und die Regel soll trotzdem nur
+## einmal dastehen.
+static func measure_condition(
+	condition: StringName, target: StringName, stats: Dictionary
+) -> float:
+	if condition == CONDITION_BUILDING_TYPE:
 		var counts: Dictionary = stats.get(STAT_BUILDING_COUNTS, {})
-		return float(counts.get(data.target, 0))
-	return float(stats.get(data.condition, 0.0))
+		return float(counts.get(target, 0))
+	return float(stats.get(condition, 0.0))
+
+
+## Eine Bedingung als kurzer Satz fürs UI ("250 Einwohner", "Staatslevel 3",
+## "3 × Schule"). Ein unbekannter Schlüssel liefert einen leeren String – der
+## Aufrufer zeigt dann nichts statt einer halben Aussage.
+##
+## Bei `building_type` steht der Anzeigename des Gebäudetyps im Satz, nicht seine
+## id; ohne laufenden `BuildingRegistry` (Unit-Test) bleibt es bei der id.
+static func condition_text(
+	condition: StringName, target: StringName, threshold: float
+) -> String:
+	if condition == CONDITION_BUILDING_TYPE:
+		return "%d × %s" % [int(threshold), _building_label(target)]
+	var label: String = String(CONDITION_LABELS.get(condition, ""))
+	if label.is_empty():
+		return ""
+	if condition == CONDITION_STATE_LEVEL:
+		return "%s %d" % [label, int(threshold)]
+	return "%s %s" % [UiFormat.compact_number(threshold), label]
+
+
+## Anzeigename eines Gebäudetyps, sonst seine id. Bewusst über einen frisch
+## geholten Katalog: diese Helfer haben keinen Zustand und dürfen keinen Knoten
+## über seine Lebenszeit hinaus festhalten (Muster wie `BuildingCosts._skills`).
+static func _building_label(id: StringName) -> String:
+	var loop := Engine.get_main_loop() as SceneTree
+	if loop == null or loop.root == null:
+		return String(id)
+	var registry := loop.root.get_node_or_null(^"BuildingRegistry") as BuildingCatalog
+	if registry == null or not registry.has(id):
+		return String(id)
+	return registry.get_data(id).display_name
 
 
 ## Ist die Bedingung erfüllt? Die Schwelle gilt als erreicht, sobald der

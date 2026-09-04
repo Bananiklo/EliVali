@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="WonderData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Buildings/WonderData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_level"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="3_effect"]
+[ext_resource type="Texture2D" path="res://Assets/Icons/wonder.svg" id="4_icon"]
+
+[sub_resource type="Resource" id="Level_park"]
+script = ExtResource("2_level")
+build_cost = 9000.0
+happiness = 10.0
+state_capacity_cost = 20
+
+[sub_resource type="Resource" id="Effect_growth"]
+script = ExtResource("3_effect")
+effect_type = &"growth_multiplier"
+effect_value = 0.25
+
+[sub_resource type="Resource" id="Effect_tolerance"]
+script = ExtResource("3_effect")
+effect_type = &"growth_happiness_tolerance"
+effect_value = 10.0
+
+[resource]
+script = ExtResource("1_data")
+id = &"grand_park"
+display_name = "Volkspark"
+sort_order = 3
+player_buildable = false
+demolishable = false
+cost = 9000.0
+max_level = 1
+levels = Array[ExtResource("2_level")]([SubResource("Level_park")])
+happiness = 10.0
+state_capacity_cost = 20
+unlock_level = 3
+footprint = Vector2i(3, 3)
+allow_variation = false
+icon = ExtResource("4_icon")
+mesh_color = Color(0.188, 0.82, 0.847, 1)
+unique = true
+build_time_minutes = 15.0
+effects = Array[ExtResource("3_effect")]([SubResource("Effect_growth"), SubResource("Effect_tolerance")])
+unlock_condition = &"buildings"
+unlock_threshold = 40.0

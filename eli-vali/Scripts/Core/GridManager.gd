@@ -276,3 +276,20 @@ func get_all_buildings() -> Array[Node]:
 		if building not in buildings:
 			buildings.append(building)
 	return buildings
+
+
+## Alle Gebäude, die tatsächlich **liefern** (Epic HT-E33): dieselbe Liste ohne
+## die frischen Baustellen. Seit es Bauzeiten gibt, sind das zwei verschiedene
+## Fragen – „was steht hier?" (Zellen, Staatskapazität, Abriss) und „was bringt
+## der Staat gerade ein?" (Einkommen, Jobs, Wohnraum, Wissen, Nachbarschaft).
+##
+## Ein laufender **Ausbau** ist dabei aktiv: das Gebäude steht ja und liefert
+## seine bisherige Stufe weiter. Die Regel dazu steht im Gebäude selbst
+## (`Building.is_operational()`), hier wird nur danach gefiltert.
+func get_active_buildings() -> Array[Node]:
+	var buildings: Array[Node] = []
+	for node in get_all_buildings():
+		var building := node as Building
+		if building == null or building.is_operational():
+			buildings.append(node)
+	return buildings

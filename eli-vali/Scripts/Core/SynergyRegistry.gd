@@ -134,7 +134,9 @@ static func collect_adjacent_type_pairs(grid: GridState, range_bonus: Dictionary
 
 	for cell in grid.get_occupied_cells():
 		var building_a := grid.get_building(cell) as Building
-		if building_a == null or building_a.data == null:
+		# Eine frische Baustelle ist noch kein Nachbar (HT-E33): sie steht auf
+		# ihren Zellen, wirkt aber noch nicht.
+		if building_a == null or building_a.data == null or not building_a.is_operational():
 			continue
 
 		var radius: int = BASE_RANGE + maxi(int(range_bonus.get(building_a.data.id, 0)), 0)
@@ -150,7 +152,7 @@ static func collect_adjacent_type_pairs(grid: GridState, range_bonus: Dictionary
 				continue
 			seen[key] = true
 
-			if building_b.data == null:
+			if building_b.data == null or not building_b.is_operational():
 				continue
 			pairs.append([building_a.data.id, building_b.data.id])
 
@@ -194,7 +196,7 @@ static func pairs_for_candidate(grid: GridState, cell: Vector2i, id: StringName)
 			continue
 		seen[neighbour.building] = true
 		var building := neighbour.building as Building
-		if building == null or building.data == null:
+		if building == null or building.data == null or not building.is_operational():
 			continue
 		pairs.append([id, building.data.id])
 	return pairs

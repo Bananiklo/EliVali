@@ -5,8 +5,8 @@ class_name GameHud
 ## Die ständig sichtbare Kopfzeile des Spiels: links die beiden Kernressourcen
 ## (Geld, Bevölkerung) groß und kontrastreich, rechts die Sekundärwerte
 ## (Staatslevel, Wissen, Zufriedenheit, Staatskapazität) klein und gedämpft, dazu
-## die drei Einstiege in Steuern (HT-69), Skill-Tree (HT-70) und Bestenliste
-## (HT-88). Darunter hängt
+## die Einstiege in Steuern (HT-69), Skill-Tree (HT-70), Bestenliste (HT-88),
+## Erfolge (HT-146) und Großprojekte (HT-131). Darunter hängt
 ## die Raten-Anzeige (`RateStrip`, HT-63).
 ##
 ## Die Hierarchie ist Absicht: der Spieler soll im Vorbeischauen Geld und
@@ -32,6 +32,9 @@ signal leaderboard_pressed()
 
 ## Öffnet das Erfolge-Panel (HT-146).
 signal achievements_pressed()
+
+## Öffnet das Großprojekt-Panel (HT-131).
+signal wonders_pressed()
 
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
@@ -193,6 +196,11 @@ func _build_right_column() -> VBoxContainer:
 	achievements_button.tooltip_text = "Erfolge"
 	achievements_button.pressed.connect(func() -> void: achievements_pressed.emit())
 	actions.add_child(achievements_button)
+
+	var wonders_button := UiBuild.icon_button(&"wonder")
+	wonders_button.tooltip_text = "Großprojekte"
+	wonders_button.pressed.connect(func() -> void: wonders_pressed.emit())
+	actions.add_child(wonders_button)
 
 	return column
 

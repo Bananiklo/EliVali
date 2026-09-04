@@ -74,10 +74,12 @@ func _test_decode_rejects_garbage() -> void:
 	_check(SaveLedger.decode_payload("[1, 2, 3]").is_empty(), "JSON-Array (kein Objekt) -> leeres Dictionary")
 
 
-## `build_payload` liefert genau die sechs erwarteten Schlüssel.
+## `build_payload` liefert alle erwarteten Schlüssel.
 func _test_build_payload_shape() -> void:
 	var payload := SaveLedger.build_payload({}, [], [], {}, 0.0)
-	for key in ["version", "game", "skills", "buildings", "leaderboard", "saved_at_unix"]:
+	for key in [
+		"version", "game", "skills", "buildings", "leaderboard", "saved_at_unix", "wonders"
+	]:
 		_check(payload.has(key), "Spielstand hat den Schluessel '%s'" % key)
 
 

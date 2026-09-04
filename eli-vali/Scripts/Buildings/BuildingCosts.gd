@@ -12,10 +12,11 @@ class_name BuildingCosts
 ## denselben Abzug zu rechnen (HT-165, Akzeptanzkriterium „an einer Stelle").
 ##
 ## Die Modifikatoren kommen dabei nicht aus einer eigenen Buchhaltung, sondern
-## vom `SkillManager` – er bleibt die einzige Quelle der aktiven Effekte. Fehlt
-## der Autoload (Unit-Tests ohne Szene), gelten die Listenpreise unverändert;
-## genau deshalb sind die reinen Rechenschritte unten noch einmal als statische
-## Helfer ohne Katalog-Zugriff da.
+## von `StateEffects` – es legt die Summen aller Quellen zusammen (Skills und
+## seit HT-132 die Großprojekte). Außerhalb einer laufenden Szene (Unit-Tests)
+## sind alle Summen 0 und es gelten die Listenpreise unverändert; genau deshalb
+## sind die reinen Rechenschritte unten noch einmal als statische Helfer ohne
+## Katalog-Zugriff da.
 ##
 ## Reine Funktionssammlung – wird nie instanziiert.
 
@@ -37,11 +38,8 @@ const MIN_UNLOCK_LEVEL: int = 1
 static func build_cost(data: BuildingData) -> float:
 	if data == null:
 		return 0.0
-	var skills := _skills()
-	if skills == null:
-		return data.get_cost()
 	return scaled_cost(
-		data.get_cost(), skills.effect_multiplier(SkillEffects.BUILD_COST_MULTIPLIER)
+		data.get_cost(), StateEffects.multiplier(SkillEffects.BUILD_COST_MULTIPLIER)
 	)
 
 
@@ -51,13 +49,9 @@ static func build_cost(data: BuildingData) -> float:
 static func upgrade_cost(data: BuildingData) -> float:
 	if data == null:
 		return 0.0
-	var skills := _skills()
-	if skills == null:
-		return data.get_next_upgrade_cost()
-
-	var factor: float = skills.effect_multiplier(SkillEffects.UPGRADE_COST_MULTIPLIER)
+	var factor: float = StateEffects.multiplier(SkillEffects.UPGRADE_COST_MULTIPLIER)
 	if data.level <= 1:
-		factor *= 1.0 - skills.effect_total(SkillEffects.FIRST_UPGRADE_DISCOUNT)
+		factor *= 1.0 - StateEffects.total(SkillEffects.FIRST_UPGRADE_DISCOUNT)
 	return scaled_cost(data.get_next_upgrade_cost(), factor)
 
 
@@ -66,8 +60,7 @@ static func upgrade_cost(data: BuildingData) -> float:
 static func capacity_cost(data: BuildingData) -> int:
 	if data == null:
 		return 0
-	var skills := _skills()
-	if skills != null and skills.has_effect(SkillEffects.CAPACITY_FREE_BUILDING, data.id):
+	if StateEffects.has(SkillEffects.CAPACITY_FREE_BUILDING, data.id):
 		return 0
 	return data.get_state_capacity_cost()
 
@@ -75,10 +68,9 @@ static func capacity_cost(data: BuildingData) -> int:
 ## Anteil der Baukosten, den ein Abriss erstattet: der im `BuildController`
 ## eingestellte Sockel plus die Skill-Boni, gedeckelt auf `MAX_REFUND_RATIO`.
 static func refund_ratio(base_ratio: float) -> float:
-	var skills := _skills()
-	if skills == null:
-		return clampf(base_ratio, 0.0, MAX_REFUND_RATIO)
-	return clamped_refund(base_ratio + skills.effect_total(SkillEffects.DEMOLISH_REFUND_BONUS))
+	return clamped_refund(
+		base_ratio + StateEffects.total(SkillEffects.DEMOLISH_REFUND_BONUS)
+	)
 
 
 ## Staatslevel, ab dem ein Gebäude gebaut werden darf – gegebenenfalls um die
@@ -86,10 +78,7 @@ static func refund_ratio(base_ratio: float) -> float:
 static func unlock_level(data: BuildingData) -> int:
 	if data == null:
 		return MIN_UNLOCK_LEVEL
-	var skills := _skills()
-	if skills == null:
-		return data.unlock_level
-	var bonus: int = int(skills.effect_total(SkillEffects.UNLOCK_LEVEL_BONUS))
+	var bonus: int = int(StateEffects.total(SkillEffects.UNLOCK_LEVEL_BONUS))
 	return maxi(data.unlock_level - bonus, MIN_UNLOCK_LEVEL)
 
 
@@ -106,13 +95,3 @@ static func scaled_cost(base: float, factor: float) -> float:
 static func clamped_refund(ratio: float) -> float:
 	return clampf(ratio, 0.0, MAX_REFUND_RATIO)
 
-
-## Der `SkillManager`-Autoload, oder `null` außerhalb einer laufenden Szene
-## (Unit-Tests, Editor-Werkzeuge). Bewusst bei jedem Aufruf frisch geholt: diese
-## Klasse hat keinen Zustand und darf keinen Knoten über seine Lebenszeit hinaus
-## festhalten.
-static func _skills() -> SkillLedger:
-	var loop := Engine.get_main_loop() as SceneTree
-	if loop == null or loop.root == null:
-		return null
-	return loop.root.get_node_or_null(^"SkillManager") as SkillLedger

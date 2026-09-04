@@ -3,6 +3,7 @@ class_name GameUi
 ## Zusammenbau und Verdrahtung der Spiel-UI (Epic HT-E18).
 ##
 ## Eine einzige Stelle, an der HUD (HT-62/63), Baukatalog (HT-E48),
+## Großprojekt-Panel (HT-131),
 ## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69),
 ## Leaderboard-Panel (HT-88), der Offline-Bericht (HT-94) und das Erfolge-Panel
 ## (HT-146) zusammenkommen und
@@ -33,6 +34,7 @@ class_name GameUi
 @onready var _leaderboard_panel: LeaderboardPanel = $LeaderboardPanel
 @onready var _offline_report: OfflineReportPanel = $OfflineReport
 @onready var _achievement_panel: AchievementPanel = $AchievementPanel
+@onready var _wonder_panel: WonderPanel = $WonderPanel
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -45,6 +47,7 @@ func _ready() -> void:
 	_hud.skills_pressed.connect(_on_skills_pressed)
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
 	_hud.achievements_pressed.connect(_achievement_panel.toggle)
+	_hud.wonders_pressed.connect(_wonder_panel.toggle)
 
 	# Platz für die Schublade (HT-196): die Kopfzeile rückt nach links, damit die
 	# Schublade sie nicht verdeckt. Die Kamera bleibt dabei bewusst fix – die
@@ -60,6 +63,11 @@ func _ready() -> void:
 	# hier, damit der `BuildController` nicht weiß, aus welcher UI die Auswahl
 	# kommt – `start_placement(null)` beendet den Modus wieder.
 	_build_catalog.building_selected.connect(_controller.start_placement)
+
+	# Ein Großprojekt (HT-131) geht denselben Weg wie jedes andere Gebäude: die
+	# Auswahl startet den Platzier-Modus. Nur die Liste, aus der sie kommt, ist
+	# eine andere – der `BuildController` merkt davon nichts.
+	_wonder_panel.wonder_selected.connect(_controller.start_placement)
 
 	_controller.placement_changed.connect(_on_placement_changed)
 	_controller.placement_status_changed.connect(_placement_bar.set_status)

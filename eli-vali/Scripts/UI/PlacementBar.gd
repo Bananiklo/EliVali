@@ -391,8 +391,15 @@ func _status_text(status: StringName) -> String:
 		BuildController.PLACEMENT_OCCUPIED:
 			return "Dieses Feld ist schon belegt."
 		BuildController.PLACEMENT_LOCKED:
+			# Ein Großprojekt (HT-129) hängt nicht nur am Staatslevel, sondern an
+			# einer eigenen Bedingung – es soll den Grund nennen, den es hat.
+			var wonder := _data as WonderData
+			if wonder != null:
+				return "Noch gesperrt: %s." % wonder.unlock_text()
 			var level: int = BuildingCosts.unlock_level(_data) if _data != null else 0
 			return "Erst ab Staatslevel %d verfügbar." % level
+		BuildController.PLACEMENT_BUILT:
+			return "Dieses Großprojekt steht schon."
 		BuildController.PLACEMENT_NO_MONEY:
 			return "Nicht genug Geld."
 		BuildController.PLACEMENT_NO_CAPACITY:

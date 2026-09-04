@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="WonderData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Buildings/WonderData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_level"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="3_effect"]
+[ext_resource type="Texture2D" path="res://Assets/Icons/wonder.svg" id="4_icon"]
+
+[sub_resource type="Resource" id="Level_exchange"]
+script = ExtResource("2_level")
+build_cost = 12000.0
+jobs = 12
+state_capacity_cost = 45
+
+[sub_resource type="Resource" id="Effect_income"]
+script = ExtResource("3_effect")
+effect_type = &"income_multiplier"
+effect_value = 0.2
+
+[sub_resource type="Resource" id="Effect_tax"]
+script = ExtResource("3_effect")
+effect_type = &"tax_tolerance_bonus"
+effect_value = 0.05
+
+[resource]
+script = ExtResource("1_data")
+id = &"trade_exchange"
+display_name = "Handelsbörse"
+sort_order = 2
+player_buildable = false
+demolishable = false
+cost = 12000.0
+max_level = 1
+levels = Array[ExtResource("2_level")]([SubResource("Level_exchange")])
+jobs = 12
+state_capacity_cost = 45
+unlock_level = 3
+footprint = Vector2i(2, 2)
+allow_variation = false
+icon = ExtResource("4_icon")
+mesh_color = Color(1, 0.8, 0.039, 1)
+unique = true
+build_time_minutes = 20.0
+effects = Array[ExtResource("3_effect")]([SubResource("Effect_income"), SubResource("Effect_tax")])
+unlock_condition = &"population"
+unlock_threshold = 250.0

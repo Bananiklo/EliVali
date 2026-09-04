@@ -15,26 +15,47 @@ class_name BuildingCatalog
 ## Ordner mit den Gebäude-Ressourcen.
 const BUILDINGS_DIR: String = "res://Data/Buildings"
 
-# id (StringName) -> BuildingData
+## Ordner mit den Großprojekten (HT-129). Ein Wonder **ist** ein Gebäudetyp und
+## wird darum hier mitgeladen: nur so findet ein Spielstand es über seine id
+## wieder und nur so läuft es durch denselben Platzier-Weg. Es steht aber in
+## einer eigenen Liste, denn es gehört nicht in den Baukatalog (HT-131) – dafür
+## hat es sein eigenes Panel.
+const WONDERS_DIR: String = "res://Data/Wonders"
+
+# id (StringName) -> BuildingData (Gebäude UND Wonders)
 var _by_id: Dictionary = {}
 
 # Alle Gebäude in Menü-Reihenfolge (nach sort_order aufsteigend).
 var _ordered: Array[BuildingData] = []
+
+# Alle Großprojekte in Anzeige-Reihenfolge (nach sort_order aufsteigend).
+var _wonders: Array[WonderData] = []
 
 
 func _ready() -> void:
 	reload()
 
 
-## Lädt den Ordner neu ein. Öffentlich, damit Tests den Katalog ohne
+## Lädt beide Ordner neu ein. Öffentlich, damit Tests den Katalog ohne
 ## Autoload-Umgebung befüllen können.
 func reload() -> void:
 	_by_id.clear()
 	_ordered.clear()
+	_wonders.clear()
 
-	var dir := DirAccess.open(BUILDINGS_DIR)
+	_load_dir(BUILDINGS_DIR)
+	_load_dir(WONDERS_DIR)
+
+	_ordered.sort_custom(func(a: BuildingData, b: BuildingData) -> bool:
+		return a.sort_order < b.sort_order)
+	_wonders.sort_custom(func(a: WonderData, b: WonderData) -> bool:
+		return a.sort_order < b.sort_order)
+
+
+func _load_dir(path: String) -> void:
+	var dir := DirAccess.open(path)
 	if dir == null:
-		push_warning("BuildingCatalog: Ordner '%s' nicht gefunden." % BUILDINGS_DIR)
+		push_warning("BuildingCatalog: Ordner '%s' nicht gefunden." % path)
 		return
 
 	for file_name in dir.get_files():
@@ -42,10 +63,7 @@ func reload() -> void:
 		var resource_name := file_name.trim_suffix(".remap")
 		if not resource_name.ends_with(".tres"):
 			continue
-		_load_entry("%s/%s" % [BUILDINGS_DIR, resource_name])
-
-	_ordered.sort_custom(func(a: BuildingData, b: BuildingData) -> bool:
-		return a.sort_order < b.sort_order)
+		_load_entry("%s/%s" % [path, resource_name])
 
 
 func _load_entry(path: String) -> void:
@@ -65,7 +83,13 @@ func _load_entry(path: String) -> void:
 		return
 
 	_by_id[id] = data
-	_ordered.append(data)
+	# In welche Liste ein Eintrag gehört, entscheidet sein Typ und nicht sein
+	# Ordner: eine `WonderData` im Gebäude-Ordner wäre trotzdem ein Wonder.
+	var wonder := data as WonderData
+	if wonder != null:
+		_wonders.append(wonder)
+	else:
+		_ordered.append(data)
 
 
 ## BuildingData zu einer id oder `null` (mit Warnung), wenn unbekannt.
@@ -84,11 +108,18 @@ func get_all() -> Array[BuildingData]:
 	return _ordered.duplicate()
 
 
-## Ist ein Gebäudetyp mit dieser id bekannt?
+## Alle Großprojekte in Anzeige-Reihenfolge (Kopie, HT-129). Bewusst **nicht**
+## Teil von `get_all()`: der Baukatalog zeigt Gebäude, Wonders haben ihr eigenes
+## Panel (HT-131).
+func get_wonders() -> Array[WonderData]:
+	return _wonders.duplicate()
+
+
+## Ist ein Gebäudetyp mit dieser id bekannt (Gebäude oder Wonder)?
 func has(id: StringName) -> bool:
 	return _by_id.has(id)
 
 
-## Anzahl geladener Gebäudetypen.
+## Anzahl geladener Gebäudetypen (ohne Großprojekte – siehe `get_wonders()`).
 func count() -> int:
 	return _ordered.size()

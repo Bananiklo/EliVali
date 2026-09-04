@@ -30,10 +30,12 @@ class_name SkillLedger
 ##    in `SkillEffects`. Ein unbekannter Schlüssel warnt beim Anwenden, statt
 ##    still wirkungslos zu bleiben.
 ##  - **Eine Quelle der Modifikatoren (HT-165)**: dieser Manager hält die Summen
-##    (`effect_total()`, `effect_multiplier()`, `has_effect()`); die Fach-Manager
-##    **fragen** ihn und rechnen nicht selbst mit. Die drei ältesten Effekte
-##    behalten zusätzlich ihren Push-Weg (`set_income_multiplier()` & Co.) – dort
-##    ist der Manager-Wert nur ein Zwischenspeicher derselben Summe.
+##    des Baums (`effect_total()`, `effect_multiplier()`, `has_effect()`) und
+##    rechnet sie nirgends selbst aus. Seit HT-132 ist er damit **eine** von
+##    mehreren Quellen: die Fach-Manager fragen `StateEffects`, das die Summen
+##    aller Quellen zusammenlegt. Die drei ältesten Effekte behalten ihren
+##    Push-Weg (`set_income_multiplier()` & Co.) – geschrieben wird dabei immer
+##    die Gesamtsumme (`StateEffects.push_multipliers()`), nie der eigene Anteil.
 ##  - **Kostenkurve (HT-166)**: Kosten und Laufzeit hängen allein an der Tiefe im
 ##    Baum. `cost_knowledge_for_depth()` & Co. sind die Formel, `SkillBalanceTest`
 ##    hält die `.tres` dagegen – kein Skill wird mehr einzeln geraten.
@@ -176,14 +178,14 @@ var _ordered: Array[SkillData] = []
 var _purchased: Dictionary = {}
 
 # Summe der `effect_value` je `effect_type` über alle gekauften Skills, nach
-# Ziel getrennt: effect_type -> { effect_target -> Summe }. Der Schlüssel &""
-# steht für „gilt für den ganzen Staat" – nur Effekte wie
-# `cluster_income_bonus` tragen dort einen Gebäude-Typ (HT-165).
+# Ziel getrennt (Aufbau siehe `EffectTotals`).
 #
-# **Die** Quelle aller aktiven Modifikatoren: die Fach-Manager lesen sie über
-# `effect_total()` / `effect_multiplier()` / `has_effect()`, sie rechnen nicht
-# selbst mit gekauften Skills.
-var _effect_totals: Dictionary = {}
+# Die Skills sind damit **eine** Quelle der aktiven Modifikatoren; seit HT-132
+# gibt es mit den Großprojekten eine zweite in derselben Form. Die Fach-Manager
+# fragen deshalb nicht mehr hier, sondern `StateEffects` – das legt beide
+# zusammen. Die Getter unten bleiben: sie beantworten „was kommt aus dem
+# Skill-Baum?" (Skill-Karten, Tests).
+var _effect_totals: EffectTotals = EffectTotals.new()
 
 # Laufende Forschungsprojekte (HT-142): id -> Fertigstellungs-Zeitpunkt als
 # Unix-Zeit (UTC). Bewusst der **absolute** Zeitpunkt und nicht die Restzeit –
@@ -546,10 +548,11 @@ func restore_purchased(ids: Array) -> void:
 	# Auch laufende Projekte gehören zum Skill-Zustand: `restore_research()`
 	# setzt sie danach aus dem Spielstand wieder auf.
 	_research.clear()
-	# Zielsysteme auf den neutralen Ausgangswert zurücksetzen.
-	_economy.set_income_multiplier(1.0)
-	_progression.set_knowledge_multiplier(1.0)
-	_population.set_growth_multiplier(1.0)
+	# Zielsysteme auf den Stand ohne Skills zurücksetzen. Bewusst nicht hart auf
+	# 1.0: seit HT-132 kann eine zweite Quelle (Großprojekte) denselben
+	# Multiplikator heben, und die dürfte ein Spielstand-Ladevorgang des
+	# Skill-Baums nicht mit abräumen.
+	StateEffects.push_multipliers()
 
 	for raw_id in ids:
 		var id := StringName(raw_id)
@@ -612,13 +615,18 @@ func capture_research() -> Dictionary:
 # Fach-Manager fragen hier nach, statt selbst über gekaufte Skills zu laufen –
 # so gibt es je Effekt genau eine Summe und genau eine Auswertungsstelle.
 
+## Die Modifikator-Buchhaltung dieser Quelle. `StateEffects` legt sie mit der der
+## Großprojekte zusammen (HT-132) – die Fach-Manager fragen dort, nicht hier.
+func get_effect_totals() -> EffectTotals:
+	return _effect_totals
+
+
 ## Summe aller `effect_value` eines Effekt-Typs über die wirksamen Skills.
 ## `target` grenzt auf einen Gebäude-Typ ein (z. B. &"office" bei
 ## `cluster_income_bonus`); der Standard &"" ist der staatsweite Eintrag.
 ## Nichts gekauft -> 0.0, der Aufrufer muss also nichts prüfen.
 func effect_total(effect_type: StringName, target: StringName = &"") -> float:
-	var per_target: Dictionary = _effect_totals.get(effect_type, {})
-	return float(per_target.get(target, 0.0))
+	return _effect_totals.total(effect_type, target)
 
 
 ## Dieselbe Summe als Multiplikator (`1.0 + Summe`) – die Form, in der die
@@ -637,12 +645,7 @@ func has_effect(effect_type: StringName, target: StringName = &"") -> bool:
 ## Alle Gebäude-Typen, für die ein zielgerichteter Effekt gerade aktiv ist
 ## (HT-165). Leere Liste, wenn kein Skill dieses Typs gekauft ist.
 func effect_targets(effect_type: StringName) -> Array:
-	var out: Array = []
-	var per_target: Dictionary = _effect_totals.get(effect_type, {})
-	for target in per_target:
-		if target != &"" and float(per_target[target]) > 0.0:
-			out.append(target)
-	return out
+	return _effect_totals.targets(effect_type)
 
 
 ## Zusätzliche Wirkungsweite je Gebäude-Typ (HT-165, `synergy_range_bonus`):
@@ -650,13 +653,7 @@ func effect_targets(effect_type: StringName) -> Array:
 ## Skill wirkt. Direkt in der Form, die `SynergyCatalog` erwartet – so muss
 ## keiner der beiden Fach-Manager sie selbst zusammenbauen.
 func range_bonus_by_building() -> Dictionary:
-	var out: Dictionary = {}
-	var per_target: Dictionary = _effect_totals.get(SkillEffects.SYNERGY_RANGE_BONUS, {})
-	for target in per_target:
-		var cells: int = int(float(per_target[target]))
-		if target != &"" and cells > 0:
-			out[target] = cells
-	return out
+	return _effect_totals.cells_by_target(SkillEffects.SYNERGY_RANGE_BONUS)
 
 
 # --- Empfehlung (HT-163) ----------------------------------------------------
@@ -738,29 +735,10 @@ func _apply_effect(data: SkillData) -> void:
 		)
 		return
 
-	var per_target: Dictionary = _effect_totals.get(data.effect_type, {})
-	var total: float = float(per_target.get(data.effect_target, 0.0)) + data.effect_value
-	per_target[data.effect_target] = total
-	_effect_totals[data.effect_type] = per_target
+	_effect_totals.add(data.effect_type, data.effect_target, data.effect_value)
 
-	_dispatch_multiplier(data.effect_type, 1.0 + total)
+	StateEffects.push_multipliers()
 	effect_changed.emit(data.effect_type)
-
-
-## Schreibt einen aktualisierten Effekt-Multiplikator ins passende Zielsystem.
-## Nur die drei ältesten Effekte (HT-42) gehen diesen Push-Weg – dort ist der
-## Wert im Fach-Manager ein Zwischenspeicher derselben Summe. Alle seit HT-165
-## dazugekommenen Effekte werden über `effect_total()` **abgefragt**; sie
-## brauchen hier keinen Zweig und bekommen auch keine Warnung (unbekannte
-## Schlüssel meldet `_apply_effect`).
-func _dispatch_multiplier(effect_type: StringName, multiplier: float) -> void:
-	match effect_type:
-		SkillEffects.INCOME_MULTIPLIER:
-			_economy.set_income_multiplier(multiplier)
-		SkillEffects.KNOWLEDGE_MULTIPLIER:
-			_progression.set_knowledge_multiplier(multiplier)
-		SkillEffects.GROWTH_MULTIPLIER:
-			_population.set_growth_multiplier(multiplier)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------

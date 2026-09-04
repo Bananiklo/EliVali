@@ -14,6 +14,38 @@ signal data_assigned(data: BuildingData)
 ## Feuert nach einem erfolgreichen Ausbau (HT-E16). `level` ist die neue Stufe.
 signal upgraded(level: int)
 
+## Ein Bauschritt ist abgeschlossen (Epic HT-E33): das Gebäude steht fertig da.
+## Der `BuildController` stößt daraufhin die Neuberechnung der Fach-Manager an
+## und gibt den Bauarbeiter wieder frei.
+signal construction_finished()
+
+# --- Bauzeit (Epic HT-E33) ---------------------------------------------------
+# Kein Bauschritt ist mehr sofort fertig: ein Neubau steht erst als Baustelle da,
+# ein Ausbau lässt das Gebäude stehen und hängt die Restzeit darüber. Wie lange
+# ein Schritt dauert, sagt `BuildTimes`; das Gebäude führt nur die Uhr und
+# stellt sie dar.
+
+## Höhe des Baustellen-Klotzes in Welt-Einheiten. Bewusst flach: eine Baustelle
+## soll die Lücke im Staat zeigen, nicht schon das fertige Haus vortäuschen.
+const CONSTRUCTION_HEIGHT: float = 0.3
+
+## Anteil der belegten Grundfläche, den der Baustellen-Klotz einnimmt.
+const CONSTRUCTION_FILL: float = 0.9
+
+## Sockelhöhe der Restzeit-Schrift über dem Boden. Über einem stehenden Gebäude
+## (Ausbau) rückt sie zusätzlich über dessen Dach.
+const CONSTRUCTION_LABEL_LIFT: float = 0.75
+
+## Luft zwischen Dachkante und Restzeit-Schrift beim Ausbau.
+const CONSTRUCTION_LABEL_MARGIN: float = 0.2
+
+## Schriftgröße der Restzeit in Welt-Einheiten.
+const CONSTRUCTION_LABEL_SIZE: float = 0.16
+
+## Takt, in dem die Restzeit nachgezogen und auf Fälligkeit geprüft wird. Sie
+## steht in Minuten da – eine Sekunde ist genau genug und kostet nichts.
+const CONSTRUCTION_TICK_SECONDS: float = 1.0
+
 ## Dauer des kurzen „Pop"-Effekts beim Ausbau in Sekunden.
 const UPGRADE_POP_SECONDS: float = 0.28
 
@@ -53,6 +85,16 @@ var _model_instance: Node3D = null
 # Backing-Feld der `origin_cell`-Property.
 var _origin_cell: Vector2i = GridState.INVALID_CELL
 
+# Halter der Bauzeit-Darstellung (Klotz und/oder Restzeit), `null` außerhalb
+# eines laufenden Bauschritts.
+var _construction_root: Node3D = null
+var _construction_label: Label3D = null
+var _construction_timer: Timer = null
+
+# Backing-Felder der beiden Bauzeit-Properties.
+var _construction_ends_at: float = 0.0
+var _pending_level: int = 0
+
 
 ## Die zugewiesene Gebäude-Beschreibung. Neuzuweisung baut die Darstellung neu
 ## auf (praktisch für die Editor-Vorschau und spätere Upgrades).
@@ -88,8 +130,122 @@ var origin_cell: Vector2i:
 			_refit()
 
 
+## Fertigstellungs-Zeitpunkt des laufenden Bauschritts als Unix-Zeit (HT-E33);
+## 0 bedeutet „steht fertig da". Gesetzt wird er über `begin_construction()`,
+## gelesen von Spielstand und UI.
+##
+## Bewusst der **absolute** Zeitpunkt und nicht die Restzeit: nur so ist ein Bau
+## nach einer Pause genau so weit, wie er in Echtzeit gekommen wäre – ohne dass
+## der Offline-Fortschritt (HT-92) etwas nachrechnen müsste.
+var construction_ends_at: float:
+	get:
+		return _construction_ends_at
+
+
+## Stufe, auf die der laufende Bauschritt führt; 0 = Neubau (Stufe 1 entsteht
+## gerade). Der Unterschied entscheidet über die Darstellung **und** über die
+## Wirkung – siehe `is_operational()`.
+var pending_level: int:
+	get:
+		return _pending_level
+
+
 func _ready() -> void:
 	_apply_data()
+	# Ein Bauschritt, dessen Zeit längst um ist, wird sofort fertig. Genau das
+	# ist der Offline-Fall (HT-92): ein Gebäude aus dem Spielstand, dessen
+	# Bauzeit während der Abwesenheit verstrichen ist, steht beim Laden da.
+	# Aufgeschoben, damit der `BuildController` sein Signal noch verbinden kann.
+	if _construction_ends_at > 0.0 and not is_under_construction():
+		finish_construction.call_deferred()
+
+
+# --- Bauzeit (Epic HT-E33) ---------------------------------------------------
+
+## Startet einen Bauschritt. `ends_at` ist der absolute Fertigstellungs-Zeitpunkt
+## als Unix-Zeit, `next_level` die Stufe, auf die er führt (0 = Neubau). Das
+## Gebäude zählt danach selbst herunter und meldet `construction_finished`.
+##
+## Ob überhaupt gebaut werden darf – Geld, Kapazität, freier Bauarbeiter –
+## entscheidet der `BuildController`, bevor er hier ankommt.
+func begin_construction(ends_at: float, next_level: int = 0) -> void:
+	_pending_level = next_level
+	_construction_ends_at = ends_at
+	if is_node_ready():
+		_apply_data()
+
+
+## Wird an diesem Gebäude gerade gebaut (Neubau **oder** Ausbau)? Ohne gesetzten
+## Zeitpunkt nein – so steht jedes fertige Gebäude einfach da.
+func is_under_construction() -> bool:
+	if _construction_ends_at <= 0.0:
+		return false
+	return Time.get_unix_time_from_system() < _construction_ends_at
+
+
+## Entsteht dieses Gebäude gerade erst? Dann gibt es noch nichts zu sehen und
+## nichts zu ernten – anders als beim Ausbau, bei dem es weiter dasteht.
+func is_new_build() -> bool:
+	return _pending_level <= 0 and is_under_construction()
+
+
+## Zählt dieses Gebäude in den Kennwerten des Staates mit (Einkommen, Jobs,
+## Wohnraum, Wissen, Zufriedenheit, Nachbarschaft)? Eine frische Baustelle nicht
+## – das ist die eigentliche Bremse an der Bauzeit. Ein laufender **Ausbau**
+## dagegen schon: das Gebäude steht ja, es wird nur größer, und seine bisherige
+## Stufe liefert weiter.
+##
+## Die Staatskapazität hängt bewusst **nicht** hier dran: die verbraucht schon
+## die Baustelle. Sonst ließe sich das Kapazitätslimit umgehen, indem man alles
+## gleichzeitig anfängt.
+func is_operational() -> bool:
+	return not is_new_build()
+
+
+## Restzeit des laufenden Bauschritts in Sekunden (0, wenn nichts läuft).
+func construction_remaining_seconds() -> float:
+	if _construction_ends_at <= 0.0:
+		return 0.0
+	return maxf(0.0, _construction_ends_at - Time.get_unix_time_from_system())
+
+
+## Baufortschritt des laufenden Schritts (0..1); 1.0, wenn nichts läuft.
+func construction_progress() -> float:
+	if _construction_ends_at <= 0.0 or _data == null:
+		return 1.0
+	return SkillLedger.progress_from_remaining(
+		construction_remaining_seconds(), BuildTimes.seconds_for(_data, maxi(_pending_level, 1))
+	)
+
+
+## Schließt den laufenden Bauschritt ab: ein Ausbau hebt jetzt die Stufe (und
+## damit erst jetzt die Kennwerte), ein Neubau wird vom Bauplatz zum Gebäude –
+## beides mit demselben kurzen „Pop".
+##
+## Das Gebäude ruft das selbst, sobald seine Zeit um ist; die Uhr gehört ihm.
+## Öffentlich bleibt es trotzdem, damit ein Test nicht warten muss.
+func finish_construction() -> void:
+	if _construction_ends_at == 0.0:
+		return
+	_construction_ends_at = 0.0
+
+	var pending: int = _pending_level
+	_pending_level = 0
+
+	if not is_node_ready():
+		# Ohne Baum gibt es keine Darstellung – die Stufe muss trotzdem stimmen.
+		if pending > 0 and _data != null:
+			_data.level = pending
+		return
+
+	if pending > 0:
+		# `upgrade()` ist der vollzogene Ausbau: Stufe, Darstellung, Pop, Signal.
+		upgrade()
+	else:
+		_apply_data()
+		_play_upgrade_pop()
+
+	construction_finished.emit()
 
 
 ## Baukosten dieses Gebäudes (0, wenn keine Daten gesetzt sind). Der
@@ -114,9 +270,19 @@ func upgrade() -> void:
 
 func _apply_data() -> void:
 	_clear_model()
+	_clear_construction()
 
 	if _data == null:
 		_mesh_instance.mesh = null
+		return
+
+	# Ein **Neubau** hat noch kein Modell: an seiner Stelle steht die Baustelle
+	# (HT-E33). Die Kennwerte gelten trotzdem als zugewiesen – das Gebäude belegt
+	# seine Zellen und verbraucht seine Staatskapazität ab dem ersten Tag; was es
+	# liefert, sagt `is_operational()`.
+	if is_new_build():
+		_apply_construction_site()
+		data_assigned.emit(_data)
 		return
 
 	var model_scene := _data.model_scene_for_level()
@@ -124,6 +290,11 @@ func _apply_data() -> void:
 		_apply_model(model_scene)
 	else:
 		_apply_placeholder_mesh()
+
+	# Ein laufender **Ausbau** lässt das Gebäude stehen und hängt nur die Restzeit
+	# darüber: es liefert weiter, es wird nur größer.
+	if is_under_construction():
+		_apply_construction_label()
 
 	data_assigned.emit(_data)
 
@@ -372,6 +543,116 @@ func _refit() -> void:
 		# Der Klotz hängt nicht in einem Halter, sein Pivot ist die Mesh-Mitte:
 		# `lift` setzt ihn auf den Boden, sobald die Größe feststeht.
 		fit_model(_mesh_instance, box.size, _data, _data.level, _origin_cell, -box.position.y)
+
+
+# --- Darstellung der Bauzeit (Epic HT-E33) ----------------------------------
+
+## Neubau: ein flacher Klotz über der belegten Grundfläche, darüber die Restzeit.
+## Bewusst kein eigenes Modell – auf Stufe 1 gibt es noch nichts zu zeigen, und
+## die Aussage ist ohnehin „hier wird gebaut, noch so lange".
+func _apply_construction_site() -> void:
+	_mesh_instance.mesh = null
+	_mesh_instance.transform = Transform3D.IDENTITY
+
+	_build_construction_root()
+
+	var footprint: Vector2i = _data.get_footprint()
+	var box := BoxMesh.new()
+	box.size = Vector3(
+		float(footprint.x) * GridState.CELL_SIZE * CONSTRUCTION_FILL,
+		CONSTRUCTION_HEIGHT,
+		float(footprint.y) * GridState.CELL_SIZE * CONSTRUCTION_FILL
+	)
+
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(UiTokens.COLOR_WARNING, 0.55)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 1.0
+
+	var site := MeshInstance3D.new()
+	site.name = "Site"
+	site.mesh = box
+	site.material_override = material
+	# Der Pivot eines BoxMesh liegt in seiner Mitte – anheben, damit die
+	# Baustelle auf dem Boden aufsitzt statt halb darin zu stecken.
+	site.position = Vector3(0.0, CONSTRUCTION_HEIGHT * 0.5, 0.0)
+	_construction_root.add_child(site)
+
+	_add_countdown_label(CONSTRUCTION_LABEL_LIFT)
+
+
+## Ausbau: das Modell der aktuellen Stufe bleibt stehen, darüber schwebt die
+## Restzeit.
+func _apply_construction_label() -> void:
+	_build_construction_root()
+	_add_countdown_label(_model_top() + CONSTRUCTION_LABEL_MARGIN)
+
+
+## Oberkante der aktuellen Darstellung in Welt-Einheiten – damit die Restzeit
+## über dem Dach steht und nicht im Gebäude. Ohne messbare Darstellung bleibt es
+## beim Sockel.
+func _model_top() -> float:
+	var target: Node3D = _model_instance if _model_instance != null else _mesh_instance
+	if target == null:
+		return CONSTRUCTION_LABEL_LIFT
+	var bounds: AABB = merged_aabb(target)
+	if bounds.size == Vector3.ZERO:
+		return CONSTRUCTION_LABEL_LIFT
+	return maxf(bounds.position.y + bounds.size.y, CONSTRUCTION_LABEL_LIFT)
+
+
+## Halter und Sekunden-Takt der Bauzeit-Anzeige. Beides hängt am selben Knoten,
+## damit `_clear_construction()` mit einem `queue_free()` aufräumt.
+func _build_construction_root() -> void:
+	_construction_root = Node3D.new()
+	_construction_root.name = "Construction"
+	add_child(_construction_root)
+
+	_construction_timer = Timer.new()
+	_construction_timer.name = "ConstructionTick"
+	_construction_timer.wait_time = CONSTRUCTION_TICK_SECONDS
+	_construction_timer.autostart = true
+	_construction_root.add_child(_construction_timer)
+	_construction_timer.timeout.connect(_on_construction_tick)
+
+
+func _add_countdown_label(height: float) -> void:
+	_construction_label = Label3D.new()
+	_construction_label.name = "Remaining"
+	_construction_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_construction_label.no_depth_test = true
+	_construction_label.font_size = 100
+	_construction_label.pixel_size = CONSTRUCTION_LABEL_SIZE / 100.0
+	_construction_label.modulate = UiTokens.COLOR_WARNING
+	_construction_label.position = Vector3(0.0, height, 0.0)
+	_construction_root.add_child(_construction_label)
+
+	_update_construction_label()
+
+
+## Sekunden-Takt: die Restzeit nachziehen – und abschließen, sobald sie um ist.
+## Die Uhr eines Bauschritts gehört dem Gebäude, das gebaut wird; niemand sonst
+## muss sie führen.
+func _on_construction_tick() -> void:
+	if not is_under_construction():
+		finish_construction()
+		return
+	_update_construction_label()
+
+
+func _update_construction_label() -> void:
+	if _construction_label == null:
+		return
+	_construction_label.text = UiFormat.duration(construction_remaining_seconds())
+
+
+func _clear_construction() -> void:
+	if _construction_root == null:
+		return
+	_construction_root.queue_free()
+	_construction_root = null
+	_construction_label = null
+	_construction_timer = null
 
 
 ## Entfernt eine zuvor instanziierte Modell-Szene (z. B. bei Neuzuweisung von

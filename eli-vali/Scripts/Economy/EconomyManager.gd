@@ -172,20 +172,24 @@ func _ready() -> void:
 	# Einkommen skaliert ab HT-164 auch mit dem Staatslevel.
 	_game_state.state_level_changed.connect(_on_state_level_changed)
 
-	# Aufgeschoben, weil der SkillManager erst nach diesem Autoload entsteht.
-	_connect_skills.call_deferred()
+	# Aufgeschoben, weil die Effekt-Quellen erst nach diesem Autoload entstehen.
+	_connect_effect_sources.call_deferred()
 
 
-# --- Skill-Modifikatoren (HT-165) -------------------------------------------
+# --- Modifikatoren (HT-165 / HT-132) ----------------------------------------
+# Gefragt wird nie eine einzelne Quelle, sondern `StateEffects`: es legt Skills
+# und Großprojekte zusammen. Verbunden werden dagegen alle Quellen einzeln – nur
+# sie wissen, wann sich bei ihnen etwas geändert hat.
 
-## Verbindet sich mit dem `SkillManager` und rechnet einmal mit dessen Effekten
-## nach. Fehlt der Autoload (Unit-Tests ohne Szene), bleibt alles beim
-## Listenwert.
-func _connect_skills() -> void:
+## Verbindet sich mit allen Effekt-Quellen und rechnet einmal mit ihren Effekten
+## nach. Fehlt eine (Unit-Tests ohne Szene), bleibt alles beim Listenwert.
+func _connect_effect_sources() -> void:
 	_skills = get_node_or_null("/root/SkillManager") as SkillLedger
-	if _skills == null:
-		return
-	_skills.effect_changed.connect(_on_effect_changed)
+	if _skills != null:
+		_skills.effect_changed.connect(_on_effect_changed)
+	var wonders := get_node_or_null("/root/WonderManager") as WonderLedger
+	if wonders != null:
+		wonders.effect_changed.connect(_on_effect_changed)
 	_refresh_from_buildings()
 
 
@@ -309,7 +313,7 @@ func _recompute_synergy_productivity() -> void:
 ## dann `job_coverage` (braucht `jobs_total`), dann das Einkommen (braucht den
 ## Deckungsgrad).
 func _recompute_jobs_and_coverage() -> void:
-	var total: int = sum_jobs(_grid.get_all_buildings())
+	var total: int = sum_jobs(_grid.get_active_buildings())
 	if total != jobs_total:
 		jobs_total = total
 		jobs_total_changed.emit(jobs_total)
@@ -331,7 +335,9 @@ func _recompute_coverage() -> void:
 ## Neuberechnung statt Delta-Buchhaltung, damit der Wert nie von der
 ## Gebäudeliste abdriftet.
 func _recompute_income() -> void:
-	var buildings: Array = _grid.get_all_buildings()
+	# Nur was fertig ist, bringt etwas ein (HT-E33): eine Baustelle steht zwar
+	# schon auf ihren Zellen, verdient aber noch nichts.
+	var buildings: Array = _grid.get_active_buildings()
 	var total: float = (
 		(effective_income(buildings, job_coverage) + _cluster_bonus_income())
 		* income_multiplier
@@ -359,29 +365,27 @@ func _recompute_tax_income() -> void:
 ## den ein `cluster_income_bonus` gekauft ist, wird einzeln ausgewertet. Ohne
 ## einen solchen Skill kostet das genau eine leere Schleife.
 func _cluster_bonus_income() -> float:
-	if _skills == null:
-		return 0.0
 	var total: float = 0.0
-	for target in _skills.effect_targets(SkillEffects.CLUSTER_INCOME_BONUS):
+	for target in StateEffects.targets(SkillEffects.CLUSTER_INCOME_BONUS):
 		total += cluster_bonus_income(
 			_grid,
 			StringName(target),
 			job_coverage,
-			_skills.effect_total(SkillEffects.CLUSTER_INCOME_BONUS, StringName(target)),
+			StateEffects.total(SkillEffects.CLUSTER_INCOME_BONUS, StringName(target)),
 			CLUSTER_MIN_NEIGHBOURS
 		)
 	return total
 
 
-## Summe eines Skill-Effekts, oder 0.0 ohne `SkillManager`.
+## Summe eines Modifikators über alle Quellen (Skills, Großprojekte), oder 0.0
+## außerhalb einer laufenden Szene.
 func _effect(effect_type: StringName, target: StringName = &"") -> float:
-	return _skills.effect_total(effect_type, target) if _skills != null else 0.0
+	return StateEffects.total(effect_type, target)
 
 
-## Zusätzliche Wirkungsweite je Gebäudetyp (HT-165), oder ein leeres Dictionary
-## ohne `SkillManager`.
+## Zusätzliche Wirkungsweite je Gebäudetyp (HT-165) über alle Quellen.
 func _range_bonuses() -> Dictionary:
-	return _skills.range_bonus_by_building() if _skills != null else {}
+	return StateEffects.range_bonus_by_building()
 
 
 ## Gesamte Einnahmenrate pro Minute: Gebäude-Einkommen plus Steuereinnahmen.
@@ -483,6 +487,9 @@ static func cluster_bonus_income(
 		var building := grid.get_building(cell) as Building
 		if building == null or building.data == null or building.data.id != target:
 			continue
+		# Eine Baustelle verdient noch nichts und zählt auch nicht zum Verbund.
+		if not building.is_operational():
+			continue
 		# Ein Mehrfeld-Gebäude belegt mehrere Zellen und darf trotzdem nur
 		# einmal zählen.
 		if counted.has(building):
@@ -500,6 +507,8 @@ static func same_type_neighbours(grid: GridState, cell: Vector2i, building: Buil
 	for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
 		var other := neighbour.building as Building
 		if other == null or other == building or other.data == null:
+			continue
+		if not other.is_operational():
 			continue
 		if other.data.id == building.data.id:
 			seen[other] = true
