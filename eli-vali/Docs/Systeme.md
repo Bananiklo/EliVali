@@ -161,8 +161,8 @@ Katalog-Resource nicht verändern.
 ### Positions- & Synergie-Effizienz (HT-E14)
 
 Die Position im Grid bekommt Bedeutung: benachbarte Gebäudetypen verändern die
-Zufriedenheit. Damit wird das Platzieren selbst zur strategischen Entscheidung
-(Puzzle-DNA statt Wege-Effizienz).
+Zufriedenheit und (seit HT-91) die Produktivität. Damit wird das Platzieren
+selbst zur strategischen Entscheidung (Puzzle-DNA statt Wege-Effizienz).
 
 - **`GridManager.get_neighbours(cell, mode)`** (HT-47/#63) – liefert die belegten
   Nachbarzellen; Details im Abschnitt „Grid- & Bausystem".
@@ -171,23 +171,28 @@ Zufriedenheit. Damit wird das Platzieren selbst zur strategischen Entscheidung
 - **`SynergyRuleData`** (`Scripts/Core/SynergyRuleData.gd`, `extends Resource`) –
   reine Datenbeschreibung einer Regel, keine Logik (Muster wie `BuildingData`):
   `id`, `display_name`, `type_a` / `type_b` (Gebäude-ids, ungeordnet), `effect`
-  (freier `StringName`-Schlüssel wie `SkillData.effect_type`, aktuell nur
-  `&"happiness"`), `value` (Betrag je benachbartem Paar, darf negativ sein).
+  (freier `StringName`-Schlüssel wie `SkillData.effect_type`; ausgewertet werden
+  `&"happiness"` und – seit HT-91 – `&"productivity"`), `value` (Betrag je
+  benachbartem Paar, darf negativ sein).
   Helfer `involves(id_x, id_y)` prüft die Typen reihenfolge-unabhängig.
 - **`SynergyRegistry`** (Autoload, `Scripts/Core/SynergyRegistry.gd`,
   `class_name SynergyCatalog`) – lädt beim Start alle `.tres` aus
   `res://Data/Synergies/` (inkl. `.remap`, Warnungen bei falschem Typ / fehlender
   oder doppelter `id` / unvollständigen Typen – Muster wie `BuildingCatalog`).
-  In der Autoload-Reihenfolge **vor** `PopulationManager` (der die Regeln liest).
+  Die Regeln lesen zwei Fach-Manager, jeder für seinen eigenen `effect`-Topf:
+  `PopulationManager` (`&"happiness"`, HT-49/#65) und `EconomyManager`
+  (`&"productivity"`, HT-91/#116) – beide typisiert über `/root/SynergyRegistry`.
   API: `get_all()`, `get_rule(id)`, `has(id)`, `count()`,
   `sum_effect_for_pairs(pairs, effect_name)` (summiert `value` jeder Regel, deren
   `effect` passt und deren Typen zum Paar passen) sowie statisch
   `collect_adjacent_type_pairs(grid)` (sammelt aus dem Grid jedes benachbarte
   Gebäudepaar genau einmal, entdoppelt über die Zellen, Standard-Nachbarschafts-
   modus `GridState.DEFAULT_NEIGHBOUR_MODE`).
-- **`Data/Synergies/*.tres`** – 3 Test-Regeln, alle auf `happiness`: Wohnen neben
-  Schule **+3**, Wohnen neben Krankenhaus **+3**, Wohnen neben Fabrik **−5**.
-  Bewusst wenige Regeln zum Testen.
+- **`Data/Synergies/*.tres`** – 5 Test-Regeln, bewusst wenige:
+  - auf `happiness` (HT-E14): Wohnen neben Schule **+3**, Wohnen neben
+    Krankenhaus **+3**, Wohnen neben Fabrik **−5**.
+  - auf `productivity` (HT-91, Prozentpunkte aufs Einkommen): Büro neben Schule
+    **+8 %**, Fabrik neben Krankenhaus **−6 %**.
 - **`PopulationManager`** (HT-49/#65) – rechnet den Synergie-Beitrag in die
   Zufriedenheit ein: `_synergy_happiness_sum` wird bei jedem
   `GridManager.cell_changed` (Bau/Abriss) frisch aus
@@ -196,13 +201,22 @@ Zufriedenheit. Damit wird das Platzieren selbst zur strategischen Entscheidung
   `compute_happiness()` ein (positiv wie negativ, wie die Gebäude-Happiness).
   Neuberechnung nur bei relevanten Änderungen, nicht im Zuzugs-Tick. Signal
   `synergy_happiness_changed(value)` und Getter `get_synergy_happiness_sum()`.
-- **`DebugOverlay`** – neue Zeile „Synergie" (mit Vorzeichen) unter
-  „Zufriedenheit".
+- **`EconomyManager`** (HT-91/#116) – rechnet den zweiten Effekt-Topf ins
+  Einkommen ein, siehe „Synergie-Produktivität (HT-91)" unter der Säule
+  „Wirtschaft".
+- **`DebugOverlay`** – Zeile „Synergie (Zufr.)" (mit Vorzeichen) unter
+  „Zufriedenheit", seit HT-91 dazu „Synergie (Prod.)" bei den Wirtschaftszeilen.
 - Reiner, seiteneffektfreier Helfer (in `SynergyRulesTest` getestet):
   `SynergyCatalog.collect_adjacent_type_pairs(grid)`.
 
-Kein Balancing-Anspruch: die drei Werte (+3 / +3 / −5) sind Platzhalter in den
-`.tres`.
+Die beiden Effekt-Töpfe sind streng getrennt: `sum_effect_for_pairs()` filtert
+über `effect`, ein Paar zählt also nie in beide Größen (außer eine Regel sagt es
+ausdrücklich). Preis der Trennung: die Nachbarschaft wird pro `cell_changed`
+zweimal durchlaufen (einmal je Manager). Bei 12×12 Zellen vernachlässigbar – und
+die Manager bleiben unabhängig voneinander.
+
+Kein Balancing-Anspruch: alle fünf Werte (+3 / +3 / −5 / +8 % / −6 %) sind
+Platzhalter in den `.tres`.
 
 ### Rathaus (HT-E17)
 
@@ -541,6 +555,43 @@ mehr Steuern`.
 Kein Balancing-Anspruch: `jobs` der Test-Gebäude (Büro 6, Fabrik 14, …) und die
 Produktivitätskonstanten sind Platzhalter.
 
+### Synergie-Produktivität (HT-91, Epic HT-E24)
+
+Der Synergie-Mechanismus (HT-E14) wirkt jetzt nicht nur auf die Zufriedenheit,
+sondern auch aufs Konto: passende Nachbarschaften heben die Produktivität, falsche
+senken sie. Damit zahlt die **Anordnung** des Staates direkt aufs Einkommen ein –
+die „Synergien statt kurzer Wege"-Philosophie im Geldbeutel.
+
+- **`EconomyManager.synergy_productivity_sum: float`** – Summe aller
+  Nachbarschafts-Regeln mit `effect = &"productivity"` in **Prozentpunkten**
+  (mit Vorzeichen). Bei jedem `GridManager.cell_changed` **und**
+  `building_changed` (Upgrade) frisch aus
+  `SynergyCatalog.collect_adjacent_type_pairs()` +
+  `sum_effect_for_pairs(…, &"productivity")` abgeleitet – Neuberechnung statt
+  Delta-Buchhaltung, gleiches Muster wie `PopulationRegister._recompute_synergy_happiness()`.
+  Signal `synergy_productivity_changed(value)`.
+- **`synergy_income_factor(percent_sum)`** – reiner Helfer: `1 + percent_sum / 100`,
+  geklemmt auf `[SYNERGY_INCOME_FACTOR_MIN, SYNERGY_INCOME_FACTOR_MAX]`
+  (0.25 / 3.0). 0 Prozentpunkte → exakt 1.0, +25 → 1.25, −40 → 0.6. Die Klemmung
+  verhindert, dass eine Extrem-Anordnung oder ein Datenfehler das Einkommen
+  kippt. Die 100 steht als `SYNERGY_PERCENT_PER_FACTOR` benannt daneben.
+- **`income_per_minute`** ist damit
+  `Σ building_income(data, job_coverage) × income_multiplier ×
+  synergy_income_factor(synergy_productivity_sum)`. Der Faktor ist bewusst
+  **global** – wie `job_coverage`, kein Standort-Matching pro Gebäude.
+- **Reihenfolge** – `_refresh_from_buildings()` bündelt beide Ableitungen: erst
+  der Synergie-Beitrag, dann Jobs und Deckungsgrad; die Einkommens-Neuberechnung
+  am Ende braucht beides. Aufgerufen aus `_ready()`, `cell_changed` und
+  `building_changed`.
+- **`DebugOverlay`** – neue Zeile „Synergie (Prod.)" unter „Jobabdeckung"; die
+  bestehende Happiness-Zeile heißt jetzt „Synergie (Zufr.)".
+- Reiner, seiteneffektfreier Helfer (in `EconomyManagerTest` getestet):
+  `synergy_income_factor(percent_sum)`. Der volle Pfad Grid → Nachbarpaare →
+  Summe → Faktor steht in `SynergyRulesTest`.
+
+Kein Balancing-Anspruch: die Regelwerte (+8 % / −6 %) und die Klemm-Grenzen sind
+Platzhalter in benannten Konstanten bzw. den `.tres`.
+
 ## Säule „Bevölkerung"
 
 ### Wohnraum & Zuzug (HT-E7)
@@ -570,9 +621,10 @@ Wirtschaft und Wissen.
     Invariante `population <= housing_capacity` – auch nach einem Abriss, der die
     Kapazität unter die aktuelle Bevölkerung senkt (Einwohner werden geräumt).
   - **`get_growth_rate_per_minute() -> float`** – zentraler Andockpunkt für
-    Modifikatoren. Zufriedenheit (HT-E9) und Wissen (HT-E11) greifen hier an,
-    statt den Tick selbst anzufassen. Die Verdrahtung zu
-    `GameManager.happiness_changed` steht bereits (noch ohne Wirkung).
+    Modifikatoren. Zufriedenheit (HT-E9) und Wissen (HT-89) greifen hier an,
+    statt den Tick selbst anzufassen; beide sind inzwischen wirksam (siehe die
+    Abschnitte „Zufriedenheit (HT-E9)" und „Wissens-Modulator auf den Zuzug
+    (HT-89)").
   - **Steuer-Bremse (HT-E8)** – die Rate wird mit `tax_growth_factor(tax_rate)`
     multipliziert: linear um `TAX_GROWTH_REFERENCE_RATE` (10 % → Faktor 1.0),
     `TAX_GROWTH_SENSITIVITY` pro vollem Steuersatz-Punkt, geklemmt auf
@@ -654,6 +706,42 @@ es sich, Wohnraum **vor** der Nachfrage zu bauen und Infrastruktur mitzuziehen.
 Kein Balancing-Anspruch: alle Zahlen sind Platzhalter in benannten Konstanten
 (Block „Zufriedenheit (HT-E9)" im `PopulationManager`).
 
+### Wissens-Modulator auf den Zuzug (HT-89, Epic HT-E24)
+
+Der vierte und letzte Multiplikator auf die Zuzugsrate: ein gebildeter Staat ist
+attraktiv. Damit schließt sich der Kreis `Bevölkerung → Wissen → Bevölkerung` –
+Wissen ist nicht mehr nur eine Sackgasse in den Skill-Tree, sondern speist den
+Core-Loop zurück.
+
+- **`get_growth_rate_per_minute()`** ist jetzt
+  `BASE_GROWTH_PER_MINUTE × tax_growth_factor(tax_rate) ×
+  happiness_growth_factor(happiness) × knowledge_growth_factor(knowledge) ×
+  growth_multiplier`. Wie die anderen Modifikatoren greift auch dieser an der
+  Rate an, nicht am Tick – der Tick liest sie jeden Schritt frisch, die Wirkung
+  ist also sofort da.
+- **`knowledge_growth_factor(knowledge)`** – reiner Helfer, sanft sättigende
+  Kurve über den Anteil `knowledge / (knowledge + KNOWLEDGE_GROWTH_HALF_POINT)`:
+  - kein oder (theoretisch) negatives Wissen → **1.0** – Wissen bremst nie
+  - `KNOWLEDGE_GROWTH_HALF_POINT` (200) Wissen → exakt der halbe Bonus (1.25)
+  - sehr viel Wissen → nähert sich `KNOWLEDGE_GROWTH_FACTOR_MAX` (1.5), ohne ihn
+    je zu erreichen
+
+  Sättigend statt linear, damit ein spätes Spiel mit Tausenden Wissenspunkten den
+  Zuzug nicht ins Absurde treibt.
+- **Verdrahtung** – `GameManager.knowledge_changed` stößt
+  `_broadcast_growth_rate()` an. Weil der Wissens-Tick den Stand sekündlich
+  ändert, meldet `_broadcast_growth_rate()` seit HT-89 nur noch **echte**
+  Änderungen (`_last_growth_rate`, Muster wie `housing_capacity_changed`) – sonst
+  würde die Overlay-Zeile „Zuzug/min" im Sekundentakt feuern, auch wenn der Bonus
+  längst gesättigt ist.
+- **`DebugOverlay`** – die bestehende Zeile „Zuzug/min" spiegelt den Effekt ohne
+  Änderung mit.
+- Reiner, seiteneffektfreier Helfer (in `PopulationManagerTest` getestet):
+  `knowledge_growth_factor(knowledge)`.
+
+Kein Balancing-Anspruch: Halbwertspunkt und Obergrenze sind Platzhalter im Block
+„Wissens-Modulator (HT-89)" im `PopulationManager`.
+
 ## Säule „Wissen"
 
 ### Wissens-Ressource & Schul-Produktion (HT-E11)
@@ -680,7 +768,8 @@ investiert wird.
   - **`knowledge_per_minute: float`** – Summe der `BuildingData.knowledge`-Werte
     aller platzierten Gebäude, bei jedem `GridManager.cell_changed` (Bau/Abriss)
     frisch aus `GridManager.get_all_buildings()` abgeleitet (Neuberechnung statt
-    Delta-Buchhaltung, gleiches Muster wie `income_per_minute`). Signal
+    Delta-Buchhaltung, gleiches Muster wie `income_per_minute`), seit HT-90
+    zusätzlich um den Bevölkerungs-/Bildungsfaktor skaliert. Signal
     `knowledge_per_minute_changed(value)`.
   - **Wissens-Tick** – ein `Timer` (Intervall `TICK_INTERVAL_SECONDS = 1.0`)
     schreibt pro Tick `knowledge_per_minute * (Intervall / 60)` per
@@ -689,12 +778,39 @@ investiert wird.
   - Reine, seiteneffektfreie Helfer (in `ProgressionManagerTest` getestet):
     `sum_knowledge(buildings)`, `tick_knowledge(rate_per_minute,
     interval_seconds)`.
-  - TODO (Folgeticket): optionaler Bevölkerungs-/Bildungsfaktor auf die Rate,
-    analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
 - **`.tres`** – nur Schule liefert bislang Wissen (`knowledge = 5.0`).
 - **`DebugOverlay`** – neue Zeile „Wissen/min" direkt unter „Wissen".
 
 Kein Balancing-Anspruch: `knowledge` der Schule ist ein grober Platzhalter.
+
+### Bevölkerungs-/Bildungsfaktor auf die Wissensrate (HT-90, Epic HT-E24)
+
+Eine Schule ohne Schüler forscht nicht: die Bevölkerung skaliert die Wissensrate –
+das Gegenstück zum Job-Deckungsgrad in der Wirtschaft. Damit hängt die Säule
+„Wissen" nicht mehr allein an gebauten Quadratmetern, sondern an den Menschen
+darin. Der TODO aus HT-E11 ist damit erledigt.
+
+- **`knowledge_per_minute`** ist jetzt
+  `Σ BuildingData.knowledge × knowledge_multiplier ×
+  population_knowledge_factor(population)`.
+- **`population_knowledge_factor(population)`** – reiner Helfer, dieselbe sanft
+  sättigende Kurve wie beim Wissens-Modulator (HT-89):
+  - keine Bevölkerung → **1.0** (neutraler Default, die Rate bleibt unangetastet –
+    ein frischer Staat verliert nichts, er gewinnt nur nichts dazu)
+  - `KNOWLEDGE_POPULATION_HALF_POINT` (120) Einwohner → exakt der halbe Bonus (1.5)
+  - sehr große Bevölkerung → nähert sich `KNOWLEDGE_POPULATION_FACTOR_MAX` (2.0),
+    ohne ihn je zu erreichen
+- **Verdrahtung** – `GameManager.population_changed` bekommt im
+  `ProgressionManager` einen **eigenen** Handler `_on_population_changed()`, weil
+  die Bevölkerung dort doppelt relevant ist: Wissensrate (HT-90) **und**
+  Level-Bedingung (HT-E15). Geld- und Wissensänderungen laufen weiter über
+  `_on_progress_stat_changed()`. Bau/Abriss/Upgrade stoßen die Rate wie gehabt
+  über `cell_changed` / `building_changed` an.
+- Reiner, seiteneffektfreier Helfer (in `ProgressionManagerTest` getestet):
+  `population_knowledge_factor(population)`.
+
+Kein Balancing-Anspruch: Halbwertspunkt und Obergrenze sind Platzhalter im Block
+„Bevölkerungs-/Bildungsfaktor (HT-90)" im `ProgressionManager`.
 
 ### Skill-Tree (HT-E12)
 
@@ -907,23 +1023,25 @@ Kein Balancing-Anspruch – reine Infrastruktur für HT-87/HT-88.
   Sockel überhaupt über 1 steigen kann.
 - **Positions-/Synergie-Effizienz (HT-E14):** umgesetzt – siehe Abschnitt
   „Positions- & Synergie-Effizienz (HT-E14)" unter der Säule „Bauen".
-  Nachbarschafts-Abfrage (HT-47/#63), Synergie-Regeln als Daten (HT-48/#64) und
-  ihre Anwendung auf die Zufriedenheit (HT-49/#65) sind fertig. Offen bleibt die
-  Erweiterung auf weitere Ziele (z. B. `&"productivity"` – der `effect`-Schlüssel
-  ist dafür schon vorbereitet).
-- **Wirtschaft (HT-E6 / HT-E8 / HT-E10):** umgesetzt – siehe Abschnitt „Säule
-  Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz und der
-  Einkommens-Skalierung über den Job-Deckungsgrad. Offen bleibt die Modulation
-  über die Zufriedenheit.
-- **Bevölkerung (HT-E7 / HT-E8 / HT-E9 / HT-E10):** umgesetzt – siehe Abschnitt
-  „Säule Bevölkerung" inkl. Steuer-Bremse, Zufriedenheits-Modulator auf den
-  Zuzug und der Arbeitskräfte-Ableitung (`workforce`). Offen bleibt der
-  Wissens-Modulator auf `get_growth_rate_per_minute()` (HT-E11).
+  Nachbarschafts-Abfrage (HT-47/#63), Synergie-Regeln als Daten (HT-48/#64), ihre
+  Anwendung auf die Zufriedenheit (HT-49/#65) und – seit HT-91/#116 – auf die
+  Produktivität sind fertig. Der freie `effect`-Schlüssel trägt weitere Ziele
+  ohne Enum-Änderung.
+- **Wirtschaft (HT-E6 / HT-E8 / HT-E10 / HT-91):** umgesetzt – siehe Abschnitt
+  „Säule Wirtschaft" inkl. Steuereinnahmen, einstellbarem Steuersatz, der
+  Einkommens-Skalierung über den Job-Deckungsgrad und dem
+  Nachbarschafts-Synergie-Faktor. Offen bleibt die Modulation über die
+  Zufriedenheit.
+- **Bevölkerung (HT-E7 / HT-E8 / HT-E9 / HT-E10 / HT-89):** umgesetzt – siehe
+  Abschnitt „Säule Bevölkerung" inkl. Steuer-Bremse, Zufriedenheits- und
+  Wissens-Modulator auf den Zuzug und der Arbeitskräfte-Ableitung (`workforce`).
 - **Zufriedenheit (HT-E9):** umgesetzt – siehe Abschnitt „Zufriedenheit (HT-E9)".
-- **Wissen (HT-E11):** umgesetzt – siehe Abschnitt „Säule Wissen". Offen bleibt
-  der Wissens-Modulator auf `PopulationManager.get_growth_rate_per_minute()`
-  und der Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute` (beide als
-  TODO markiert).
+- **Wissen (HT-E11 / HT-90):** umgesetzt – siehe Abschnitt „Säule Wissen" inkl.
+  Bevölkerungs-/Bildungsfaktor auf `knowledge_per_minute`.
+- **Core-Loop-Modulatoren (HT-E24):** umgesetzt – die drei offenen Kanten des
+  Core-Loops sind zu: Wissen → Zuzug (HT-89), Bevölkerung → Wissensrate (HT-90),
+  Nachbarschaft → Einkommen (HT-91). Alle drei als reine, getestete Helfer mit
+  benannten Balancing-Konstanten.
 - **Upgrades (HT-E16):** umgesetzt – siehe Abschnitt „Gebäude-Upgrades (HT-E16)"
   unter der Säule „Bauen". Upgrade-Aktion (Taste U), datengetriebene
   Stat-Skalierung über die `get_*`-Getter, sichtbarer Modell-/Größenwechsel und
@@ -1383,8 +1501,10 @@ Kein Balancing-Anspruch – reines Infrastruktur-Feature.
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
 Zeilen „Einkommen/min" und „Steuern/min" aus dem `EconomyManager`, die Zeile
 „Bevölkerung: pop / cap" aus `PopulationManager.housing_capacity_changed`,
-„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9),
-„Synergie" aus `PopulationManager.synergy_happiness_changed` (HT-E14), die
+„Zuzug/min" aus `PopulationManager.growth_rate_per_minute_changed` (HT-E9,
+seit HT-89 auch vom Wissensstand moduliert), „Synergie (Zufr.)" aus
+`PopulationManager.synergy_happiness_changed` (HT-E14) und „Synergie (Prod.)"
+aus `EconomyManager.synergy_productivity_changed` (HT-91), die
 Zeilen „Jobs" / „Jobabdeckung" aus dem `EconomyManager` und „Arbeitskräfte" aus
 `PopulationManager.workforce_changed` (HT-E10), „Wissen/min" aus
 `ProgressionManager.knowledge_per_minute_changed` (HT-E11), „Kapazität: used /
@@ -1420,12 +1540,17 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
   `get_all_buildings()`-Entdopplung und `free_area`.
-- `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65):
-  Vollzähligkeit und Rollen-Plausibilität der 3 Regeln (Schule/Krankenhaus
-  heben, Fabrik senkt), ungeordnete Typ-Prüfung (`SynergyRuleData.involves`),
-  die Summen-Rechnung (`sum_effect_for_pairs`) inkl. fremdem Paar, falschem
-  `effect_name` und Mehrfach-Paaren sowie die Nachbarschafts-Sammlung aus dem
-  Grid (`collect_adjacent_type_pairs`) inkl. Entdopplung, wirkungslosem
+- `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65 und
+  HT-91/#116): Vollzähligkeit und Rollen-Plausibilität der 5 Regeln
+  (Schule/Krankenhaus heben die Happiness, Fabrik senkt sie; Schule hebt die
+  Produktivität des Büros, die Fabrik senkt die der Klinik), ungeordnete
+  Typ-Prüfung (`SynergyRuleData.involves`), die Summen-Rechnung
+  (`sum_effect_for_pairs`) inkl. fremdem Paar, falschem `effect_name` und
+  Mehrfach-Paaren, die strikte Trennung der Effekt-Töpfe (ein
+  Produktivitäts-Paar zählt nicht in die Happiness und umgekehrt), der volle
+  Produktivitäts-Pfad Grid → Paare → Summe → `EconomyLedger.synergy_income_factor`
+  sowie die Nachbarschafts-Sammlung aus dem Grid
+  (`collect_adjacent_type_pairs`) inkl. Entdopplung, wirkungslosem
   Haus-neben-Haus und einem 2×2-Gebäude, das nicht sein eigener Nachbar ist
   (HT-E17).
 - `Tests/EconomyManagerTest.gd` – Jobsumme (`sum_jobs`) inkl. Sonderfälle,
@@ -1434,7 +1559,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   (`building_income`, `effective_income`) inkl. Unterbesetzung, anteilige
   Tick-Gutschrift (`tick_earnings`), Steuereinnahmen (`tax_income`) und das
   Durchschalten der Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und
-  krummen Ausgangswerten.
+  krummen Ausgangswerten. Dazu der Nachbarschafts-Synergie-Faktor aufs Einkommen
+  (`synergy_income_factor`, HT-91): neutral bei 0 Prozentpunkten, Umrechnung von
+  positiven wie negativen Werten und die Klemmung an beiden Enden.
 - `Tests/PopulationManagerTest.gd` – Wohnkapazitätssumme
   (`sum_population_capacity`) inkl. Sonderfälle, die Arbeitskräfte-Ableitung
   (`workforce_from_population`, HT-E10), anteiliges Zuzugswachstum
@@ -1445,8 +1572,14 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   geklemmte Zusammenspiel (`compute_happiness`) und der Zufriedenheits-Faktor auf
   den Zuzug (`happiness_growth_factor`) inkl. Stagnation und Rändern sowie der
   Synergie-Summand in `compute_happiness` (HT-E14, positiv wie negativ).
+  Dazu der Wissens-Faktor auf den Zuzug (`knowledge_growth_factor`, HT-89):
+  neutral ohne (und bei negativem) Wissen, halber Bonus am Halbwertspunkt,
+  Monotonie und Sättigung unter der Obergrenze.
 - `Tests/ProgressionManagerTest.gd` – Wissenssumme (`sum_knowledge`) inkl.
-  Sonderfälle und die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11) sowie
+  Sonderfälle, die anteilige Tick-Gutschrift (`tick_knowledge`, HT-E11) und der
+  Bevölkerungs-/Bildungsfaktor auf die Wissensrate
+  (`population_knowledge_factor`, HT-90: neutral ohne Bevölkerung, halber Bonus
+  am Halbwertspunkt, Monotonie und Sättigung) sowie
   die Staatskapazität (HT-E13): Verbrauchssumme (`sum_capacity_cost`),
   Angebotssumme je Level (`sum_capacity_supply`), der geklemmte Level-Zugriff
   (`capacity_for_level`) und die Bau-Sperre (`can_place`) inkl. exakter Grenze
