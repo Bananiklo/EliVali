@@ -16,6 +16,7 @@ var _failures: int = 0
 func _initialize() -> void:
 	_test_sum_knowledge()
 	_test_tick_knowledge()
+	_test_population_knowledge_factor()
 	_test_sum_capacity_cost()
 	_test_sum_capacity_supply()
 	_test_capacity_for_level()
@@ -102,6 +103,37 @@ func _test_tick_knowledge() -> void:
 	_check(is_equal_approx(ProgressionCore.tick_knowledge(60.0, 1.0), 1.0), "60/min in 1 s -> 1")
 	_check(is_equal_approx(ProgressionCore.tick_knowledge(300.0, 0.5), 2.5), "300/min in 0,5 s -> 2,5")
 	_check(is_equal_approx(ProgressionCore.tick_knowledge(0.0, 1.0), 0.0), "0/min -> 0")
+
+
+## Der Bevölkerungs-/Bildungsfaktor auf die Wissensrate (HT-90): neutral ohne
+## Bevölkerung, halber Bonus am Halbwertspunkt, monoton steigend und gesättigt.
+func _test_population_knowledge_factor() -> void:
+	_check(
+		is_equal_approx(ProgressionCore.population_knowledge_factor(0), 1.0),
+		"keine Bevoelkerung -> Faktor 1.0 (neutraler Default)"
+	)
+
+	var half_point: int = int(ProgressionCore.KNOWLEDGE_POPULATION_HALF_POINT)
+	var half_bonus: float = 1.0 + (ProgressionCore.KNOWLEDGE_POPULATION_FACTOR_MAX - 1.0) * 0.5
+	_check(
+		is_equal_approx(ProgressionCore.population_knowledge_factor(half_point), half_bonus),
+		"am Halbwertspunkt -> exakt der halbe Bonus"
+	)
+
+	_check(
+		ProgressionCore.population_knowledge_factor(20) > 1.0,
+		"etwas Bevoelkerung -> Faktor ueber 1 (mehr Wissen pro Minute)"
+	)
+	_check(
+		ProgressionCore.population_knowledge_factor(20)
+		< ProgressionCore.population_knowledge_factor(400),
+		"Faktor steigt monoton mit der Bevoelkerung"
+	)
+	_check(
+		ProgressionCore.population_knowledge_factor(1_000_000)
+		< ProgressionCore.KNOWLEDGE_POPULATION_FACTOR_MAX,
+		"sehr grosse Bevoelkerung -> Faktor bleibt unter der Obergrenze (saettigt)"
+	)
 
 
 ## Der Verbrauch ist die Summe der state_capacity_cost aller Gebäude (HT-45/#61).

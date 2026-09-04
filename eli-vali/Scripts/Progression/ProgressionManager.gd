@@ -5,7 +5,9 @@ class_name ProgressionCore
 ## Verantwortlich für die Wissens-Ressource (HT-E11):
 ##  - `knowledge_per_minute`: Summe der `BuildingData.knowledge`-Werte aller
 ##    platzierten Gebäude, bei jeder Grid-Änderung frisch aus der Gebäudeliste
-##    abgeleitet (gleiches Muster wie `EconomyLedger.income_per_minute`).
+##    abgeleitet (gleiches Muster wie `EconomyLedger.income_per_minute`). Ab
+##    HT-90 zusätzlich um den Bevölkerungs-/Bildungsfaktor skaliert
+##    (`population_knowledge_factor()`) – ohne Menschen keine Forschung.
 ##  - Wissens-Tick: ein `Timer` schreibt die Minutenrate anteilig auf
 ##    `GameManager.knowledge`, zeitbasiert und damit unabhängig von der Framerate
 ##    (gleiches Muster wie der Einnahmen-Tick im EconomyManager).
@@ -48,6 +50,22 @@ const SECONDS_PER_MINUTE: float = 60.0
 
 ## Ordner mit den `LevelData`-Ressourcen (HT-E15).
 const LEVELS_DIR: String = "res://Data/Levels"
+
+# --- Bevölkerungs-/Bildungsfaktor (HT-90) ------------------------------------
+# Eine Schule ohne Schüler forscht nicht: die Bevölkerung skaliert die
+# Wissensrate, analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
+# Bewusst eine sättigende Kurve statt einer Geraden – der Zuwachs pro Einwohner
+# nimmt ab, damit reines Bevölkerungswachstum das Wissen nicht davonlaufen lässt.
+# Ohne Bevölkerung ist der Faktor neutral 1.0: ein frischer Staat verliert nichts,
+# er gewinnt nur nichts dazu. Beide Zahlen sind Platzhalter fürs Balancing.
+
+## Bevölkerung, bei der die Hälfte des Maximalbonus erreicht ist. Größer =
+## später einsetzender Bonus.
+const KNOWLEDGE_POPULATION_HALF_POINT: float = 120.0
+
+## Obergrenze des Bevölkerungs-Faktors (1.0 = kein Bonus). Wird nur asymptotisch
+## angenähert, nie exakt erreicht.
+const KNOWLEDGE_POPULATION_FACTOR_MAX: float = 2.0
 
 ## Feuert, wenn sich die Wissensrate ändert (Bau / Abriss von Bildungsgebäuden).
 ## Wert ist Wissen pro Minute – Andockpunkt fürs Overlay (HT-E11).
@@ -94,7 +112,9 @@ func _ready() -> void:
 	# (Staatslevel-Bedingungen, HT-E15).
 	_game_state.knowledge_changed.connect(_on_progress_stat_changed)
 	_game_state.money_changed.connect(_on_progress_stat_changed)
-	_game_state.population_changed.connect(_on_progress_stat_changed)
+	# Die Bevölkerung ist doppelt relevant: Level-Bedingung (HT-E15) und
+	# Bildungsfaktor auf die Wissensrate (HT-90) – daher ein eigener Handler.
+	_game_state.population_changed.connect(_on_population_changed)
 	_game_state.state_capacity_used_changed.connect(_on_state_capacity_changed)
 	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
 
@@ -121,6 +141,13 @@ func _ready() -> void:
 ## Level-Bedingung erfüllen (HT-E15). Die Gebäude-Bedingung liegt gecacht vor,
 ## daher genügt hier die reine Neuprüfung.
 func _on_progress_stat_changed(_value: Variant) -> void:
+	_recompute_state_level()
+
+
+## Die Bevölkerung trägt die Bildung: sie skaliert die Wissensrate (HT-90) und
+## kann zugleich eine Level-Bedingung erfüllen (HT-E15).
+func _on_population_changed(_value: int) -> void:
+	_recompute_knowledge_per_minute()
 	_recompute_state_level()
 
 
@@ -187,13 +214,15 @@ func _refresh_from_grid() -> void:
 
 
 ## Leitet `knowledge_per_minute` frisch aus allen belegten Zellen ab (gleiches
-## Muster wie `EconomyLedger._recompute_income`). Neuberechnung statt
-## Delta-Buchhaltung, damit der Wert nie von der Gebäudeliste abdriftet.
-##
-## TODO(HT-E11-Folgeticket): optionaler Bevölkerungs-/Bildungsfaktor auf die
-## Rate, analog zum Job-Deckungsgrad in `EconomyLedger.productivity_factor`.
+## Muster wie `EconomyLedger._recompute_income`), skaliert um den
+## Bevölkerungs-/Bildungsfaktor (HT-90). Neuberechnung statt Delta-Buchhaltung,
+## damit der Wert nie von der Gebäudeliste abdriftet.
 func _recompute_knowledge_per_minute() -> void:
-	var total: float = sum_knowledge(_grid.get_all_buildings()) * knowledge_multiplier
+	var total: float = (
+		sum_knowledge(_grid.get_all_buildings())
+		* knowledge_multiplier
+		* population_knowledge_factor(_game_state.population)
+	)
 	if is_equal_approx(total, knowledge_per_minute):
 		return
 	knowledge_per_minute = total
@@ -319,6 +348,25 @@ static func sum_knowledge(buildings: Array) -> float:
 ## (gleiches Muster wie `EconomyLedger.tick_earnings`).
 static func tick_knowledge(rate_per_minute: float, interval_seconds: float) -> float:
 	return rate_per_minute * (interval_seconds / SECONDS_PER_MINUTE)
+
+
+## Multiplikator auf die Wissensrate abhängig von der Bevölkerung (HT-90):
+## Bildungseinrichtungen brauchen Menschen, die sie nutzen. Sanft sättigende
+## Kurve über den Anteil `population / (population + KNOWLEDGE_POPULATION_HALF_POINT)`,
+## der von 0 nach 1 läuft; der Faktor geht damit von 1.0 gegen
+## `KNOWLEDGE_POPULATION_FACTOR_MAX` und überschreitet ihn nie.
+##  - keine Bevölkerung -> 1.0 (neutraler Default, die Rate bleibt unangetastet)
+##  - `KNOWLEDGE_POPULATION_HALF_POINT` Einwohner -> exakt der halbe Bonus
+static func population_knowledge_factor(population: int) -> float:
+	if population <= 0:
+		return 1.0
+	# Ein Halbwertspunkt <= 0 wäre eine kaputte Konfiguration: dann gilt sofort
+	# der volle Bonus, statt durch null zu teilen.
+	if KNOWLEDGE_POPULATION_HALF_POINT <= 0.0:
+		return KNOWLEDGE_POPULATION_FACTOR_MAX
+	var people: float = float(population)
+	var t: float = people / (people + KNOWLEDGE_POPULATION_HALF_POINT)
+	return lerpf(1.0, KNOWLEDGE_POPULATION_FACTOR_MAX, t)
 
 
 ## Summe der `state_capacity_cost`-Werte einer Gebäudeliste (HT-45/#61). Knoten,
