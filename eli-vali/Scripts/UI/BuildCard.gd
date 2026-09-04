@@ -56,6 +56,7 @@ var _icon_rect: TextureRect
 var _name_label: Label
 var _foot_icon: TextureRect
 var _foot_label: Label
+var _footprint_label: Label
 
 
 func _ready() -> void:
@@ -75,8 +76,25 @@ func setup(data: BuildingData, discovered: bool = true) -> void:
 	_icon_rect.texture = data.icon
 	_name_label.text = data.display_name
 	tooltip_text = data.display_name
+	_refresh_footprint(data)
 	set_locked(false)
 	_refresh_thumbnail()
+
+
+## Grundfläche als kleine Ecke oben rechts (HT-156) – aber nur, wenn sie größer
+## als eine Zelle ist. Auf 54 Pixeln ist jede Zeile teuer, und „1×1" wäre bei
+## fast jedem Gebäude nur Rauschen; „2×2" ist dagegen der Grund, warum der
+## Spieler vor dem Antippen Platz schaffen muss.
+func _refresh_footprint(data: BuildingData) -> void:
+	var footprint: Vector2i = data.get_footprint()
+	var oversized: bool = footprint != Vector2i.ONE
+	_footprint_label.visible = oversized
+	if not oversized:
+		return
+	_footprint_label.text = "%d×%d" % [footprint.x, footprint.y]
+	tooltip_text = "%s · Grundfläche %d × %d" % [
+		data.display_name, footprint.x, footprint.y
+	]
 
 
 ## Der dargestellte Gebäudetyp (`null`, solange `setup` nicht lief).
@@ -241,3 +259,14 @@ func _build_ui() -> void:
 	_foot_label = UiBuild.label("", &"MutedLabel")
 	_foot_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
 	foot.add_child(_foot_label)
+
+	# Nicht in die Spalte, sondern in die Ecke: die Grundfläche darf die Höhe
+	# der Karte nicht verändern, sonst stünden die Karten unterschiedlich hoch.
+	_footprint_label = UiBuild.label("", &"MutedLabel")
+	_footprint_label.add_theme_font_size_override("font_size", UiTokens.FONT_XS)
+	_footprint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_footprint_label.set_anchors_and_offsets_preset(
+		Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, UiTokens.SPACE_XS
+	)
+	_footprint_label.visible = false
+	add_child(_footprint_label)

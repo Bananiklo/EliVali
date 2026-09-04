@@ -8,6 +8,21 @@ class_name BuildingData
 ## Jeder Gebäudetyp ist eine `.tres` in `Data/Buildings/` und wird vom
 ## `BuildingRegistry`-Autoload geladen.
 
+# --- Zell-normierte Größe (HT-155) -------------------------------------------
+# Wie groß ein Gebäude aussieht, ist keine von Hand gepflegte Zahl mehr, sondern
+# eine Regel: `Building` misst die Bounding-Box des Level-Modells und skaliert
+# sie auf diesen Anteil der belegten Grundfläche. Die beiden Grenzwerte stehen
+# nur hier – sie gelten für jedes Gebäude, jedes Modell und den Platzhalter.
+
+## Anteil der Grundfläche, den ein Gebäude auf Stufe 1 einnimmt. Kleiner als 1:
+## ein frisch gebautes Haus soll sichtbar Luft in seiner Kachel haben, damit der
+## Ausbau überhaupt etwas zu füllen hat.
+const FILL_MIN: float = 0.80
+
+## Anteil der Grundfläche auf der Maximalstufe. 1,00 heißt: die Kachel ist
+## ausgereizt: das Gebäude berührt die Zellgrenze, überschreitet sie aber nie.
+const FILL_MAX: float = 1.00
+
 ## Stabiler Schlüssel des Gebäudetyps (z. B. &"house"). Wird für den Zugriff
 ## über den BuildingRegistry genutzt. Bleibt leer, füllt der Registry ihn aus
 ## dem Dateinamen und meldet eine Warnung.
@@ -109,6 +124,21 @@ class_name BuildingData
 ## Mindest-Staatslevel, ab dem dieser Gebäudetyp gebaut werden darf.
 @export var unlock_level: int = 1
 
+# --- Grundfläche (HT-156) ------------------------------------------------------
+
+## Belegte Zellen dieses Gebäudetyps (Breite × Tiefe). Eigenschaft des **Typs**,
+## nicht der Stufe: ein Ausbau ändert die Grundfläche nie (HT-E40). Sonst würde
+## ein bezahltes Upgrade in einem dicht gebauten Staat regelmäßig am Nachbarn
+## scheitern – und genau das dichte Bauen bestrafen, das das Spiel belohnen will.
+## Größer als 1×1 ist damit eine bewusste Entscheidung einzelner Sonderbauten
+## (Rathaus 2×2), keine Nebenwirkung.
+@export var footprint: Vector2i = Vector2i.ONE
+
+## Darf sich dieses Gebäude von Bau zu Bau leicht unterscheiden (HT-159)? Zehn
+## gleich ausgerichtete Häuser wirken wie ein Raster, nicht wie ein Ort. Für
+## einzigartige Bauten (Rathaus) aus, damit das Wahrzeichen gerade steht.
+@export var allow_variation: bool = true
+
 # --- Darstellung ---------------------------------------------------------------
 
 ## Monochromes Icon des Gebäudetyps (`Assets/Icons/`, HT-61). Wird von der
@@ -122,22 +152,21 @@ class_name BuildingData
 ## ignoriert `mesh`/`mesh_color` komplett.
 @export var model_scene: PackedScene = null
 
-## Optionale Modell-Szenen je Ausbaustufe (HT-E16): Index 0 = Level 1, Index 1 =
-## Level 2 usw. Bringt die Liste für das aktuelle Level einen Eintrag mit, nutzt
-## `Building` ihn (kleines → größeres Haus); sonst fällt es auf `model_scene`
-## und dann den Platzhalter-Würfel zurück. Level über der Listenlänge nutzen den
-## letzten Eintrag.
+## Alt-Feld: Modell-Szenen je Ausbaustufe (HT-E16), Index 0 = Level 1. Seit
+## HT-157 trägt jede Stufe ihr Modell in ihrer eigenen Zeile der `levels`-Tabelle
+## (`BuildingLevelData.model_scene`); keine `.tres` im Projekt füllt diese Liste
+## noch. Sie bleibt als Zwischenstufe der Auflösung erhalten: Tabellen-Eintrag →
+## diese Liste (Level über der Listenlänge nutzen den letzten Eintrag) →
+## `model_scene` → Platzhalter-Würfel.
 @export var model_scene_per_level: Array[PackedScene] = []
 
-## Einheitliche Skalierung von `model_scene` auf die Grid-Zelle. Modelle sind
-## meist in realen Metern modelliert und damit größer als eine 1×1-Zelle.
+## Optionaler Feinkorrektur-Faktor auf die automatisch ermittelte Größe
+## (HT-155). Seit der zell-normierten Skalierung misst `Building` das Modell
+## selbst und passt es an die Kachel an – ein neues Modell braucht diesen Wert
+## also **nicht** mehr, um zu passen. Er bleibt für den Fall, dass ein Export
+## viel leeren Raum mitbringt und das Gebäude bewusst etwas größer oder kleiner
+## stehen soll. 1.0 = keine Korrektur.
 @export_range(0.01, 5.0, 0.01) var model_scale: float = 1.0
-
-## Sichtbarer Größenzuwachs je Ausbaustufe (HT-E16): jede Stufe über Level 1
-## vergrößert die Darstellung um diesen Anteil. Wirkt auch auf Gebäude ohne
-## eigenes Level-Modell (Platzhalter-Würfel), damit ein Upgrade immer erkennbar
-## ist.
-@export_range(0.0, 1.0, 0.01) var level_visual_scale_step: float = 0.1
 
 ## Optionales Mesh. Fehlt es (und ist kein `model_scene` gesetzt), nutzt die
 ## Building-Szene einen Platzhalter-Würfel.
@@ -331,6 +360,31 @@ func model_scene_for(building_level: int) -> PackedScene:
 	return model_scene
 
 
-## Sichtbarer Skalierungsfaktor der aktuellen Ausbaustufe (Level 1 = 1.0).
-func level_visual_scale() -> float:
-	return 1.0 + float(maxi(level, 1) - 1) * level_visual_scale_step
+## Grundfläche in Zellen, gegen Unsinn abgesichert (HT-156). Jede Bau-Regel und
+## jede Darstellung fragt hier – es gibt keinen zweiten Ort, an dem steht, wie
+## viel Platz ein Gebäudetyp braucht.
+func get_footprint() -> Vector2i:
+	return Vector2i(maxi(footprint.x, 1), maxi(footprint.y, 1))
+
+
+## Füllgrad der Kachel für eine **beliebige** Stufe (HT-155): linear von
+## `FILL_MIN` auf Stufe 1 bis `FILL_MAX` auf der Maximalstufe. Der Ausbau ist
+## dadurch immer sichtbar, ohne dass je etwas überlappt.
+##
+## Statisch und seiteneffektfrei, weil Vorschau (HT-150) und Bau-Karte (HT-193)
+## dieselbe Rechnung für Stufe 1 brauchen, ohne dafür `level` der geteilten
+## Katalog-Resource anzufassen.
+##
+## Ein Gebäude mit nur einer Stufe steht sofort auf `FILL_MAX`: es kann nicht
+## mehr wachsen, also gibt es auch nichts anzudeuten.
+static func cell_fill_for(building_level: int, max_building_level: int) -> float:
+	var top: int = maxi(max_building_level, 1)
+	if top <= 1:
+		return FILL_MAX
+	var step: int = clampi(building_level, 1, top) - 1
+	return FILL_MIN + (FILL_MAX - FILL_MIN) * float(step) / float(top - 1)
+
+
+## Füllgrad der Kachel auf der aktuellen Ausbaustufe.
+func cell_fill() -> float:
+	return cell_fill_for(level, effective_max_level())

@@ -73,6 +73,4 @@ state_capacity_cost = 3
 state_capacity_per_level = PackedInt32Array()
 icon = ExtResource("8_icon")
 model_scene = ExtResource("2_lvl1")
-model_scene_per_level = Array[PackedScene]([ExtResource("2_lvl1"), ExtResource("3_lvl2"), ExtResource("4_lvl3"), ExtResource("5_lvl4"), ExtResource("6_lvl5"), ExtResource("7_lvl6")])
-model_scale = 0.18
 mesh_color = Color(0.55, 0.78, 0.85, 1)

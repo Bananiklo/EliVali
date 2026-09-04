@@ -3,6 +3,12 @@
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/hospital.svg" id="2_icon"]
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_ywbkv"]
+[ext_resource type="PackedScene" uid="uid://cp18ls20ul0gt" path="res://Scenes/Buildings/Krankenhauslvl1.glb" id="3_lvl1"]
+[ext_resource type="PackedScene" uid="uid://cnyb4hto1qxbl" path="res://Scenes/Buildings/Krankenhauslvl2.glb" id="4_lvl2"]
+[ext_resource type="PackedScene" uid="uid://c6m67nsaw8mw7" path="res://Scenes/Buildings/Krankenhauslvl3.glb" id="5_lvl3"]
+[ext_resource type="PackedScene" uid="uid://ctvfp5wed5pgv" path="res://Scenes/Buildings/Krankenhauslvl4.glb" id="6_lvl4"]
+[ext_resource type="PackedScene" uid="uid://csoxhbtktmods" path="res://Scenes/Buildings/Krankenhauslvl5.glb" id="7_lvl5"]
+[ext_resource type="PackedScene" uid="uid://pg3x04xwjeis" path="res://Scenes/Buildings/Krankenhauslvl6.glb" id="8_lvl6"]
 
 [sub_resource type="Resource" id="Resource_usy31"]
 script = ExtResource("2_ywbkv")
@@ -10,6 +16,7 @@ build_cost = 300.0
 jobs = 4
 happiness = 10.0
 state_capacity_cost = 8
+model_scene = ExtResource("3_lvl1")
 
 [sub_resource type="Resource" id="Resource_7bqfn"]
 script = ExtResource("2_ywbkv")
@@ -17,6 +24,7 @@ upgrade_cost = 420.0
 jobs = 6
 happiness = 10.0
 state_capacity_cost = 12
+model_scene = ExtResource("4_lvl2")
 
 [sub_resource type="Resource" id="Resource_oxlk6"]
 script = ExtResource("2_ywbkv")
@@ -24,6 +32,31 @@ upgrade_cost = 672.0
 jobs = 8
 happiness = 10.0
 state_capacity_cost = 16
+model_scene = ExtResource("5_lvl3")
+
+[sub_resource type="Resource" id="Resource_hos4"]
+script = ExtResource("2_ywbkv")
+upgrade_cost = 940.0
+jobs = 10
+happiness = 10.0
+state_capacity_cost = 20
+model_scene = ExtResource("6_lvl4")
+
+[sub_resource type="Resource" id="Resource_hos5"]
+script = ExtResource("2_ywbkv")
+upgrade_cost = 1320.0
+jobs = 12
+happiness = 10.0
+state_capacity_cost = 24
+model_scene = ExtResource("7_lvl5")
+
+[sub_resource type="Resource" id="Resource_hos6"]
+script = ExtResource("2_ywbkv")
+upgrade_cost = 1850.0
+jobs = 14
+happiness = 10.0
+state_capacity_cost = 28
+model_scene = ExtResource("8_lvl6")
 
 [resource]
 script = ExtResource("1_data")
@@ -31,7 +64,8 @@ id = &"hospital"
 display_name = "Krankenhaus"
 sort_order = 4
 cost = 300.0
-levels = Array[ExtResource("2_ywbkv")]([SubResource("Resource_usy31"), SubResource("Resource_7bqfn"), SubResource("Resource_oxlk6")])
+max_level = 6
+levels = Array[ExtResource("2_ywbkv")]([SubResource("Resource_usy31"), SubResource("Resource_7bqfn"), SubResource("Resource_oxlk6"), SubResource("Resource_hos4"), SubResource("Resource_hos5"), SubResource("Resource_hos6")])
 upgrade_cost = 420.0
 jobs = 4
 happiness = 10.0

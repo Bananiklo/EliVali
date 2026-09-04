@@ -386,9 +386,11 @@ wächst – nicht abreißbar, nicht neu platzierbar.
   "Rathaus"`, `model_scene = VerwaltungsgebaeudeLvl1.glb` (bringt seine
   Materialien/Texturen selbst mit), `player_buildable = false`, `demolishable =
   false`, `state_capacity_per_level = [100, 250, 500]`, `state_capacity_cost =
-  0`. Ersetzt die alte `Government.tres`.
-- **`GridManager`** – Mehrfeld-Belegung (Sonderfall, kein generisches
-  Footprint-System): `is_area_free` / `occupy_area` / `free_area`,
+  0`. Ersetzt die alte `Government.tres`. Seit HT-156 steht die 2×2-Belegung als
+  `footprint = Vector2i(2, 2)` in derselben Datei, und `allow_variation = false`
+  hält das Wahrzeichen gerade (HT-159).
+- **`GridManager`** – Mehrfeld-Belegung: `is_area_free` / `occupy_area` /
+  `free_area`,
   `cells_in_area`, `area_to_world`. `get_all_buildings()` entdoppelt das Rathaus,
   damit Kapazitäts-, Happiness- und Job-Summen es einmal zählen. `SynergyCatalog`
   überspringt ein Mehrfeld-Gebäude als seinen eigenen Nachbarn.
@@ -404,8 +406,9 @@ wächst – nicht abreißbar, nicht neu platzierbar.
 - Tests: `GridAreaTest` (Mehrfeld-Belegung inkl. Dedup), `BuildingRegistryTest`
   (Rathaus-Flags), `SynergyRulesTest` (2×2 ist nicht sein eigener Nachbar).
 
-Kein Balancing-Anspruch: `model_scale`, Kosten und Kapazitäts-Level sind
-Platzhalter in der `.tres`.
+Kein Balancing-Anspruch: Kosten und Kapazitäts-Level sind Platzhalter in der
+`.tres`. (Die Modellgröße ist seit HT-155 keine gepflegte Zahl mehr, sondern
+gemessen – siehe Epic HT-E40.)
 
 ### Gebäude-Upgrades (HT-E16)
 
@@ -426,9 +429,10 @@ Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1
     `upgrade_cost · (1 + (level-1) · upgrade_cost_growth)`.
   - `model_scene_per_level: Array[PackedScene]` – Modell je Ausbaustufe (Index 0
     = Level 1). Fehlt ein Eintrag, greift `model_scene`, dann der Platzhalter.
-  - `level_visual_scale_step` (Default 0.1, Rathaus 0.05) – zusätzlicher
-    Größenzuwachs je Stufe, damit ein Upgrade auch bei Platzhalter- und
-    Ein-Modell-Gebäuden sichtbar ist.
+  - `level_visual_scale_step` – zusätzlicher Größenzuwachs je Stufe, damit ein
+    Upgrade auch bei Platzhalter- und Ein-Modell-Gebäuden sichtbar war.
+    **Entfällt seit HT-155** (Epic HT-E40): der sichtbare Zuwachs ist heute der
+    Füllgrad der Kachel, nicht ein frei multiplizierender Faktor.
   - Die Fach-Systeme lesen die Kennwerte über die neuen Getter (`get_income()`,
     `get_jobs()`, `get_population_capacity()`, `get_knowledge()`,
     `get_state_capacity_cost()`, `get_happiness()`), nicht mehr direkt aus den
@@ -437,7 +441,7 @@ Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1
   - Reine, seiteneffektfreie Helfer (in `BuildingUpgradeTest` getestet):
     `scaled_by_level(base, level, growth)`, `get_next_upgrade_cost()`,
     `capacity_cost_delta_for_next_level()`, `can_upgrade()`,
-    `model_scene_for_level()`, `level_visual_scale()`.
+    `model_scene_for_level()`, `cell_fill_for()` (seit HT-155).
 - **`GridManager`** – neues Signal `building_changed(cell)` und
   `notify_building_changed(cell)`. Ein Upgrade ändert keine Zellbelegung, stößt
   aber über dieses Signal dieselbe Neuberechnung an wie `cell_changed`. Die drei
@@ -522,6 +526,168 @@ Stufe eingetragen.
 
 Kein Balancing-Anspruch: alle Tabellenwerte sind die übertragenen
 Platzhalter-Formelwerte, jetzt pro Stufe direkt editierbar.
+
+### Gebäude-Optik: Größen, Level-Modelle & Standort-Vielfalt (Epic HT-E40)
+
+Vier zusammenhängende Fragen an einer Stelle beantwortet: **wie groß** ein
+Gebäude ist, **wie viel Platz** es braucht, **welches Modell** es je Stufe zeigt
+und **wie sehr** zwei gleiche Gebäude sich unterscheiden dürfen.
+
+Vorher hing die Größe an zwei von Hand gepflegten Zahlen (`model_scale` je
+Gebäude, `level_visual_scale_step` je Stufe). Ein Stufe-6-Haus war dadurch 1,5×
+so groß wie das Stufe-1-Modell und schob sich in die Nachbarzelle; ob ein neues
+Modell überhaupt in eine Kachel passte, war Zufall des Exports.
+
+#### Die Entscheidung zur Größenlogik
+
+**Die Grundfläche bleibt beim Ausbau konstant, die Füllung der Kachel wächst.**
+Ein Upgrade, das 1×1 auf 2×1 vergrößert, würde in einem dicht gebauten Staat
+regelmäßig am Nachbarn scheitern – der Spieler hätte bezahlt und dürfte nicht
+bauen. Das bestraft genau das dichte, durchdachte Bauen, das die Game-DNA
+belohnen will. Flächenwachstum bleibt darum eine bewusste Daten-Eigenschaft
+einzelner Sonderbauten (Rathaus 2×2, später Wonders) – nie eine Nebenwirkung
+eines Upgrades.
+
+#### Zell-normierte Skalierung (HT-155)
+
+Die Größe ist keine gepflegte Zahl mehr, sondern eine Regel: das Spiel **misst**
+das Modell und passt es an die Kachel an.
+
+- **`BuildingData.FILL_MIN = 0.80` / `FILL_MAX = 1.00`** – die beiden einzigen
+  Grenzwerte. `cell_fill_for(level, max_level)` läuft linear dazwischen,
+  `cell_fill()` liefert den Wert der aktuellen Stufe. Ein Gebäude mit nur einer
+  Stufe steht sofort auf `FILL_MAX` (es kann nicht wachsen, also gibt es nichts
+  anzudeuten); ausserhalb der Tabelle wird geklemmt statt extrapoliert.
+- **`Building.fit_scale(size, footprint, fill, fine)`** – der Skalierungsfaktor.
+  Es entscheidet die **engere** der beiden Grundriss-Kanten, damit nichts in die
+  Nachbarzelle ragt; die **Höhe** geht nicht ein (ein Hochhaus darf hoch sein).
+- **`Building.fit_model(holder, size, data, level, cell, lift)`** – setzt Größe,
+  Drehung und Versatz eines Modell-Halters. Statisch, weil die Vorschau
+  (`PlacementGhost`, HT-150) dieselbe Rechnung braucht: was der Geist zeigt, wird
+  das Gebäude.
+- **`Building._refit()`** – misst die Bounding-Box im Halter-Maßstab
+  (`merged_aabb`) und ruft `fit_model`. Der Halter geht dafür erst auf die
+  Ausgangslage zurück, damit die Messung nicht ihre eigene Skalierung mitmisst.
+- Der **Platzhalter-Würfel** läuft über denselben Weg – kein Sonderweg.
+- **`model_scale`** bleibt als optionaler Feinkorrektur-Faktor (Default 1.0),
+  wird aber nicht mehr gebraucht, damit ein Modell passt. In allen sechs `.tres`
+  ist er entfernt. `level_visual_scale_step` / `level_visual_scale()` sind weg.
+
+#### `footprint` in den Daten (HT-156)
+
+Die 2×2-Belegung des Rathauses war ein Sonderfall im `BuildController`
+(`TOWN_HALL_SIZE`, `_footprint_for(id)`). Jetzt ist sie eine Eigenschaft der
+Daten:
+
+- **`BuildingData.footprint: Vector2i`** (Default `(1,1)`), gelesen über
+  `get_footprint()` (klemmt auf mindestens 1×1). `TownHall.tres` trägt `(2,2)`.
+- **`BuildController`** platziert, prüft und räumt **jedes** Gebäude über
+  `is_area_free` / `occupy_area` / `free_area`: `get_status_for_cell()` prüft den
+  ganzen Grundriss (sonst ließe sich ein 2×2 halb über den Rand setzen),
+  `confirm_placement()`, `_place_initial_town_hall()` und `_spawn_saved_building()`
+  gehen über den gemeinsamen `_spawn_building(data, origin, size)`.
+- **Auswahl und Abriss** merken sich die **Ursprungszelle** (`_origin_cell_of`),
+  nicht die angetippte: die Auswahl-Markierung liegt über dem ganzen Grundriss,
+  und `free_area` gibt alle Zellen frei.
+- **Vorschau und Footprint-Rahmen** (HT-151) lesen denselben Wert über
+  `PlacementGhost.set_building(data, discovered, data.get_footprint())`.
+- **Stufenunabhängig:** `upgrade()` fasst die belegten Zellen nie an.
+- **UI:** Gebäude-Panel und Bau-Karte zeigen die Grundfläche nur, wenn sie größer
+  als 1×1 ist – bei 1×1 wäre sie eine Selbstverständlichkeit.
+- **Spielstände** bleiben gültig: die Grundfläche steht nicht im Spielstand,
+  sondern in den Daten. Das Rathaus behält seine 2×2-Belegung.
+
+#### Echte Modelle für Schule, Krankenhaus und Fabrik (HT-157)
+
+Schule und Krankenhaus standen als eingefärbte Platzhalter-Würfel im Spiel,
+obwohl `schulelvl1–6.glb` und `Krankenhauslvl1–6.glb` längst in
+`Scenes/Buildings/` lagen; die Fabrik nutzte nur `fabriklvl1.glb` von sechs.
+Ursache: in den `.tres` war kein `model_scene` gesetzt, `model_scene_for_level()`
+lieferte `null`, und `_apply_placeholder_mesh()` sprang ein.
+
+- Schule, Krankenhaus und Fabrik tragen ihre Stufen-Modelle jetzt in
+  `BuildingLevelData.model_scene` – der kanonische Weg, wie bei Haus und Rathaus.
+- Das **Alt-Feld `model_scene_per_level`** ist aus allen `.tres` entfernt; jede
+  Stufe steht in ihrer eigenen Tabellenzeile. Das Top-Level-`model_scene` bleibt
+  als Notfall-Rückfall.
+- Der Platzhalter-Würfel ist damit **nur noch Notfall-Darstellung im Code** –
+  kein Zustand, in dem ein Gebäude im Spiel landen darf.
+  `BuildingRegistryTest._test_models_complete` schlägt fehl, sobald ein
+  Gebäudetyp für irgendeine Stufe kein Modell auflöst.
+
+#### Sechs Stufen für alle (HT-158)
+
+Haus und Rathaus hatten sechs Stufen, das Büro vier, Fabrik / Schule /
+Krankenhaus drei: der Ausbau-Pfad endete je Typ unterschiedlich früh, ohne dass
+ein Grund dahinterstand.
+
+Die Kurve folgt je Gebäude **einer** nachvollziehbaren Regel – derselben, aus der
+die bestehenden Stufen 1–3 stammen:
+
+| Größe | Regel |
+| --- | --- |
+| Wirkung (`income`, `jobs`, `population_capacity`, `knowledge`) | linear: `Basis · (1 + 0,5 · (Stufe − 1))`, kaufmännisch gerundet |
+| `state_capacity_cost` | dieselbe lineare Regel |
+| `happiness` | bleibt je Gebäude konstant (die Synergien sollen lesbar bleiben) |
+| `upgrade_cost` | **×1,4** je Stufe, auf ganze Zehner gerundet |
+
+Weil Wirkung und Kapazitätsbedarf derselben Kurve folgen, bleibt das Verhältnis
+„Nutzen je Kapazität" über alle Stufen gleich: der Ausbau ist nie automatisch die
+beste Aktion, sondern konkurriert über den Geldpreis mit einem Neubau.
+
+Neue Stufen (`Data/Buildings/*.tres`, `max_level = 6` bei allen sechs Typen):
+
+| Gebäude | Stufe | `upgrade_cost` | Wirkung | Kapazität |
+| --- | --- | --- | --- | --- |
+| Fabrik | 4 | 1080 | Einkommen 75, Jobs 35 | 30 |
+| Fabrik | 5 | 1510 | Einkommen 90, Jobs 42 | 36 |
+| Fabrik | 6 | 2120 | Einkommen 105, Jobs 49 | 42 |
+| Schule | 4 | 810 | Wissen 12,5, Jobs 8 | 15 |
+| Schule | 5 | 1130 | Wissen 15,0, Jobs 9 | 18 |
+| Schule | 6 | 1580 | Wissen 17,5, Jobs 11 | 21 |
+| Krankenhaus | 4 | 940 | Jobs 10 | 20 |
+| Krankenhaus | 5 | 1320 | Jobs 12 | 24 |
+| Krankenhaus | 6 | 1850 | Jobs 14 | 28 |
+| Büro | 5 | 860 | Einkommen 36, Jobs 18 | 15 |
+| Büro | 6 | 1200 | Einkommen 42, Jobs 21 | 18 |
+
+**Entscheidung Büro:** Für das Büro gibt es bisher nur vier Modelle
+(`Bürolvl1–4.glb`). Die Stufen 5 und 6 existieren mit Kosten und Wirkung und
+zeigen **vorerst das Stufe-4-Modell**; `Bürolvl5.glb` und `Bürolvl6.glb` werden
+nachgeliefert. Zu tauschen sind dann genau die beiden `model_scene`-Zeilen der
+Stufen 5 und 6 in `Data/Buildings/Office.tres` – sonst nichts.
+
+`max_level` und die Länge von `levels` widersprechen sich bei keinem Gebäude
+mehr; `BuildingRegistryTest` prüft das. Das Gebäude-Panel zeigt weiterhin
+„Stufe X / Y" und auf der Maximalstufe einen gesperrten Knopf mit dem Satz
+„Stufe X von Y erreicht." statt eines toten Buttons.
+
+#### Standort-Vielfalt (HT-159)
+
+Zehn Häuser der Stufe 1 standen exakt gleich ausgerichtet nebeneinander – ein
+Staat aus Kopien wirkt wie ein Raster, nicht wie ein Ort.
+
+- **Deterministisch, kein `randi()`:** `Building.variation_seed(id, cell)` hasht
+  Gebäude-id und Zelle. Die **Ausbaustufe geht nicht ein** – ein Ausbau bleibt
+  dasselbe Gebäude, nur größer. Nach dem Laden eines Spielstands steht der Staat
+  darum exakt so da wie beim Speichern.
+- **Drei Größen aus verschiedenen Bits desselben Werts**, damit sie nicht
+  aneinanderhängen: `variation_rotation_steps` (0–3 Vierteldrehungen),
+  `variation_scale` (±2 %), `variation_offset` (±3 % einer Zelle).
+- **Ein rechteckiger Grundriss dreht nur um 180°** – eine Vierteldrehung würde
+  Breite und Tiefe tauschen und das Gebäude über seine Zellen schieben.
+- **Die Kachel bleibt die harte Grenze:** die Größen-Streuung ist auf `FILL_MAX`
+  gedeckelt (auf der Maximalstufe streut die Größe also nur noch nach unten), und
+  der Versatz wird auf den tatsächlich freien Rand geklemmt.
+- **`BuildingData.allow_variation`** (Default `true`) schaltet es je Gebäudetyp
+  ab; das Rathaus steht als Wahrzeichen gerade und mittig.
+- **`Building.origin_cell`** ist die Zutat: der `BuildController` setzt sie in
+  `_spawn_building()`, bevor das Gebäude in den Baum kommt. Die **Vorschau** setzt
+  sie bei jedem Zellwechsel (`PlacementGhost.set_cell`) und zeigt damit schon die
+  Drehung, die das Gebäude tatsächlich bekommt.
+
+Kein Balancing-Anspruch für die Zahlen aus HT-158: sie setzen die bestehende
+Kurve fort und sind wie bisher direkt in der `.tres` editierbar.
 
 ### Touch-Steuerung (HT-E21)
 
@@ -2603,6 +2769,20 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   jede der 6 `.tres` hat eine `levels`-Tabelle mit einem Eintrag je Ausbaustufe,
   `get_cost` = Level-1-`build_cost`, Getter fallen über die Stufen nicht),
   Verhalten bei unbekannter `id`.
+- `Tests/BuildingFitTest.gd` – zell-normierte Größe (HT-155) und Standort-
+  Vielfalt (HT-159), Epic HT-E40. Prüft die Zusage „ein Gebäude verlässt seine
+  Kacheln nie" nicht an der Formel, sondern an der Geometrie: jedes Modell aus
+  `Data/Buildings/` wird in jeder Stufe wirklich aufgebaut, durch
+  `Building.fit_model()` geschickt und seine Bounding-Box gegen die belegte
+  Fläche gemessen (inkl. Sitz auf dem Boden). Dazu die reinen Regeln
+  (`fit_scale`: engere Kante entscheidet, Höhe nicht geklemmt, Mehrfeld-Fläche,
+  Füllgrad und `model_scale` als Faktoren, leeres Modell), der wachsende Füllgrad
+  je Stufe, der Platzhalter-Würfel auf demselben Weg sowie die Streuung:
+  Determinismus (gleiche Zelle + id → gleicher Wert), alle vier Drehungen kommen
+  im Grid vor, rechteckige Grundrisse drehen nur halb, Größe und Versatz bleiben
+  in ihren Grenzen, ein Ausbau dreht das Gebäude nicht, und `allow_variation =
+  false` lässt das Rathaus gerade und mittig stehen. Gerendert wird nichts –
+  Bounding-Boxen stehen im Mesh, der Test läuft `--headless`.
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
@@ -2707,8 +2887,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Preis und ab `max_level`, die skalierten Getter (Einkommen, Jobs, Wohnraum,
   Wissen, Kapazitätsverbrauch), das bewusst unskalierte `get_happiness`, der
   Kapazitäts-Mehrbedarf des nächsten Levels (`capacity_cost_delta_for_next_level`),
-  der Modell-Fallback (`model_scene_for_level`), der Skalierungsfaktor
-  (`level_visual_scale`) und die reine Zustandsänderung in `Building.upgrade()`
+  der Modell-Fallback (`model_scene_for_level`), der Füllgrad der Kachel je
+  Stufe (`cell_fill_for` / `cell_fill`, HT-155: Ränder, Monotonie, einstufige
+  Gebäude und Klemmung ausserhalb der Tabelle) und die reine Zustandsänderung in
+  `Building.upgrade()`
   (Level + `upgraded`-Signal). HT-E19: der Tabellen-Lookup (`levels`), die
   Index-Klemmung an den Rändern, die Upgrade-Preise je Stufe, der
   Kapazitäts-Delta und die Versorgung aus der Tabelle sowie der Formel-Fallback

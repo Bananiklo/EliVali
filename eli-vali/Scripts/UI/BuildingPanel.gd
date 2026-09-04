@@ -342,6 +342,14 @@ func _refresh_stats(data: BuildingData) -> void:
 	if capacity_cost != 0:
 		_add_stat(&"state_capacity", "Kapazitätsbedarf", str(capacity_cost))
 
+	# Die Grundfläche steht nur da, wenn sie überhaupt etwas aussagt (HT-156):
+	# bei 1×1 wäre sie eine Selbstverständlichkeit, bei 2×2 der Grund, warum das
+	# Gebäude woanders nicht hinpasst. Sie steht bewusst bei den Kennwerten und
+	# nicht bei der Stufe – ein Ausbau ändert sie nie.
+	var footprint: Vector2i = data.get_footprint()
+	if footprint != Vector2i.ONE:
+		_add_stat(&"", "Grundfläche", "%d × %d" % [footprint.x, footprint.y])
+
 
 func _add_stat(icon_id: StringName, caption: String, value: String, color: Color = UiTokens.COLOR_TEXT) -> void:
 	_stats.add_child(UiBuild.stat_row(icon_id, caption, value, color))

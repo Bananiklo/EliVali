@@ -1,7 +1,12 @@
 [gd_resource type="Resource" script_class="BuildingData" format=3]
 
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingData.gd" id="1_data"]
-[ext_resource type="PackedScene" path="res://Scenes/Buildings/fabriklvl1.glb" id="2_model"]
+[ext_resource type="PackedScene" uid="uid://t5ghyxyoxgvy" path="res://Scenes/Buildings/fabriklvl1.glb" id="2_model"]
+[ext_resource type="PackedScene" uid="uid://ch0lau80e58dc" path="res://Scenes/Buildings/fabriklvl2.glb" id="4_lvl2"]
+[ext_resource type="PackedScene" uid="uid://dqnv8ji213ngb" path="res://Scenes/Buildings/fabriklvl3.glb" id="5_lvl3"]
+[ext_resource type="PackedScene" uid="uid://ttgofaktdsbu" path="res://Scenes/Buildings/fabriklvl4.glb" id="6_lvl4"]
+[ext_resource type="PackedScene" uid="uid://d13q600w86buo" path="res://Scenes/Buildings/fabriklvl5.glb" id="7_lvl5"]
+[ext_resource type="PackedScene" uid="uid://bjk4pnj6tckis" path="res://Scenes/Buildings/fabriklvl6.glb" id="8_lvl6"]
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_x2eas"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/factory.svg" id="3_icon"]
 
@@ -12,6 +17,7 @@ income = 30.0
 jobs = 14
 happiness = -4.0
 state_capacity_cost = 12
+model_scene = ExtResource("2_model")
 
 [sub_resource type="Resource" id="Resource_ba14d"]
 script = ExtResource("2_x2eas")
@@ -20,6 +26,7 @@ income = 45.0
 jobs = 21
 happiness = -4.0
 state_capacity_cost = 18
+model_scene = ExtResource("4_lvl2")
 
 [sub_resource type="Resource" id="Resource_ln7jd"]
 script = ExtResource("2_x2eas")
@@ -28,6 +35,34 @@ income = 60.0
 jobs = 28
 happiness = -4.0
 state_capacity_cost = 24
+model_scene = ExtResource("5_lvl3")
+
+[sub_resource type="Resource" id="Resource_fac4"]
+script = ExtResource("2_x2eas")
+upgrade_cost = 1080.0
+income = 75.0
+jobs = 35
+happiness = -4.0
+state_capacity_cost = 30
+model_scene = ExtResource("6_lvl4")
+
+[sub_resource type="Resource" id="Resource_fac5"]
+script = ExtResource("2_x2eas")
+upgrade_cost = 1510.0
+income = 90.0
+jobs = 42
+happiness = -4.0
+state_capacity_cost = 36
+model_scene = ExtResource("7_lvl5")
+
+[sub_resource type="Resource" id="Resource_fac6"]
+script = ExtResource("2_x2eas")
+upgrade_cost = 2120.0
+income = 105.0
+jobs = 49
+happiness = -4.0
+state_capacity_cost = 42
+model_scene = ExtResource("8_lvl6")
 
 [resource]
 script = ExtResource("1_data")
@@ -35,7 +70,8 @@ id = &"factory"
 display_name = "Fabrik"
 sort_order = 3
 cost = 350.0
-levels = Array[ExtResource("2_x2eas")]([SubResource("Resource_4p0it"), SubResource("Resource_ba14d"), SubResource("Resource_ln7jd")])
+max_level = 6
+levels = Array[ExtResource("2_x2eas")]([SubResource("Resource_4p0it"), SubResource("Resource_ba14d"), SubResource("Resource_ln7jd"), SubResource("Resource_fac4"), SubResource("Resource_fac5"), SubResource("Resource_fac6")])
 upgrade_cost = 480.0
 income = 30.0
 jobs = 14
@@ -45,5 +81,4 @@ state_capacity_per_level = PackedInt32Array()
 unlock_level = 2
 icon = ExtResource("3_icon")
 model_scene = ExtResource("2_model")
-model_scale = 0.11
 mesh_color = Color(0.72, 0.5, 0.32, 1)

@@ -23,18 +23,35 @@ const UPGRADE_POP_OVERSHOOT: float = 1.18
 ## Kantenlänge des Platzhalter-Würfels, wenn eine BuildingData kein Mesh mitbringt.
 const FALLBACK_MESH_SIZE: float = 0.8
 
+# --- Standort-Vielfalt (HT-159) ---------------------------------------------
+# Zehn gleich ausgerichtete Häuser nebeneinander sehen aus wie ein Raster, nicht
+# wie ein Ort. Jede Instanz bekommt darum eine leichte, aber **deterministische**
+# Abweichung: dieselbe Zelle und dieselbe Gebäude-id ergeben immer dieselbe
+# Ausrichtung. Kein `randi()` – ein geladener Spielstand muss aussehen wie der
+# gespeicherte, und ein Ausbau darf das Gebäude nicht umstellen.
+
+## Größte Streuung der Skalierung (0.02 = ±2 %).
+const VARIATION_SCALE: float = 0.02
+
+## Größte Streuung der Position, als Anteil einer Zelle (0.03 = ±3 %).
+const VARIATION_OFFSET: float = 0.03
+
 # Backing-Feld für die `data`-Property (gleiches Muster wie GameState), damit der
 # Setter sich nicht selbst aufruft.
 var _data: BuildingData = null
 
 @onready var _mesh_instance: MeshInstance3D = $Mesh
 
-# Halter-Knoten (`Node3D`) für das aktuelle Level-Modell. Sitzt immer im
-# Building-Ursprung (= Zell- bzw. 2×2-Mittelpunkt) und trägt die Skalierung; das
+# Halter-Knoten (`Node3D`) für das aktuelle Level-Modell. Er sitzt im
+# Building-Ursprung (= Mittelpunkt der belegten Zellen) und trägt alles, was die
+# Kachel-Einpassung ausmacht: Größe (HT-155), Drehung und Versatz (HT-159). Das
 # eigentliche GLB hängt als Kind darin und wird über seine Bounding-Box mittig
 # ausgerichtet. `null`, solange die BuildingData kein Modell mitbringt und
 # stattdessen der Platzhalter über `_mesh_instance` dargestellt wird.
 var _model_instance: Node3D = null
+
+# Backing-Feld der `origin_cell`-Property.
+var _origin_cell: Vector2i = GridState.INVALID_CELL
 
 
 ## Die zugewiesene Gebäude-Beschreibung. Neuzuweisung baut die Darstellung neu
@@ -48,6 +65,27 @@ var data: BuildingData:
 		_data = value
 		if is_node_ready():
 			_apply_data()
+
+
+## Ursprungszelle im Grid (die kleinste belegte Ecke, bei einem Mehrfeld-Gebäude
+## also nicht dessen Mittelpunkt). Der `BuildController` setzt sie beim
+## Platzieren und beim Laden eines Spielstands – am besten, bevor das Gebäude in
+## den Baum kommt.
+##
+## Sie ist neben der Gebäude-id die einzige Zutat der Standort-Streuung
+## (HT-159): deshalb steht ein geladener Staat wieder exakt so da wie der
+## gespeicherte. Ohne gültige Zelle (Editor-Vorschau) steht das Gebäude gerade.
+var origin_cell: Vector2i:
+	get:
+		return _origin_cell
+	set(value):
+		if value == _origin_cell:
+			return
+		_origin_cell = value
+		if is_node_ready():
+			# Nur neu einpassen, nicht neu aufbauen: das Modell bleibt dasselbe,
+			# es steht nur woanders – `data_assigned` hat damit nichts zu tun.
+			_refit()
 
 
 func _ready() -> void:
@@ -83,7 +121,7 @@ func _apply_data() -> void:
 
 	var model_scene := _data.model_scene_for_level()
 	if model_scene != null:
-		_apply_model(model_scene, _data.model_scale * _data.level_visual_scale())
+		_apply_model(model_scene)
 	else:
 		_apply_placeholder_mesh()
 
@@ -94,24 +132,30 @@ func _apply_data() -> void:
 ## Anders als der Platzhalter bekommt das Modell KEIN `material_override` –
 ## seine mitgebrachten Materialien bleiben erhalten.
 ##
-## Das GLB hängt in einem Halter-Knoten, der im Building-Ursprung sitzt und die
-## Skalierung trägt. Das GLB selbst wird über seine Gesamt-Bounding-Box
-## ausgerichtet: horizontal mittig, Unterkante auf y = 0. So bleibt ein Gebäude
-## beim Modell-Tausch durch ein Upgrade (HT-E16) an derselben Stelle – auch wenn
-## die einzelnen Level-Modelle unterschiedliche Pivots mitbringen.
-func _apply_model(scene: PackedScene, model_scale: float) -> void:
+## Das GLB hängt in einem Halter-Knoten, der im Building-Ursprung sitzt und
+## Größe, Drehung und Versatz trägt. Das GLB selbst wird über seine
+## Gesamt-Bounding-Box ausgerichtet: horizontal mittig, Unterkante auf y = 0. So
+## bleibt ein Gebäude beim Modell-Tausch durch ein Upgrade (HT-E16) an derselben
+## Stelle – auch wenn die einzelnen Level-Modelle unterschiedliche Pivots
+## mitbringen.
+##
+## Die Größe kommt seit HT-155 aus der Messung, nicht aus einer gepflegten Zahl:
+## `_refit()` misst die Bounding-Box im Halter-Maßstab und passt sie an die
+## Kachel an.
+func _apply_model(scene: PackedScene) -> void:
 	_mesh_instance.mesh = null
-	_mesh_instance.scale = Vector3.ONE
+	_mesh_instance.transform = Transform3D.IDENTITY
 
 	_model_instance = Node3D.new()
 	_model_instance.name = "Model"
-	_model_instance.scale = Vector3.ONE * model_scale
 	add_child(_model_instance)
 
 	var content := scene.instantiate() as Node3D
 	content.name = "Content"
 	_model_instance.add_child(content)
 	center_model_content(content)
+
+	_refit()
 
 
 ## Verschiebt `content` so, dass seine zusammengefasste Bounding-Box horizontal
@@ -168,6 +212,116 @@ static func merged_aabb(root: Node3D) -> AABB:
 	return merged
 
 
+# --- Einpassen in die Kachel (HT-155) + Standort-Vielfalt (HT-159) ----------
+
+## Einheitlicher Skalierungsfaktor, mit dem ein Modell der Rohgröße `size`
+## (Bounding-Box in Halter-Einheiten) in seine Kacheln passt: die Grundfläche
+## des Modells nimmt danach `fill` der belegten Zellen ein.
+##
+## Es entscheidet die **engere** der beiden Kanten – ein Modell darf nie in die
+## Nachbarzelle ragen, auch wenn es dadurch auf der anderen Achse Luft behält.
+## Die **Höhe** geht nicht in die Rechnung ein: ein Hochhaus darf hoch sein, es
+## darf nur nicht breit über seine Zellen hinauswachsen.
+##
+## `fine` ist der optionale Feinkorrektur-Faktor (`BuildingData.model_scale`).
+## Ohne messbare Grundfläche (leeres Modell) bleibt es bei `fine` – da ist
+## nichts zu normieren. Statisch und seiteneffektfrei, damit ein Test die Regel
+## ohne Szene prüfen kann.
+static func fit_scale(size: Vector3, footprint: Vector2i, fill: float, fine: float) -> float:
+	if size.x <= 0.0 or size.z <= 0.0:
+		return fine
+	var available: Vector2 = Vector2(
+		float(maxi(footprint.x, 1)), float(maxi(footprint.y, 1))
+	) * GridState.CELL_SIZE * fill
+	return minf(available.x / size.x, available.y / size.z) * fine
+
+
+## Setzt Größe, Drehung und Versatz eines Modell-Halters für ein Gebäude auf
+## `cell`. `size` ist die gemessene Bounding-Box im Maßstab des Halters, `lift`
+## hebt einen Pivot in der Mesh-Mitte auf den Boden (0 für ein bereits
+## ausgerichtetes GLB).
+##
+## Statisch und öffentlich, weil die Vorschau (HT-150) exakt dieselbe Rechnung
+## braucht: was der Geist auf der Zelle zeigt – Größe **und** Drehung –, muss
+## das gebaute Gebäude auch werden.
+##
+## Die Streuung bleibt immer innerhalb der Kachel: die Skalierung ist auf
+## `FILL_MAX` gedeckelt (auf der Maximalstufe streut sie also nur noch nach
+## unten), und der Versatz kommt nie über den tatsächlich freien Rand hinaus.
+static func fit_model(
+	holder: Node3D,
+	size: Vector3,
+	data: BuildingData,
+	building_level: int,
+	cell: Vector2i,
+	lift: float = 0.0
+) -> void:
+	if holder == null or data == null:
+		return
+
+	var footprint: Vector2i = data.get_footprint()
+	var varies: bool = data.allow_variation and GridState.is_valid_cell(cell)
+	var seed_value: int = variation_seed(data.id, cell)
+
+	var fill: float = BuildingData.cell_fill_for(building_level, data.effective_max_level())
+	if varies:
+		fill = minf(fill * variation_scale(seed_value), BuildingData.FILL_MAX)
+
+	var factor: float = fit_scale(size, footprint, fill, data.model_scale)
+	holder.scale = Vector3.ONE * factor
+
+	var steps: int = variation_rotation_steps(seed_value, footprint) if varies else 0
+	holder.rotation = Vector3(0.0, float(steps) * PI * 0.5, 0.0)
+
+	# Freier Rand je Seite, gerechnet auf der *gedrehten* Grundfläche – eine
+	# Vierteldrehung tauscht Breite und Tiefe.
+	var ground: Vector2 = Vector2(size.x, size.z) * factor
+	if steps % 2 == 1:
+		ground = Vector2(ground.y, ground.x)
+	var area: Vector2 = Vector2(float(footprint.x), float(footprint.y)) * GridState.CELL_SIZE
+	var slack: Vector2 = Vector2(
+		maxf((area.x - ground.x) * 0.5, 0.0), maxf((area.y - ground.y) * 0.5, 0.0)
+	)
+
+	var offset: Vector2 = Vector2.ZERO
+	if varies:
+		offset = (variation_offset(seed_value) * GridState.CELL_SIZE).clamp(-slack, slack)
+	holder.position = Vector3(offset.x, lift * factor, offset.y)
+
+
+## Deterministischer Streu-Wert eines Gebäudes: gleiche Zelle **und** gleiche
+## Gebäude-id ergeben immer dieselbe Zahl. Die Ausbaustufe geht bewusst nicht
+## ein – ein Ausbau soll dasselbe Gebäude bleiben, nicht ein neu gewürfeltes.
+static func variation_seed(id: StringName, cell: Vector2i) -> int:
+	return absi(hash("%s:%d:%d" % [id, cell.x, cell.y]))
+
+
+## Vierteldrehungen (0–3) aus dem Streu-Wert. Ein **rechteckiger** Grundriss
+## dreht nur um 180°: eine Vierteldrehung würde Breite und Tiefe tauschen und
+## das Gebäude über seine Zellen schieben.
+static func variation_rotation_steps(seed_value: int, footprint: Vector2i) -> int:
+	if footprint.x != footprint.y:
+		return (seed_value & 1) * 2
+	return seed_value & 3
+
+
+## Skalierungs-Streuung als Faktor um 1.0 (±`VARIATION_SCALE`).
+static func variation_scale(seed_value: int) -> float:
+	return 1.0 + _spread(seed_value >> 2) * VARIATION_SCALE
+
+
+## Positions-Streuung in Zell-Anteilen (x/z), höchstens ±`VARIATION_OFFSET`.
+static func variation_offset(seed_value: int) -> Vector2:
+	return Vector2(_spread(seed_value >> 6), _spread(seed_value >> 12)) * VARIATION_OFFSET
+
+
+## Gleichverteilter Wert in [-1, 1] aus den unteren sechs Bits einer Zahl. Jede
+## Streu-Größe nimmt andere Bits desselben Werts – so hängen Drehung, Größe und
+## Versatz nicht aneinander.
+static func _spread(bits: int) -> float:
+	return float(bits & 0x3F) / 31.5 - 1.0
+
+
 ## Kurzer „Pop": die aktive Darstellung startet leicht überzeichnet und federt
 ## per Tween auf ihre Zielgröße zurück – ein knappes Feedback beim Ausbau
 ## (HT-E16). Rein kosmetisch, ohne Einfluss auf Kennwerte oder Kollision.
@@ -183,9 +337,9 @@ func _play_upgrade_pop() -> void:
 
 
 ## Platzhalter-Darstellung: `data.mesh` (oder ein Würfel, falls keins gesetzt
-## ist) in `data.mesh_color` eingefärbt. Die Ausbaustufe vergrößert den
-## Platzhalter über `level_visual_scale()`, damit ein Upgrade auch ohne
-## Level-Modell sichtbar bleibt (HT-E16).
+## ist) in `data.mesh_color` eingefärbt. **Kein Sonderweg** bei der Größe: der
+## Klotz folgt seit HT-155 derselben Kachel-Regel wie ein echtes Modell, wird
+## also je Stufe voller und ragt nie in die Nachbarzelle.
 func _apply_placeholder_mesh() -> void:
 	var mesh: Mesh = placeholder_mesh(_data)
 	_mesh_instance.mesh = mesh
@@ -195,13 +349,29 @@ func _apply_placeholder_mesh() -> void:
 	material.roughness = 0.9
 	_mesh_instance.material_override = material
 
-	var level_scale: float = _data.level_visual_scale()
-	_mesh_instance.scale = Vector3.ONE * level_scale
+	_refit()
 
-	# Mesh so anheben, dass seine (mitskalierte) Unterkante auf dem Boden
-	# (y = 0) aufsitzt.
-	var local_aabb := mesh.get_aabb()
-	_mesh_instance.position = Vector3(0.0, -local_aabb.position.y * level_scale, 0.0)
+
+## Passt die aktive Darstellung an die belegten Zellen an – Größe (HT-155),
+## Drehung und Versatz (HT-159). Wird nach jedem Aufbau und nach einem Wechsel
+## der `origin_cell` gerufen und rechnet dabei jedes Mal frisch: der Halter geht
+## erst auf die Ausgangslage zurück, damit die Messung nicht ihre eigene
+## Skalierung mitmisst.
+func _refit() -> void:
+	if _data == null:
+		return
+
+	if _model_instance != null:
+		_model_instance.transform = Transform3D.IDENTITY
+		fit_model(_model_instance, merged_aabb(_model_instance).size, _data, _data.level, _origin_cell)
+		return
+
+	if _mesh_instance != null and _mesh_instance.mesh != null:
+		_mesh_instance.transform = Transform3D.IDENTITY
+		var box: AABB = _mesh_instance.mesh.get_aabb()
+		# Der Klotz hängt nicht in einem Halter, sein Pivot ist die Mesh-Mitte:
+		# `lift` setzt ihn auf den Boden, sobald die Größe feststeht.
+		fit_model(_mesh_instance, box.size, _data, _data.level, _origin_cell, -box.position.y)
 
 
 ## Entfernt eine zuvor instanziierte Modell-Szene (z. B. bei Neuzuweisung von

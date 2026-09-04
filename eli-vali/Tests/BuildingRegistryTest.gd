@@ -17,6 +17,8 @@ func _initialize() -> void:
 	_test_values_fit_roles(catalog)
 	_test_upgrade_setup(catalog)
 	_test_level_tables(catalog)
+	_test_models_complete(catalog)
+	_test_footprints(catalog)
 	_test_icons(catalog)
 	_test_unknown_id(catalog)
 
@@ -115,11 +117,10 @@ func _test_upgrade_setup(catalog: BuildingCatalog) -> void:
 			data.get_next_upgrade_cost() >= data.upgrade_cost,
 			"'%s' Upgrade-Preis waechst mit der Stufe" % id
 		)
-		if not data.model_scene_per_level.is_empty():
-			_check(
-				data.model_scene_per_level.size() == data.max_level,
-				"'%s' hat ein Level-Modell je Ausbaustufe" % id
-			)
+		_check(
+			data.max_level == data.levels.size(),
+			"'%s': max_level und die Laenge der Level-Tabelle widersprechen sich nicht" % id
+		)
 
 	# Das Rathaus liefert Kapazität je Stufe – ein Eintrag pro Level (HT-E13/E16).
 	var town_hall := catalog.get_data(&"town_hall")
@@ -133,6 +134,45 @@ func _test_upgrade_setup(catalog: BuildingCatalog) -> void:
 	var base_cap := house.get_population_capacity()
 	house.level = 2
 	_check(house.get_population_capacity() > base_cap, "Haus: Wohnraum steigt mit dem Level")
+
+
+## HT-157: kein spielbares Gebäude steht als Platzhalter-Würfel im Spiel. Für
+## **jede** Stufe jedes Gebäudetyps muss ein Modell auflösbar sein – der Würfel
+## aus `Building._apply_placeholder_mesh()` ist nur noch Notfall-Darstellung im
+## Code, kein Zustand, in dem ein Gebäude im Spiel landen darf.
+func _test_models_complete(catalog: BuildingCatalog) -> void:
+	for data in catalog.get_all():
+		for level in range(1, data.effective_max_level() + 1):
+			_check(
+				data.model_scene_for(level) != null,
+				"'%s' hat auf Stufe %d ein Modell" % [data.id, level]
+			)
+
+
+## HT-156: die Grundfläche ist eine Eigenschaft des Typs. Sie ist mindestens
+## 1×1, und sie ändert sich über die Ausbaustufen nie – ein bezahltes Upgrade
+## darf nie am Nachbarn scheitern.
+func _test_footprints(catalog: BuildingCatalog) -> void:
+	for data in catalog.get_all():
+		var footprint: Vector2i = data.get_footprint()
+		_check(
+			footprint.x >= 1 and footprint.y >= 1,
+			"'%s' belegt mindestens eine Zelle" % data.id
+		)
+
+		var copy := data.duplicate() as BuildingData
+		for level in range(1, copy.effective_max_level() + 1):
+			copy.level = level
+			_check(
+				copy.get_footprint() == footprint,
+				"'%s' belegt auf Stufe %d dieselben Zellen wie auf Stufe 1" % [data.id, level]
+			)
+
+	# Das Rathaus ist der eine Sonderbau, der mehr als eine Zelle belegt – und es
+	# steht bewusst gerade (HT-159), statt sich wie ein Wohnhaus zu drehen.
+	var town_hall := catalog.get_data(&"town_hall")
+	_check(town_hall.get_footprint() == Vector2i(2, 2), "Rathaus belegt 2x2 Zellen")
+	_check(not town_hall.allow_variation, "Rathaus steht ohne Standort-Streuung")
 
 
 ## HT-E19: jeder Gebäudetyp trägt eine explizite `levels`-Tabelle – ein Eintrag

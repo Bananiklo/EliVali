@@ -24,7 +24,7 @@ func _initialize() -> void:
 	_test_happiness_unscaled()
 	_test_capacity_cost_delta()
 	_test_model_scene_fallback()
-	_test_level_visual_scale()
+	_test_cell_fill()
 	_test_building_upgrade()
 	# HT-E19 – explizite Level-Tabellen.
 	_test_levels_table_lookup()
@@ -135,14 +135,50 @@ func _test_model_scene_fallback() -> void:
 	_check(data.model_scene_per_level.is_empty(), "Level-Liste ist per Default leer")
 
 
-## Der sichtbare Skalierungsfaktor startet bei 1.0 und wächst je Stufe.
-func _test_level_visual_scale() -> void:
-	var data := _make_data()
-	data.level_visual_scale_step = 0.1
+## Der Füllgrad der Kachel (HT-155) läuft linear von FILL_MIN auf Stufe 1 bis
+## FILL_MAX auf der Maximalstufe – und bleibt an beiden Enden stehen.
+func _test_cell_fill() -> void:
+	_check(
+		is_equal_approx(BuildingData.cell_fill_for(1, 6), BuildingData.FILL_MIN),
+		"Stufe 1 von 6 -> FILL_MIN"
+	)
+	_check(
+		is_equal_approx(BuildingData.cell_fill_for(6, 6), BuildingData.FILL_MAX),
+		"Stufe 6 von 6 -> FILL_MAX"
+	)
+	var mid: float = BuildingData.cell_fill_for(3, 5)
+	_check(is_equal_approx(mid, 0.9), "Stufe 3 von 5 -> genau die Mitte (0.9)")
+
+	# Monoton: jede Stufe füllt mehr als die vorige, keine schrumpft.
+	var previous: float = 0.0
+	for level in range(1, 7):
+		var fill: float = BuildingData.cell_fill_for(level, 6)
+		_check(fill > previous, "Stufe %d fuellt mehr als die vorige" % level)
+		previous = fill
+
+	# Ein einstufiges Gebäude kann nicht wachsen – es füllt sofort ganz aus.
+	_check(
+		is_equal_approx(BuildingData.cell_fill_for(1, 1), BuildingData.FILL_MAX),
+		"nur eine Stufe -> FILL_MAX"
+	)
+
+	# Ausserhalb der Tabelle wird geklemmt statt extrapoliert: nichts waechst
+	# ueber die Kachel hinaus, auch nicht bei kaputten Daten.
+	_check(
+		is_equal_approx(BuildingData.cell_fill_for(99, 6), BuildingData.FILL_MAX),
+		"Stufe ueber der Maximalstufe -> FILL_MAX"
+	)
+	_check(
+		is_equal_approx(BuildingData.cell_fill_for(0, 6), BuildingData.FILL_MIN),
+		"Stufe unter 1 -> FILL_MIN"
+	)
+
+	# Und dasselbe ueber die Instanz, inklusive Maximalstufe aus der Tabelle.
+	var data := _make_table_data()
 	data.level = 1
-	_check(is_equal_approx(data.level_visual_scale(), 1.0), "Level 1 -> 1.0")
-	data.level = 3
-	_check(is_equal_approx(data.level_visual_scale(), 1.2), "Level 3 -> 1.2")
+	_check(is_equal_approx(data.cell_fill(), BuildingData.FILL_MIN), "Instanz Stufe 1 -> FILL_MIN")
+	data.level = data.effective_max_level()
+	_check(is_equal_approx(data.cell_fill(), BuildingData.FILL_MAX), "Instanz Maximalstufe -> FILL_MAX")
 
 
 ## --- HT-E19: explizite Level-Tabellen ----------------------------------------

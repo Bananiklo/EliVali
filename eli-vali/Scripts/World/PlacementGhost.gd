@@ -106,9 +106,14 @@ var _discovered: bool = false
 var _status: StringName = BuildController.PLACEMENT_NO_TARGET
 var _footprint: Vector2i = Vector2i.ONE
 
-# Halter des Modells: sitzt im Zell- bzw. Bereichsmittelpunkt und trägt die
-# Skalierung – exakt wie `Building._apply_model()`, damit die Vorschau nicht
-# neben dem späteren Gebäude landet.
+# Zelle, auf der die Vorschau gerade steht. Sie geht in die Standort-Streuung
+# ein (HT-159), also muss ein Zellwechsel das Modell neu einpassen.
+var _cell: Vector2i = GridState.INVALID_CELL
+
+# Halter des Modells: sitzt im Zell- bzw. Bereichsmittelpunkt und trägt Größe,
+# Drehung und Versatz – über dieselbe Rechnung wie ein gebautes Gebäude
+# (`Building.fit_model`), damit die Vorschau nicht neben oder anders als das
+# spätere Gebäude landet.
 var _model_holder: Node3D = null
 
 # Gemeinsames Material aller `MeshInstance3D` der Vorschau. Ein einziges
@@ -174,11 +179,18 @@ func set_building(data: BuildingData, discovered: bool, footprint: Vector2i = Ve
 ## Setzt die Vorschau auf eine Zelle (Hover oder gewählte Zielzelle) und zeigt
 ## sie. Eine ungültige Zelle blendet sie aus – außerhalb des Grids gibt es
 ## nichts vorzuschauen.
+##
+## Der Zellwechsel passt das Modell neu ein: die Standort-Streuung (HT-159)
+## hängt an der Zelle, und die Vorschau soll die Drehung zeigen, die das
+## Gebäude hier tatsächlich bekäme – nicht irgendeine.
 func set_cell(cell: Vector2i) -> void:
 	if _data == null or not GridState.is_valid_cell(cell):
 		visible = false
 		return
 	global_position = GridState.area_to_world(cell, _footprint)
+	if cell != _cell:
+		_cell = cell
+		_fit_model()
 	visible = true
 
 
@@ -227,9 +239,6 @@ func _rebuild_model() -> void:
 
 	var scene: PackedScene = _data.model_scene_for(1)
 	if scene != null:
-		# Stufe 1, also ohne `level_visual_scale()` – gebaut wird immer auf der
-		# ersten Stufe.
-		_model_holder.scale = Vector3.ONE * _data.model_scale
 		var content := scene.instantiate() as Node3D
 		content.name = "Content"
 		_model_holder.add_child(content)
@@ -239,14 +248,27 @@ func _rebuild_model() -> void:
 
 	_strip_collision(_model_holder)
 	_apply_ghost_material(_model_holder)
+	_fit_model()
 
 	# Erst jetzt das alte Modell abräumen: so steht in keinem Frame gar nichts da.
 	if previous != null:
 		previous.queue_free()
 
 
+## Passt die Vorschau in die Kachel ein – über **dieselbe** Rechnung wie das
+## gebaute Gebäude (`Building.fit_model`, HT-155/HT-159). Gebaut wird immer auf
+## Stufe 1, die Vorschau zeigt also den kleinsten Füllgrad; die Drehung ist
+## dagegen schon die endgültige, sie hängt nur an Zelle und Gebäude-id.
+func _fit_model() -> void:
+	if _model_holder == null or _data == null:
+		return
+	_model_holder.transform = Transform3D.IDENTITY
+	Building.fit_model(_model_holder, Building.merged_aabb(_model_holder).size, _data, 1, _cell)
+
+
 ## Platzhalter-Vorschau für Gebäudetypen ohne Modell – dasselbe Mesh, das
 ## `Building._apply_placeholder_mesh()` aufstellt, damit es keinen Sonderweg gibt.
+## Die Größe setzt anschließend `_fit_model()`, wieder ohne eigenen Weg.
 func _build_placeholder() -> MeshInstance3D:
 	var mesh: Mesh = Building.placeholder_mesh(_data)
 	var instance := MeshInstance3D.new()

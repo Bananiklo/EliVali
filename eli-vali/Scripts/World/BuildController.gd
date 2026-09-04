@@ -97,10 +97,10 @@ const SELECTION_LIFT: float = 0.03
 # gelber Rand um das ausgewählte Gebäude sichtbar bleibt.
 const SELECTION_SIZE: float = 1.25
 
-# Das Rathaus (HT-E17): einzigartiges Startgebäude, 2×2, mittig im Grid. Bewusst
-# als Sonderfall hier verdrahtet, nicht als generisches Footprint-System.
+# Das Rathaus (HT-E17): einzigartiges Startgebäude, mittig im Grid. Nur *welches*
+# Gebäude das ist, steht noch hier – wie groß es ist, ist seit HT-156 eine
+# Eigenschaft seiner Daten (`BuildingData.footprint`) wie bei jedem anderen Bau.
 const TOWN_HALL_ID: StringName = &"town_hall"
-const TOWN_HALL_SIZE: Vector2i = Vector2i(2, 2)
 
 @onready var _buildings_root: Node3D = %Buildings
 
@@ -215,8 +215,9 @@ func _build_markers() -> void:
 
 # --- Rathaus (HT-E17) ------------------------------------------------------
 
-## Stellt das einzigartige Rathaus beim Spielstart mittig ins Grid (2×2). Ohne
+## Stellt das einzigartige Rathaus beim Spielstart mittig ins Grid. Ohne
 ## Baukosten und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
+## Wie viele Zellen es belegt, sagen seine Daten (HT-156).
 func _place_initial_town_hall() -> void:
 	if building_scene == null:
 		push_warning("BuildController: building_scene fehlt – kein Rathaus.")
@@ -227,15 +228,13 @@ func _place_initial_town_hall() -> void:
 		push_warning("BuildController: kein Gebäudetyp '%s' – kein Rathaus." % TOWN_HALL_ID)
 		return
 
-	var origin := Vector2i(GridState.GRID_SIZE / 2, GridState.GRID_SIZE / 2) - TOWN_HALL_SIZE / 2
+	var size := data.get_footprint()
+	var origin := Vector2i(GridState.GRID_SIZE / 2, GridState.GRID_SIZE / 2) - size / 2
 
-	var town_hall := building_scene.instantiate() as Building
 	# Eigene Kopie wie beim normalen Platzieren (Level/Upgrades, HT-E16).
-	town_hall.data = data.duplicate()
-	_buildings_root.add_child(town_hall)
-	town_hall.global_position = GridState.area_to_world(origin, TOWN_HALL_SIZE)
+	var town_hall := _spawn_building(data.duplicate(), origin, size)
 
-	if not _grid.occupy_area(origin, TOWN_HALL_SIZE, town_hall):
+	if not _grid.occupy_area(origin, size, town_hall):
 		push_warning("BuildController: Rathaus-Bereich %s nicht frei." % origin)
 		town_hall.queue_free()
 		return
@@ -251,10 +250,22 @@ func _place_initial_town_hall() -> void:
 # Sichern und `rebuild_from_save()` zum Laden. Das eigentliche Erzeugen und
 # Einhängen der Gebäude-Knoten passiert nur hier.
 
-## Grundriss eines Gebäudetyps in Zellen. Bewusst als Sonderfall (nur das
-## Rathaus ist 2×2), passend zu `_place_initial_town_hall()`.
-func _footprint_for(id: StringName) -> Vector2i:
-	return TOWN_HALL_SIZE if id == TOWN_HALL_ID else Vector2i.ONE
+## Hängt ein Gebäude an seinen Platz in der Welt: eigene Datenkopie, Position im
+## Mittelpunkt der belegten Zellen und die Ursprungszelle, aus der die
+## Standort-Streuung folgt (HT-159). Belegt das Grid **nicht** – das entscheidet
+## der Aufrufer, der die Regeln kennt.
+##
+## Ein Weg für alle drei Anlässe (Spielstart, Bau, Spielstand), damit ein
+## geladenes Gebäude garantiert genauso dasteht wie das gerade gebaute.
+func _spawn_building(data: BuildingData, origin: Vector2i, size: Vector2i) -> Building:
+	var building := building_scene.instantiate() as Building
+	building.data = data
+	# Vor dem Einhängen: `Building._ready()` baut die Darstellung auf und braucht
+	# die Zelle schon für Drehung und Versatz.
+	building.origin_cell = origin
+	_buildings_root.add_child(building)
+	building.global_position = GridState.area_to_world(origin, size)
+	return building
 
 
 ## Serialisierbare Liste aller platzierten Gebäude: Typ-id, Ursprungszelle
@@ -269,6 +280,15 @@ func capture_buildings() -> Array:
 			building.data.id, _origin_cell_of(node), building.data.level
 		))
 	return entries
+
+
+## Grundfläche eines gebauten Gebäudes aus seinen Daten (HT-156). 1×1, wenn das
+## Gebäude keine Daten mitbringt – dann ist ohnehin nichts zu belegen.
+func _footprint_of(building: Node) -> Vector2i:
+	var node := building as Building
+	if node == null or node.data == null:
+		return Vector2i.ONE
+	return node.data.get_footprint()
 
 
 ## Kleinste belegte Zelle eines (ggf. mehrfeldigen) Gebäudes.
@@ -320,18 +340,16 @@ func _spawn_saved_building(entry: Dictionary) -> void:
 		return
 
 	var origin := SaveLedger.entry_origin(entry)
-	var size := _footprint_for(id)
+	# Die Grundfläche steht nicht im Spielstand, sondern in den Daten (HT-156):
+	# ein Gebäude belegt nach dem Laden dieselben Zellen wie beim Speichern,
+	# solange sein Typ dieselbe Grundfläche hat.
+	var size := data.get_footprint()
 
-	var building := building_scene.instantiate() as Building
 	var saved_data := data.duplicate()
 	saved_data.level = maxi(1, int(entry.get("level", 1)))
-	building.data = saved_data
-	_buildings_root.add_child(building)
-	building.global_position = GridState.area_to_world(origin, size)
+	var building := _spawn_building(saved_data, origin, size)
 
-	var placed := _grid.occupy_area(origin, size, building) if size != Vector2i.ONE \
-		else _grid.occupy(origin, building)
-	if not placed:
+	if not _grid.occupy_area(origin, size, building):
 		push_warning("BuildController: Spielstand-Gebäude '%s' bei %s passt nicht – übersprungen." % [id, origin])
 		building.queue_free()
 
@@ -574,7 +592,7 @@ func start_placement(data: BuildingData) -> void:
 
 	deselect()
 	_placement_data = data
-	_ghost.set_building(data, _game_state.is_building_discovered(data.id), _footprint_for(data.id))
+	_ghost.set_building(data, _game_state.is_building_discovered(data.id), data.get_footprint())
 	_set_target(GridState.INVALID_CELL)
 	placement_changed.emit(data)
 	_update_placement_status()
@@ -624,7 +642,9 @@ func get_placement_status() -> StringName:
 func get_status_for_cell(cell: Vector2i) -> StringName:
 	if _placement_data == null or not GridState.is_valid_cell(cell):
 		return PLACEMENT_NO_TARGET
-	if not _grid.is_free(cell):
+	# Die Zielzelle ist die kleinste Ecke: geprüft wird der ganze Grundriss
+	# (HT-156), sonst ließe sich ein 2×2 halb über den Rand setzen.
+	if not _grid.is_area_free(cell, _placement_data.get_footprint()):
 		return PLACEMENT_OCCUPIED
 	if BuildingCosts.unlock_level(_placement_data) > _game_state.state_level:
 		return PLACEMENT_LOCKED
@@ -650,14 +670,12 @@ func confirm_placement() -> bool:
 		return false
 
 	var cell: Vector2i = _target_cell
-	var building := building_scene.instantiate() as Building
+	var size: Vector2i = _placement_data.get_footprint()
 	# Jede Instanz bekommt eine eigene Kopie, damit Pro-Gebäude-Zustände
 	# (Level, Upgrades – HT-E16) nicht die geteilte Katalog-Resource verändern.
-	building.data = _placement_data.duplicate()
-	_buildings_root.add_child(building)
-	building.global_position = GridState.cell_to_world(cell)
+	var building := _spawn_building(_placement_data.duplicate(), cell, size)
 
-	if not _grid.occupy(cell, building):
+	if not _grid.occupy_area(cell, size, building):
 		building.queue_free()
 		return false
 
@@ -669,7 +687,7 @@ func confirm_placement() -> bool:
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
 	# späterer Abriss nimmt das nicht zurück.
 	if _game_state.discover_building(_placement_data.id):
-		_ghost.set_building(_placement_data, true, _footprint_for(_placement_data.id))
+		_ghost.set_building(_placement_data, true, _placement_data.get_footprint())
 
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
@@ -849,14 +867,22 @@ func _notify_placement_blocked(status: StringName) -> void:
 
 ## Wählt das Gebäude auf `cell` aus (Tipp in der Welt). Eine leere oder
 ## ungültige Zelle lässt die Auswahl unverändert.
+##
+## Gemerkt wird die **Ursprungszelle** des Gebäudes, nicht die angetippte: bei
+## einem Mehrfeld-Gebäude (HT-156) trifft der Finger irgendeine seiner Zellen,
+## abgerissen und markiert wird aber immer der ganze Grundriss.
 func select_building_at(cell: Vector2i) -> void:
 	var building := _grid.get_building(cell) as Building
 	if building == null:
 		return
+	var size := _footprint_of(building)
 	_selected_building = building
-	_selected_cell = cell
+	_selected_cell = _origin_cell_of(building)
 	_selection_marker.visible = true
-	_selection_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * SELECTION_LIFT
+	_selection_marker.scale = Vector3(float(size.x), 1.0, float(size.y))
+	_selection_marker.global_position = (
+		GridState.area_to_world(_selected_cell, size) + Vector3.UP * SELECTION_LIFT
+	)
 	selection_changed.emit(building)
 
 
@@ -893,7 +919,9 @@ func demolish_selected() -> bool:
 	var refund := _building_cost(_selected_building) * BuildingCosts.refund_ratio(refund_ratio)
 	_economy.earn(refund)
 
-	_grid.free_cell(_selected_cell)
+	# `_selected_cell` ist die Ursprungszelle – ein Mehrfeld-Gebäude gibt damit
+	# alle seine Zellen frei, nicht nur die angetippte (HT-156).
+	_grid.free_area(_selected_cell, _footprint_of(_selected_building))
 	_selected_building.queue_free()
 	deselect()
 	return true
