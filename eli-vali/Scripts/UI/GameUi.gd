@@ -24,11 +24,6 @@ class_name GameUi
 ## Der `BuildController` in der Welt (Regeln fürs Bauen, Ausbauen, Abreißen).
 @export var build_controller_path: NodePath
 
-## Die Weltkamera. Sie muss wissen, wie viel des rechten Randes die offene
-## Baukatalog-Schublade belegt, damit die Spielfläche entsprechend schrumpft
-## (HT-196). Ohne Angabe bleibt der Ausschnitt unverändert.
-@export var camera_rig_path: NodePath
-
 @onready var _hud: GameHud = $Hud
 @onready var _build_catalog: BuildCatalogUI = $BuildCatalog
 @onready var _placement_bar: PlacementBar = $PlacementBar
@@ -40,23 +35,20 @@ class_name GameUi
 @onready var _achievement_panel: AchievementPanel = $AchievementPanel
 
 var _controller: BuildController
-var _camera_rig: CameraRig
 var _skill_tree: SkillTreeUI
 
 
 func _ready() -> void:
 	_skill_tree = get_node_or_null("/root/SkillTree") as SkillTreeUI
-	_camera_rig = get_node_or_null(camera_rig_path) as CameraRig
 
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
 	_hud.achievements_pressed.connect(_achievement_panel.toggle)
 
-	# Platz für die Schublade (HT-196): **eine** Meldung, zwei Empfänger. Die
-	# Kopfzeile rückt nach links, die Spielfläche schrumpft – beide hängen an
-	# derselben Bewegung, es gibt also keine zweite Animation, die danebenlaufen
-	# könnte.
+	# Platz für die Schublade (HT-196): die Kopfzeile rückt nach links, damit die
+	# Schublade sie nicht verdeckt. Die Kamera bleibt dabei bewusst fix – die
+	# Spielfläche darf sich beim Ausklappen nicht unter dem Spieler wegdrehen.
 	_build_catalog.inset_changed.connect(_on_catalog_inset_changed)
 
 	_controller = get_node_or_null(build_controller_path) as BuildController
@@ -104,13 +96,10 @@ func _ready() -> void:
 
 # --- Platz für die Schublade (HT-196) --------------------------------------
 
-## Die Schublade belegt gerade `pixels` des rechten Randes. HUD und Kamera
-## bekommen denselben Wert, damit Kopfzeile und Spielfläche im Gleichschritt
-## ausweichen.
+## Die Schublade belegt gerade `pixels` des rechten Randes. Nur die Kopfzeile
+## weicht dem aus – die Kamera bleibt fix (siehe `_ready()`).
 func _on_catalog_inset_changed(pixels: float) -> void:
 	_hud.set_right_inset(pixels)
-	if _camera_rig != null:
-		_camera_rig.set_view_inset(pixels)
 
 
 # --- Unterer Bildschirmrand -------------------------------------------------

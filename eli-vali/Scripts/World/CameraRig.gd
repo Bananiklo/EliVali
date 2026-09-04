@@ -24,6 +24,11 @@ class_name CameraRig
 ## Ansicht das Baugebiet nie. Alle Kennwerte sind `@export`, damit sich das
 ## Kamera-Gefühl ohne Code-Änderung einstellen lässt.
 ##
+## Die Ansicht bleibt außerdem für jede UI fix: eine geöffnete Baukatalog-
+## Schublade oder ein anderes Overlay legt sich über das Bild, ohne dass die
+## Kamera zur Seite ausweicht – wer die Perspektive kennt, soll sie nicht unter
+## sich wegrutschen sehen.
+##
 ## Touch-Pan und -Pinch sind ground-locked: der Weltpunkt unter dem Finger (bzw.
 ## unter dem Pinch-Mittelpunkt) bleibt dort. Dadurch stimmt die Empfindlichkeit
 ## bei jedem Zoom automatisch; `touch_pan_sensitivity` / `touch_zoom_sensitivity`
@@ -120,11 +125,6 @@ var _target_yaw: float = 0.0
 # Rechte Maustaste wird gehalten – jede Mausbewegung dreht dann die Ansicht.
 var _mouse_rotating: bool = false
 
-# Breite des rechten Bildschirmstreifens, der von einer UI verdeckt ist
-# (Baukatalog-Schublade, HT-196). Solange sie größer als 0 ist, gilt nur der
-# Rest als Spielfläche.
-var _right_inset: float = 0.0
-
 # Aktive Berührungspunkte (Finger-Index → letzte Bildschirmposition). Pan (ein
 # Eintrag) und die Zwei-Finger-Gesten (zwei Einträge) teilen sich diesen Zustand.
 var _touch_points: Dictionary = {}
@@ -173,7 +173,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	var motion := event as InputEventMouseMotion
 	if motion != null:
 		if _mouse_rotating:
-			_rotate_by_pointer(motion.relative.x, mouse_rotate_sensitivity)
+			# Umgekehrtes Vorzeichen zur Zwei-Finger-Drehung (HT-198): die rechte
+			# Maustaste "packt" die Welt wie ein Zeigefinger auf einem Globus – nach
+			# rechts gezogen schiebt sich der Staat unter dem Zeiger nach rechts, die
+			# Kamera dreht sich also nach links um ihn herum, statt der Bewegung zu
+			# folgen.
+			_rotate_by_pointer(-motion.relative.x, mouse_rotate_sensitivity)
 		return
 
 	if event is InputEventMagnifyGesture:
@@ -208,62 +213,6 @@ func get_target_yaw_degrees() -> float:
 ## Aktuelle Neigung der Kamera in Grad (negativ blickt nach unten).
 func get_pitch_degrees() -> float:
 	return pitch_for_zoom(_zoom, min_zoom, max_zoom, _near_pitch_deg(), _far_pitch_deg())
-
-
-# --- Sichtbare Spielfläche (HT-196) ---------------------------------------
-
-## Meldet, dass die rechten `pixels` des Bildschirms von einer UI verdeckt sind
-## (der ausgeklappte Baukatalog, HT-E48). Die Kamera rückt daraufhin so weit zur
-## Seite, dass der Ausschnitt, der vorher mittig im Bild stand, mittig in der
-## **freien** Fläche steht – der Staat wandert also unter der Schublade hervor,
-## statt hinter ihr zu verschwinden.
-##
-## Bewusst nur ein Versatz der Kamera und kein zweiter Viewport: die Grenze der
-## Staatsfläche, Pan, Zoom und alle Raycasts bleiben unverändert, es verschiebt
-## sich allein, wo der Ausschnitt im Bild liegt.
-func set_view_inset(pixels: float) -> void:
-	_right_inset = maxf(0.0, pixels)
-	_apply_view_offset()
-
-
-## Der rechte Rand der Spielfläche in Bildschirmpixeln – alles rechts davon ist
-## verdeckt. Auch das Edge-Scrolling hält sich daran, sonst schöbe schon der Weg
-## zum Katalog-Knopf die Kamera weiter.
-func playable_width() -> float:
-	return maxf(1.0, get_viewport().get_visible_rect().size.x - _right_inset)
-
-
-## Verschiebt die Kamera seitlich um genau den Weg, den ein Bodenpunkt zwischen
-## Bildmitte und Mitte der freien Fläche zurücklegt.
-##
-## Der Versatz ist eine reine Verschiebung der Kamera und verschiebt damit **alle**
-## Bodenpunkte um denselben Betrag – die Differenz zweier Bodenpunkte ist deshalb
-## unabhängig davon, wie weit die Kamera gerade schon versetzt ist. Sie lässt sich
-## also aus der Kamera in ihrer aktuellen Lage ausrechnen, ohne sie vorher
-## zurückzustellen. Weil Weltmaß je Bildschirmpixel am Zoom hängt, wird der
-## Versatz bei jeder Zoom-Änderung neu bestimmt (siehe `_apply_camera_transform`).
-func _apply_view_offset() -> void:
-	if _camera == null:
-		return
-
-	if is_zero_approx(_right_inset):
-		_camera.position.x = 0.0
-		return
-
-	var screen: Vector2 = get_viewport().get_visible_rect().size
-	var full_centre := Vector2(screen.x * 0.5, screen.y * 0.5)
-	var free_centre := Vector2(playable_width() * 0.5, screen.y * 0.5)
-
-	var at_full: Variant = _ground_point(full_centre)
-	var at_free: Variant = _ground_point(free_centre)
-	if at_full == null or at_free == null:
-		return
-	# Zuweisung, nicht Aufaddieren: die Differenz ist der **volle** nötige Versatz,
-	# egal wie weit die Kamera gerade schon versetzt ist. Gemessen entlang der
-	# Rechts-Achse des Rigs – nach einer Drehung (HT-198) ist "seitlich" nicht
-	# mehr die Welt-X-Achse.
-	var shift: Vector3 = at_full - at_free
-	_camera.position.x = shift.dot(global_transform.basis.x)
 
 
 # --- Touch: Pan (HT-81), Pinch-Zoom (HT-82) & Drehung (HT-198) -----------
@@ -374,10 +323,11 @@ func _zoom_from_pinch(distance: float, midpoint: Vector2) -> void:
 
 
 ## Dreht die Ansicht um den seitlichen Weg eines Zeigers – zwei Finger (HT-198)
-## oder die gedrückte rechte Maustaste (HT-200), je mit eigener Empfindlichkeit.
-## Wie beim Pan gilt direkte Manipulation: nach rechts gezogen dreht sich der
-## Staat nach rechts. Gesetzt wird nur das Ziel, `_update_rotation` zieht
-## geglättet nach. Es gibt keinen Anschlag – die Ansicht läuft durch 360°.
+## oder die gedrückte rechte Maustaste (HT-200), je mit eigener Empfindlichkeit
+## **und eigenem Vorzeichen** (siehe Aufrufer): Zwei-Finger-Wischen dreht direkt
+## mit der Bewegung, die rechte Maustaste dagegen wie ein Griff, der die Welt
+## packt. Gesetzt wird nur das Ziel, `_update_rotation` zieht geglättet nach. Es
+## gibt keinen Anschlag – die Ansicht läuft durch 360°.
 func _rotate_by_pointer(slide_px: float, sensitivity: float) -> void:
 	_target_yaw += deg_to_rad(slide_px * sensitivity)
 
@@ -464,9 +414,7 @@ func _edge_scroll_direction() -> Vector2:
 	var viewport := get_viewport()
 	var mouse := viewport.get_mouse_position()
 	var size := viewport.get_visible_rect().size
-	# Der rechte Rand der Spielfläche, nicht der des Fensters: über einer offenen
-	# Schublade (HT-196) soll die Kamera nicht davonlaufen.
-	var right_edge: float = playable_width()
+	var right_edge: float = size.x
 	var result := Vector2.ZERO
 
 	# Nur scrollen, wenn der Mauszeiger tatsächlich im Fenster liegt.
@@ -563,11 +511,6 @@ func _apply_camera_transform() -> void:
 	var pitch := deg_to_rad(pitch_deg)
 	var boom: float = camera_boom_length * _zoom
 	_camera.position = Vector3(0.0, -sin(pitch) * boom, cos(pitch) * boom)
-
-	# Wie viele Weltmeter ein Bildschirmpixel breit ist, hängt an Zoom und
-	# Neigung – der Seitenversatz für die verdeckte Fläche (HT-196) muss also
-	# mitwandern.
-	_apply_view_offset()
 
 
 ## Die beiden Neigungs-Kennwerte, hart auf den erlaubten Bereich begrenzt: nie

@@ -1884,8 +1884,7 @@ Messwert eines Zielgeräts.
 **`Scenes/UI/GameUi.tscn`** + **`Scripts/UI/GameUi.gd`** (`class_name GameUi`) –
 ein `Node` in `World.tscn`, der HUD, Baukatalog, Platzier-Leiste, Gebäude-Panel
 und Steuer-Panel enthält und mit dem `BuildController` verbindet
-(`build_controller_path`) sowie mit der Weltkamera (`camera_rig_path`, für das
-Ausweichen vor der Schublade). Die Panels kennen einander dadurch nicht: sie
+(`build_controller_path`). Die Panels kennen einander dadurch nicht: sie
 melden Wünsche per Signal, die `GameUi` verteilt sie.
 
 Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen zwei Zustände
@@ -2038,18 +2037,14 @@ wo man steht, noch was als Nächstes kommt.
   klappt die `GameUi` die Schublade ein – gebaut wird auf der vollen Fläche.
 - **Platz schaffen (HT-196)** – `inset_changed(pixels)` meldet, wie viele Pixel
   des rechten Randes gerade verdeckt sind (0, wenn zu; sonst Schublade **plus**
-  Sicherheitsabstand bis zur Bildschirmkante). Die `GameUi` gibt denselben Wert
-  an zwei Empfänger:
-  - `GameHud.set_right_inset()` – ein Platzhalter (`RightInset`) am Ende der
-    Kopfzeilen-Reihe schiebt die Sekundärwerte und die vier Einstiege nach
-    links. Geld, Bevölkerung und die Raten-Anzeige stehen links und bleiben
-    unberührt.
-  - `CameraRig.set_view_inset()` – die Kamera rückt seitlich um genau den Weg,
-    den ein Bodenpunkt zwischen Bildmitte und Mitte der **freien** Fläche
-    zurücklegt; der Staat wandert also unter der Schublade hervor. Bewusst nur
-    ein Kamera-Versatz und kein zweiter Viewport: Staatsgrenze, Pan, Zoom und
-    alle Raycasts bleiben unverändert. `playable_width()` ist der rechte Rand der
-    Spielfläche und begrenzt zusätzlich das Edge-Scrolling.
+  Sicherheitsabstand bis zur Bildschirmkante). Die `GameUi` reicht das an
+  `GameHud.set_right_inset()`: ein Platzhalter (`RightInset`) am Ende der
+  Kopfzeilen-Reihe schiebt die Sekundärwerte und die vier Einstiege nach links,
+  Geld, Bevölkerung und die Raten-Anzeige stehen links und bleiben unberührt.
+  Die Kamera bleibt bewusst außen vor: sie rückte früher seitlich mit, damit der
+  Staat unter der Schublade hervorwanderte, das ließ die Perspektive beim
+  Ausklappen aber spürbar „rutschen" – seither steht sie fest, die Schublade
+  legt sich einfach über das Bild.
 - Screenshots: `Docs/Screenshots/HT-E48/closed.png` und `open.png`.
 
 ### Platzier-Leiste (HT-65)
@@ -2105,6 +2100,10 @@ Platzier-Komfort"):
 **`Scenes/UI/BuildingPanel.tscn`** + **`Scripts/UI/BuildingPanel.gd`** – öffnet
 sich bei der Auswahl eines Gebäudes (`BuildController.selection_changed`).
 
+- Steht wie die Platzier-Leiste (`PlacementBar`) links unten, im selben engen
+  Sheet-Zuschnitt (`MIN_WIDTH`, `PADDING_H`/`PADDING_V`, `ICON_SIZE`): welches
+  Gebäude auch angetippt wird, sein Fenster erscheint immer am selben Fleck,
+  statt mittig und groß.
 - Kopf mit Icon, Name und Schließen-Kreuz; darunter die Ausbaustufe als Segmente
   (gefüllt = erreicht, ab `MAX_SEGMENTS` nur noch als Text) plus „Stufe n / max".
 - Kennwerte aus den `get_*`-Gettern der `BuildingData` (also inklusive

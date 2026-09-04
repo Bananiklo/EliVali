@@ -350,6 +350,10 @@ func _check_rotation_settled() -> void:
 ## unbegrenzt: eine weite Bewegung läuft über die halbe Umdrehung hinaus, damit
 ## sich jedes Gebäude auch von hinten ansehen lässt. Das Drehziel wird direkt im
 ## Ereignis gesetzt, darum reicht ein Frame.
+##
+## Die Richtung ist ein Griff, kein direktes Ziehen: nach rechts gezogen dreht
+## sich die Kamera nach **links** um den Staat, so als packte man ihn und
+## schöbe ihn selbst nach rechts.
 func _test_mouse_rotation() -> void:
 	var rig := _rig()
 	var centre := _screen_centre()
@@ -358,7 +362,7 @@ func _test_mouse_rotation() -> void:
 	# darum wird nicht auf einen absoluten Winkel geprueft, sondern auf das
 	# Verhaeltnis: doppelter Weg = doppelte Drehung, andere Richtung = zurueck.
 	var short_turn := _right_drag(centre, 200.0)
-	_check(short_turn > 0.0, "Rechts-Ziehen dreht den Staat nach rechts (%.1f Grad)" % short_turn)
+	_check(short_turn < 0.0, "Rechts-Ziehen packt den Staat und dreht ihn nach rechts (%.1f Grad)" % short_turn)
 
 	var long_turn := _right_drag(centre, 400.0)
 	_check(

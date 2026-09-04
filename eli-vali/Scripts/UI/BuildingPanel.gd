@@ -11,6 +11,10 @@ class_name BuildingPanel
 ## Gezeigt werden nur Zeilen mit einem Wert ungleich 0 – ein Haus hat kein
 ## Einkommen, und eine Nullzeile ist nur Rauschen.
 ##
+## Steht wie die Platzier-Leiste (`PlacementBar`) links unten und im selben
+## engen Sheet-Zuschnitt: welches Gebäude auch angetippt wird, sein Fenster
+## erscheint immer am selben Fleck statt mittig und groß.
+##
 ## Das Panel führt selbst keine Aktion aus: es meldet den Wunsch per Signal, und
 ## die `GameUi` schickt ihn an den `BuildController`, der die Regeln kennt
 ## (Geld, Kapazität, Höchststufe). So gibt es genau einen Ausbau- und einen
@@ -28,8 +32,17 @@ signal close_requested()
 ## CanvasLayer-Ebene: über HUD und Bau-Leiste (10), unter Modals (20).
 const LAYER: int = 11
 
-## Mindestbreite des Panels.
-const MIN_WIDTH: int = 460
+## Mindestbreite des Panels. Klein gehalten wie die Platzier-Leiste
+## (`PlacementBar.MIN_WIDTH`), deren Platz links unten dieses Panel jetzt teilt.
+const MIN_WIDTH: int = 280
+
+## Innenabstand des Panels – enger als der Sheet-Standard (`SPACE_XL`), dieselbe
+## Verengung wie bei der Platzier-Leiste, damit sich beide Fenster gleich anfühlen.
+const PADDING_H: int = UiTokens.SPACE_MD
+const PADDING_V: int = UiTokens.SPACE_SM
+
+## Kantenlänge des Gebäude-Icons in der Kopfzeile – wie in der Platzier-Leiste.
+const ICON_SIZE: int = 20
 
 ## Maße eines Stufen-Segments in der Kopfzeile.
 const SEGMENT_SIZE: Vector2 = Vector2(18, 6)
@@ -120,9 +133,14 @@ func _build_ui() -> void:
 	column.alignment = BoxContainer.ALIGNMENT_END
 	margin.add_child(column)
 
+	# Links unten statt mittig-groß: derselbe Platz wie die Platzier-Leiste
+	# (`PlacementBar`), damit ein Gebäude beim Anklicken am selben Fleck sein
+	# Fenster bekommt, egal ob es gerade platziert oder schon gebaut ist.
 	var panel := UiBuild.panel(&"SheetPanel")
+	panel.name = "BuildingSheet"
 	panel.custom_minimum_size = Vector2(MIN_WIDTH, 0)
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.add_theme_stylebox_override("panel", _sheet_stylebox(panel))
 	column.add_child(panel)
 
 	var content := UiBuild.vbox(UiTokens.SPACE_MD)
@@ -141,13 +159,30 @@ func _build_ui() -> void:
 	content.add_child(_build_confirm())
 
 
-func _build_header() -> HBoxContainer:
-	var head := UiBuild.hbox(UiTokens.SPACE_MD)
+## Die Sheet-Fläche mit engerem Innenabstand, dieselbe Verengung wie bei der
+## Platzier-Leiste (`PlacementBar._sheet_stylebox`).
+func _sheet_stylebox(panel: PanelContainer) -> StyleBox:
+	var base := panel.get_theme_stylebox("panel", &"SheetPanel")
+	if base == null:
+		return StyleBoxEmpty.new()
+	var box: StyleBox = base.duplicate()
+	box.content_margin_left = PADDING_H
+	box.content_margin_right = PADDING_H
+	box.content_margin_top = PADDING_V
+	box.content_margin_bottom = PADDING_V
+	return box
 
-	_icon = UiBuild.icon(&"", 28)
+
+func _build_header() -> HBoxContainer:
+	var head := UiBuild.hbox(UiTokens.SPACE_SM)
+
+	_icon = UiBuild.icon(&"", ICON_SIZE)
 	head.add_child(_icon)
 
 	_name_label = UiBuild.label("", &"TitleLabel")
+	# Titelschnitt, aber nicht Titelgröße – wie in der Platzier-Leiste, damit die
+	# Kopfzeile auf der schmalen Fläche nicht so viel Höhe kostet.
+	_name_label.add_theme_font_size_override("font_size", UiTokens.FONT_MD)
 	head.add_child(_name_label)
 
 	head.add_child(UiBuild.spacer())

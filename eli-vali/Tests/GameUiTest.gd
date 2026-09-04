@@ -502,15 +502,14 @@ func _test_catalog_drawer() -> void:
 			"und macht bei offener Schublade Platz (%.0f px)" % inset_node.custom_minimum_size.x
 		)
 
-	# Die Kamera zaehlt den verdeckten Streifen nicht mehr zur Spielflaeche.
+	# Die Kamera bleibt fix – die geoeffnete Schublade legt sich nur ueber das
+	# Bild, sie darf die Perspektive nicht verschieben.
 	var rig := _world.get_node("CameraRig") as CameraRig
 	_check(rig != null, "die Kamera haengt in der Welt")
 	if rig != null:
-		var screen_width: float = rig.get_viewport().get_visible_rect().size.x
 		_check(
-			rig.playable_width() < screen_width,
-			"die Spielflaeche schrumpft um die Schublade (%.0f von %.0f)"
-				% [rig.playable_width(), screen_width]
+			is_zero_approx(rig.get_node("Camera3D").position.x),
+			"die Kamera bleibt bei offener Schublade an ihrem Platz"
 		)
 
 	toggle.pressed.emit()
@@ -523,11 +522,6 @@ func _test_catalog_drawer() -> void:
 		_check(
 			is_zero_approx(inset_node.custom_minimum_size.x),
 			"das HUD rueckt zurueck"
-		)
-	if rig != null:
-		_check(
-			is_equal_approx(rig.playable_width(), rig.get_viewport().get_visible_rect().size.x),
-			"und die volle Spielflaeche ist zurueck"
 		)
 	_check(open_inset > 0.0, "die offene Schublade belegte ueberhaupt einen Rand")
 

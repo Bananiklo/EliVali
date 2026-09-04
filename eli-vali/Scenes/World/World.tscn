@@ -49,4 +49,3 @@ building_scene = ExtResource("4_building")
 
 [node name="GameUi" parent="." unique_id=1368849996 instance=ExtResource("5_ui")]
 build_controller_path = NodePath("../BuildController")
-camera_rig_path = NodePath("../CameraRig")
