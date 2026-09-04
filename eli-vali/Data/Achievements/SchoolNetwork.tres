@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="AchievementData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/AchievementData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"school_network"
+display_name = "Bildungsnetz"
+description = "Betreibe 3 Schulen gleichzeitig."
+icon = &"school"
+sort_order = 50
+condition = &"building_type"
+target = &"school"
+threshold = 3.0
+reward_type = &"knowledge"
+reward_value = 200.0
+hidden = false

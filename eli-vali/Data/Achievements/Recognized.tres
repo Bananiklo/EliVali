@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AchievementData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/AchievementData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"recognized"
+display_name = "Anerkannter Staat"
+description = "Erreiche Staatslevel 3."
+icon = &"state_level"
+sort_order = 60
+condition = &"state_level"
+threshold = 3.0
+reward_type = &"knowledge"
+reward_value = 250.0
+hidden = false

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AchievementData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/AchievementData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"growing_state"
+display_name = "Wachsender Staat"
+description = "Bring 250 Einwohner in deinen Staat."
+icon = &"population"
+sort_order = 20
+condition = &"population"
+threshold = 250.0
+reward_type = &"knowledge"
+reward_value = 150.0
+hidden = false

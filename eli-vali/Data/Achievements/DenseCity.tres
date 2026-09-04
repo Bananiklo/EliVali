@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AchievementData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/AchievementData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"dense_city"
+display_name = "Kein Fleck mehr frei"
+description = "Bebaue 40 Zellen."
+icon = &"town_hall"
+sort_order = 70
+condition = &"buildings"
+threshold = 40.0
+reward_type = &"money"
+reward_value = 2500.0
+hidden = true

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="AchievementData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/AchievementData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"scholars"
+display_name = "Gelehrter Staat"
+description = "Sammle 500 Wissen an."
+icon = &"knowledge"
+sort_order = 40
+condition = &"knowledge"
+threshold = 500.0
+reward_type = &"money"
+reward_value = 1000.0
+hidden = false
