@@ -312,11 +312,19 @@ func can_upgrade() -> bool:
 ## aus der `levels`-Tabelle, dann `model_scene_per_level` (auf die Listenlänge
 ## geklemmt), dann `model_scene`, sonst `null` (Platzhalter).
 func model_scene_for_level() -> PackedScene:
-	var lvl := level_data(level)
+	return model_scene_for(level)
+
+
+## Modell-Szene einer **beliebigen** Ausbaustufe. Die Vorschau (HT-150) und die
+## Bau-Karte (HT-193) zeigen immer Stufe 1, arbeiten dabei aber auf der geteilten
+## Katalog-Resource – die dürfen `level` nicht anfassen, um an das Modell zu
+## kommen.
+func model_scene_for(building_level: int) -> PackedScene:
+	var lvl := level_data(building_level)
 	if lvl != null and lvl.model_scene != null:
 		return lvl.model_scene
 	if not model_scene_per_level.is_empty():
-		var index: int = clampi(level - 1, 0, model_scene_per_level.size() - 1)
+		var index: int = clampi(building_level - 1, 0, model_scene_per_level.size() - 1)
 		var scene: PackedScene = model_scene_per_level[index]
 		if scene != null:
 			return scene

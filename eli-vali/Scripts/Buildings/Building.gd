@@ -111,24 +111,43 @@ func _apply_model(scene: PackedScene, model_scale: float) -> void:
 	var content := scene.instantiate() as Node3D
 	content.name = "Content"
 	_model_instance.add_child(content)
-	_center_model_content(content)
+	center_model_content(content)
 
 
 ## Verschiebt `content` so, dass seine zusammengefasste Bounding-Box horizontal
 ## im Halter-Ursprung zentriert ist und mit der Unterkante auf y = 0 aufsitzt.
 ## Ohne sichtbare Geometrie (kein `VisualInstance3D`) bleibt es unverändert.
-func _center_model_content(content: Node3D) -> void:
-	var bounds := _merged_aabb(content)
+##
+## Statisch und öffentlich, weil dieselbe Ausrichtung außerhalb eines gebauten
+## Gebäudes gebraucht wird: die Platzier-Vorschau (`PlacementGhost`, HT-150) und
+## die Bau-Karten-Ansicht (`BuildingThumbnail`, HT-193) müssen exakt dort und in
+## exakt der Größe stehen, wo das Gebäude später steht. `content` muss dafür im
+## Baum hängen (die Rechnung nutzt globale Transformationen).
+static func center_model_content(content: Node3D) -> void:
+	var bounds := merged_aabb(content)
 	if bounds.size == Vector3.ZERO:
 		return
 	var center := bounds.get_center()
 	content.position -= Vector3(center.x, bounds.position.y, center.z)
 
 
+## Das Ersatz-Mesh eines Gebäudetyps ohne Modell-Szene: sein `mesh`, sonst ein
+## Würfel. Statisch und öffentlich aus demselben Grund wie
+## `center_model_content()` – Vorschau (HT-150) und Bau-Karte (HT-193) sollen
+## denselben Klotz zeigen, den das gebaute Gebäude später ist, statt einen
+## eigenen Sonderweg zu erfinden.
+static func placeholder_mesh(data: BuildingData) -> Mesh:
+	if data != null and data.mesh != null:
+		return data.mesh
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * FALLBACK_MESH_SIZE
+	return box
+
+
 ## Zusammengefasste Bounding-Box aller `VisualInstance3D` unter `root`, im
 ## lokalen Koordinatensystem von `root`. Leere `AABB` (`size == 0`), wenn es
-## keine gibt.
-func _merged_aabb(root: Node3D) -> AABB:
+## keine gibt. Statisch – siehe `center_model_content()`.
+static func merged_aabb(root: Node3D) -> AABB:
 	var to_root := root.global_transform.affine_inverse()
 	var merged := AABB()
 	var has_any := false
@@ -168,12 +187,7 @@ func _play_upgrade_pop() -> void:
 ## Platzhalter über `level_visual_scale()`, damit ein Upgrade auch ohne
 ## Level-Modell sichtbar bleibt (HT-E16).
 func _apply_placeholder_mesh() -> void:
-	var mesh: Mesh = _data.mesh
-	if mesh == null:
-		var box := BoxMesh.new()
-		box.size = Vector3.ONE * FALLBACK_MESH_SIZE
-		mesh = box
-
+	var mesh: Mesh = placeholder_mesh(_data)
 	_mesh_instance.mesh = mesh
 
 	var material := StandardMaterial3D.new()

@@ -50,11 +50,13 @@ func _ready() -> void:
 
 	_controller.placement_changed.connect(_on_placement_changed)
 	_controller.placement_status_changed.connect(_placement_bar.set_status)
+	_controller.placement_impact_changed.connect(_placement_bar.set_impact)
 	_controller.selection_changed.connect(_on_selection_changed)
 	_controller.context_requested.connect(_on_context_requested)
 
 	_placement_bar.confirmed.connect(_on_placement_confirmed)
 	_placement_bar.cancelled.connect(_controller.cancel_placement)
+	_placement_bar.quick_build_toggled.connect(_on_quick_build_toggled)
 
 	_context_menu.upgrade_requested.connect(_on_context_upgrade)
 	_context_menu.demolish_requested.connect(_on_context_demolish)
@@ -67,6 +69,11 @@ func _ready() -> void:
 	# Der Controller stellt beim Start das Rathaus auf; je nach Knoten-Reihenfolge
 	# war das HUD dabei schon fertig. Ein Nachziehen kostet nichts.
 	_hud.refresh()
+
+	# Entdeckte Gebäudetypen (HT-193) aus dem Spielstand: der `BuildController`
+	# lädt ihn in seinem eigenen `_ready()`, das je nach Knoten-Reihenfolge nach
+	# dem Aufbau der Bau-Leiste kommt. Aufgeschoben stimmen die Karten sicher.
+	_build_menu.refresh_discovery.call_deferred()
 
 	# Offline-Bericht (HT-94) erst am Ende des Frames: der `BuildController` lädt
 	# den Spielstand in seinem eigenen `_ready()`, und je nach Knoten-Reihenfolge
@@ -81,6 +88,9 @@ func _on_placement_changed(data: BuildingData) -> void:
 		_building_panel.close()
 		_build_menu.visible = false
 		_placement_bar.show_for(data)
+		# Der Schnellbau-Schalter zeigt beim Öffnen den Zustand, den der
+		# Controller aus den Einstellungen hat – eine Quelle der Wahrheit.
+		_placement_bar.set_quick_build(_controller.is_quick_build())
 		return
 
 	_placement_bar.close()
@@ -139,6 +149,16 @@ func _restore_after_context() -> void:
 
 func _on_placement_confirmed() -> void:
 	_controller.confirm_placement()
+
+
+## Der Schnellbau-Schalter (HT-152) wurde in der Platzier-Leiste umgelegt: der
+## Controller übernimmt ihn sofort, die Einstellungen merken ihn dauerhaft
+## (HT-153). Über `Settings.changed` erreicht die Änderung auch das Pause-Menü.
+func _on_quick_build_toggled(enabled: bool) -> void:
+	_controller.set_quick_build(enabled)
+	var settings := get_node_or_null("/root/Settings") as SettingsStore
+	if settings != null:
+		settings.set_value(SettingsStore.KEY_QUICK_BUILD, enabled)
 
 
 func _on_upgrade_requested() -> void:

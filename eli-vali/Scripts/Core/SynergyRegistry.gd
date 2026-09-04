@@ -146,6 +146,32 @@ static func collect_adjacent_type_pairs(grid: GridState) -> Array:
 	return pairs
 
 
+## Die Nachbarschafts-Paare, die entstünden, wenn `id` auf `cell` gebaut würde
+## (HT-154, Wirkungs-Vorschau). Liefert `[[id, nachbar_id], ...]` – ein Eintrag je
+## belegtem Nachbarn, im selben Format wie `collect_adjacent_type_pairs()` und
+## damit direkt für `sum_effect_for_pairs()` verwendbar.
+##
+## Rein hypothetisch: das Grid wird nicht angefasst. Eine belegte oder ungültige
+## `cell` liefert eine leere Liste – dort ist ohnehin kein Bau möglich.
+static func pairs_for_candidate(grid: GridState, cell: Vector2i, id: StringName) -> Array:
+	var pairs: Array = []
+	if not grid.is_free(cell) or id.is_empty():
+		return pairs
+
+	# Ein Mehrfeld-Nachbar (Rathaus, HT-E17) grenzt über mehrere seiner Zellen an
+	# und wäre sonst mehrfach im Ergebnis – gezählt wird er wie ein Nachbar.
+	var seen: Dictionary = {}
+	for neighbour in grid.get_neighbours(cell, GridState.DEFAULT_NEIGHBOUR_MODE):
+		if seen.has(neighbour.building):
+			continue
+		seen[neighbour.building] = true
+		var building := neighbour.building as Building
+		if building == null or building.data == null:
+			continue
+		pairs.append([id, building.data.id])
+	return pairs
+
+
 ## Reihenfolge-unabhängiger Schlüssel für ein Zellenpaar (A–B == B–A).
 static func _cell_pair_key(a: Vector2i, b: Vector2i) -> String:
 	if a.x < b.x or (a.x == b.x and a.y <= b.y):

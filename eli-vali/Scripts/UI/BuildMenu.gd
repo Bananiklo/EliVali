@@ -19,6 +19,11 @@ class_name BuildMenu
 ## Gesperrte Gebäude (`unlock_level > GameManager.state_level`, HT-E15) bleiben
 ## als Schloss-Karte sichtbar: der Spieler soll sehen, worauf er hinarbeitet. Ein
 ## Staatslevel-Aufstieg schaltet sie sofort frei.
+##
+## Davon unabhängig ist der **Entdeckt-Zustand** (HT-193): ein Typ, der in diesem
+## Staat noch nie gebaut wurde, zeigt statt der 3D-Ansicht nur seine schwarze
+## Silhouette. Aus der Bau-Leiste wird damit eine Sammlung, die sich beim Spielen
+## füllt – und ein Grund, den nächsten Gebäudetyp überhaupt einmal auszuprobieren.
 
 ## Feuert, wenn der Spieler einen anderen Gebäudetyp wählt oder die Auswahl
 ## aufhebt (`null`).
@@ -30,8 +35,10 @@ const LAYER: int = 10
 
 ## Höhe des scrollbaren Kartenbereichs (Karte plus Luft für Schatten und
 ## Scrollleiste – die Karten werfen seit dem UI-Rework einen weichen Schatten,
-## der sonst am Rand abgeschnitten würde).
-const SCROLL_HEIGHT: int = 124
+## der sonst am Rand abgeschnitten würde). Wächst mit `BuildCard.CARD_SIZE`, statt
+## die Höhe ein zweites Mal von Hand zu pflegen.
+const SCROLL_PADDING: int = 20
+const SCROLL_HEIGHT: int = int(BuildCard.CARD_SIZE.y) + SCROLL_PADDING
 
 const CARD_SCENE: PackedScene = preload("res://Scenes/UI/BuildCard.tscn")
 
@@ -60,9 +67,19 @@ func _ready() -> void:
 
 	_game_state.state_level_changed.connect(_on_state_level_changed)
 	_game_state.money_changed.connect(_on_money_changed)
+	# Erster Bau eines Typs (HT-193): die Karte deckt ihre 3D-Ansicht auf.
+	_game_state.building_discovered.connect(_on_building_discovered)
 
 	_refresh_locks()
 	_refresh_affordability()
+
+
+## Zieht den Entdeckt-Zustand aller Karten nach (Spielstand geladen, „Neues
+## Spiel"). Öffentlich, weil der Ladevorgang erst nach dem Aufbau der Leiste
+## durch sein kann.
+func refresh_discovery() -> void:
+	for card in _cards:
+		card.set_discovered(_game_state.is_building_discovered(card.get_data().id))
 
 
 ## Das aktuell gewählte Gebäude (`null`, wenn keins gewählt ist).
@@ -137,7 +154,7 @@ func _add_card(data: BuildingData) -> void:
 	card.name = "Card_%s" % data.id
 	card.button_group = _button_group
 	_card_row.add_child(card)
-	card.setup(data)
+	card.setup(data, _game_state.is_building_discovered(data.id))
 	card.toggled.connect(_on_card_toggled.bind(card))
 	_cards.append(card)
 
@@ -166,6 +183,15 @@ func _on_state_level_changed(_value: int) -> void:
 
 func _on_money_changed(_value: float) -> void:
 	_refresh_affordability()
+
+
+## Der Gebäudetyp wurde gerade zum ersten Mal gebaut (HT-193): seine Karte
+## blendet von der Silhouette auf die volle Ansicht über.
+func _on_building_discovered(id: StringName) -> void:
+	for card in _cards:
+		if card.get_data().id == id:
+			card.reveal()
+			return
 
 
 ## Sperrt jede Karte, deren Gebäudetyp das aktuelle Staatslevel übersteigt. Eine

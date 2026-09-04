@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 
 [autoload]
 
+Settings="*res://Scripts/Core/Settings.gd"
 GameManager="*res://Scripts/Core/GameManager.gd"
 GridManager="*res://Scripts/Core/GridManager.gd"
 BuildingRegistry="*res://Scripts/Buildings/BuildingRegistry.gd"

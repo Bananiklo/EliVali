@@ -56,6 +56,11 @@ signal state_capacity_used_changed(value: int)
 signal state_capacity_max_changed(value: int)
 signal tax_rate_changed(value: float)
 
+## Ein Gebäudetyp wurde in diesem Staat zum **ersten Mal** platziert (HT-193).
+## Feuert genau einmal je Typ und Spielstand; Bau-Karte und Platzier-Vorschau
+## wechseln daraufhin von der schwarzen Silhouette auf die echte Ansicht.
+signal building_discovered(id: StringName)
+
 # --- Interne Felder --------------------------------------------------------
 # Streng typisiert, nur über die Properties unten schreibbar.
 var _money: float = START_MONEY
@@ -66,6 +71,12 @@ var _state_level: int = START_STATE_LEVEL
 var _state_capacity_used: int = START_STATE_CAPACITY_USED
 var _state_capacity_max: int = START_STATE_CAPACITY_MAX
 var _tax_rate: float = START_TAX_RATE
+
+# Entdeckte Gebäudetypen (HT-193): id (StringName) -> true. Ein Dictionary statt
+# eines Arrays, damit die Abfrage in der Bau-Leiste je Karte konstant bleibt.
+# Fortschritt *dieses* Staates – wird von `reset_state()` geleert und liegt
+# darum im Spielstand, nicht in den Einstellungen.
+var _discovered_buildings: Dictionary = {}
 
 # --- Properties mit Settern -------------------------------------------------
 # Schreibzugriffe laufen über die Setter, damit jede Änderung ein Signal feuert.
@@ -148,6 +159,47 @@ var tax_rate: float:
 		_tax_rate = clamped
 		tax_rate_changed.emit(_tax_rate)
 
+
+# --- Entdeckte Gebäudetypen (HT-193) ---------------------------------------
+# „Du darfst" (Staatslevel, `BuildingData.unlock_level`) und „du hast" (dieser
+# Zustand) sind zwei verschiedene Dinge: erst der tatsächliche Bau eines Typs
+# deckt seine Ansicht auf der Bau-Karte und in der Platzier-Vorschau auf. Ein
+# Abriss nimmt das nicht zurück – entdeckt bleibt entdeckt.
+
+## Wurde dieser Gebäudetyp in diesem Staat schon einmal platziert?
+func is_building_discovered(id: StringName) -> bool:
+	return _discovered_buildings.has(id)
+
+
+## Merkt einen Gebäudetyp als entdeckt vor. Gibt `true` zurück, wenn das der
+## erste Bau war (dann feuert auch `building_discovered`) – so bleibt der
+## Freischalt-Moment für die UI erkennbar.
+func discover_building(id: StringName) -> bool:
+	if id.is_empty() or _discovered_buildings.has(id):
+		return false
+	_discovered_buildings[id] = true
+	building_discovered.emit(id)
+	return true
+
+
+## Alle entdeckten Typ-ids als `String`-Liste (Spielstand-tauglich, HT-193).
+func get_discovered_buildings() -> Array:
+	var ids: Array = []
+	for id in _discovered_buildings:
+		ids.append(String(id))
+	return ids
+
+
+## Setzt den Entdeckt-Zustand aus dem Spielstand. Ersetzt den bisherigen Stand
+## vollständig und feuert **kein** `building_discovered` – das Wiederherstellen
+## eines Spielstands ist kein Freischalt-Moment, den die UI feiern sollte.
+func set_discovered_buildings(ids: Array) -> void:
+	_discovered_buildings.clear()
+	for raw in ids:
+		var id := StringName(raw)
+		if not id.is_empty():
+			_discovered_buildings[id] = true
+
 # --- Öffentliche Helfer ---------------------------------------------------
 
 ## Setzt den kompletten State auf die Startwerte zurück (z. B. für Tests /
@@ -161,6 +213,7 @@ func reset_state() -> void:
 	state_capacity_used = START_STATE_CAPACITY_USED
 	state_capacity_max = START_STATE_CAPACITY_MAX
 	tax_rate = START_TAX_RATE
+	_discovered_buildings.clear()
 
 ## Sendet für jedes Feld das aktuelle Signal erneut. Nützlich für Zuhörer, die
 ## sich erst nach der Initialisierung verbinden (z. B. das Debug-Overlay) und

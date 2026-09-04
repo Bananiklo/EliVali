@@ -4,6 +4,10 @@ class_name PauseMenuUI
 ##
 ## Escape hält das Spiel an (`get_tree().paused`) und zeigt eine abgedunkelte
 ## Fläche mit den Aktionen:
+##   - **Einstellungen** – die Schalter, die dem Spieler gehören und nicht dem
+##     Staat (HT-153): aktuell „Direkt bauen" (HT-152) und „Reduzierte Bewegung".
+##     Dieselbe Einstellung ist in der Platzier-Leiste bedienbar; die Quelle der
+##     Wahrheit ist in beiden Fällen das `Settings`-Autoload.
 ##   - **Weiter** – schließt das Menü, das Spiel läuft weiter.
 ##   - **Jetzt speichern** – schreibt den Spielstand (`SaveManager`), das Menü
 ##     bleibt offen (kurze Rückmeldung als Toast).
@@ -167,6 +171,8 @@ func _show_main_menu() -> void:
 	resume_button.pressed.connect(resume)
 	_content_box.add_child(resume_button)
 
+	_add_settings_switches()
+
 	var save_button := UiBuild.secondary_button("Jetzt speichern")
 	save_button.pressed.connect(_on_save_now)
 	_content_box.add_child(save_button)
@@ -182,6 +188,39 @@ func _show_main_menu() -> void:
 	var new_game_button := UiBuild.danger_text_button("Neues Spiel")
 	new_game_button.pressed.connect(_show_new_game_confirm)
 	_content_box.add_child(new_game_button)
+
+
+# --- Einstellungen (HT-153) -------------------------------------------------
+# Bewusst hier und nicht in einem eigenen Screen: es sind zwei Schalter. Kommen
+# später Lautstärke (HT-176) und Haptik (HT-179) dazu, zieht der Block in ein
+# eigenes Blatt um – die Quelle der Wahrheit (`Settings`) bleibt dieselbe.
+
+## Hängt für jede bekannte Einstellung einen Schalter unter die Hauptaktionen.
+func _add_settings_switches() -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+
+	_content_box.add_child(UiBuild.divider())
+	_add_switch(settings, SettingsStore.KEY_QUICK_BUILD, "Direkt bauen",
+		"Ein Tipp auf ein freies Feld baut sofort – ohne Bestätigen.")
+	_add_switch(settings, SettingsStore.KEY_REDUCE_MOTION, "Reduzierte Bewegung",
+		"Übergänge und Effekte werden übersprungen statt animiert.")
+
+
+func _add_switch(settings: SettingsStore, key: StringName, caption: String, hint: String) -> void:
+	var toggle := CheckButton.new()
+	toggle.text = caption
+	toggle.tooltip_text = hint
+	toggle.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.set_pressed_no_signal(settings.get_bool(key))
+	toggle.toggled.connect(func(enabled: bool) -> void: settings.set_value(key, enabled))
+	_content_box.add_child(toggle)
+
+
+func _settings() -> SettingsStore:
+	return get_node_or_null("/root/Settings") as SettingsStore
 
 
 ## Bestätigungsschritt für "Neues Spiel": zerstörende Aktion, deshalb bewusst als

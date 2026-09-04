@@ -79,8 +79,10 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     `_NO_MONEY` / `_NO_CAPACITY`) – der Controller kennt die Regel, die
     `PlacementBar` die Formulierung. Der Zustand zieht auch ohne Zutun des
     Spielers nach (Einnahmen-Tick, Kapazität, Level-Aufstieg).
-  - Hover-Highlight (grün = frei, rot = belegt) **nur im Platzier-Modus**;
-    außerhalb wäre es Rauschen, und auf Touch gibt es ohnehin kein Hover.
+  - Die frühere Hover-/Ziel-Markierung (zwei flache Quads) ist seit HT-E39 die
+    **Vorschau** (`PlacementGhost`, siehe unten): Umriss, Größe und Zustand an
+    einer Stelle. Ohne Maus (Touch) folgt sie nicht dem Zeiger, sondern steht
+    erst auf der angetippten Zelle.
   - Linksklick auf eine belegte Zelle → `select_building_at(cell)` (gelbe
     Randmarkierung, Signal `selection_changed`, öffnet das Gebäude-Panel);
     Linksklick auf freien Boden oder Rechtsklick → `deselect()`.
@@ -96,9 +98,9 @@ den Core-Loop passen. Wird pro Epic ergänzt.
     (`id &"town_hall"`) mittig als 2×2 ins Grid (`occupy_area`), ohne Baukosten
     und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
   - `@export`: `building_scene` (die generische `Building.tscn`),
-    `build_menu_path`, `refund_ratio`, `ground_mask`, Markierungsfarben
-    (Voreinstellung aus den `UiTokens`: grün frei, rot belegt, Akzent Ziel,
-    Warnfarbe Auswahl).
+    `build_menu_path`, `refund_ratio`, `ground_mask`, `color_selection`
+    (Warnfarbe aus den `UiTokens` für die Auswahl-Markierung; frei/belegt/Ziel
+    trägt die Vorschau selbst).
 
 ### Gebäude als Datensystem (HT-E5)
 
@@ -157,6 +159,92 @@ eine generische Szene, sechs Test-Gebäude und eine Bau-Leiste.
 Beim Platzieren erhält jede Instanz über `BuildingData.duplicate()` eine eigene
 Kopie, damit spätere Pro-Gebäude-Zustände (Level/Upgrades, HT-E16) die geteilte
 Katalog-Resource nicht verändern.
+
+### Bau-Vorschau & Platzier-Komfort (Epic HT-E39)
+
+Das Platzieren ist der Kern-Moment des Spiels und war der schwächste Moment auf
+dem Bildschirm: eine flache eingefärbte Kachel, das Gebäude erschien erst **nach**
+dem Bestätigen. Der Spieler hat blind gebaut und zweimal getippt, obwohl die
+Regel-Prüfung längst alles wusste. Diese Epic macht daraus eine sichtbare
+Entscheidung.
+
+#### Vorschau in der Welt (HT-150 / HT-151)
+
+**`Scripts/World/PlacementGhost.gd`** (`class_name PlacementGhost`,
+`extends Node3D`) – ein Kind des `BuildController`, das die früheren
+`_hover_marker`/`_target_marker` vollständig ersetzt.
+
+- Auf der Zelle steht das **Modell der Stufe 1** in exakt der Größe und Position,
+  die es nach dem Bau hätte. Zentrierung und Skalierung kommen aus denselben
+  statischen Helfern wie beim gebauten Gebäude
+  (`Building.center_model_content` / `Building.merged_aabb` /
+  `Building.placeholder_mesh`) – keine zweite Rechnung, die auseinanderlaufen
+  könnte. Gebäudetypen ohne Modell-Szene zeigen ihr Ersatz-Mesh, kein Sonderweg.
+- **Zwei Ausbaustufen der Information**, gekoppelt an den Entdeckt-Zustand aus
+  HT-193:
+  - *noch nie platziert* → unbeleuchtete **schwarze Silhouette**: Grundfläche,
+    Höhe und Umriss stimmen, Farben und Details fehlen.
+  - *schon einmal platziert* → dasselbe Modell halbtransparent, nach Zustand
+    eingefärbt.
+  Beides läuft über **dasselbe** `material_override` auf allen `MeshInstance3D`
+  der Vorschau; die Silhouette ist damit garantiert der echte Umriss und keine
+  zweite, von Hand gepflegte Darstellung.
+- **Footprint-Rahmen** (HT-151): Füllfläche plus vier Kanten decken die *volle*
+  Grundfläche ab (`_footprint_for`, also 2×2 beim Rathaus). Weil an einer
+  schwarzen Silhouette keine Modellfarbe zur Verfügung steht, trägt der Rahmen
+  den Zustand – in beiden Fällen.
+- **Zustandsfarben** aus `PlacementGhost.color_for_status(status)` (statisch,
+  getestet): OK = Akzent, belegt/gesperrt = Negativ, kein Geld/keine Kapazität =
+  Warnung, kein Ziel = gedämpft. Dieselbe Funktion färbt die Hinweiszeile der
+  `PlacementBar` – Welt und Leiste behaupten nie Verschiedenes.
+- **Sperr-Grund als Symbol** (`icon_for_status`): `Sprite3D` in Billboard-Modus
+  über der Vorschau zeigt Schloss / Münze / Kapazität / Kreuz. Farbe allein
+  reicht nicht (Farbfehlsichtigkeit); wo es nichts zu erklären gibt (bereit, kein
+  Ziel), bleibt das Symbol aus.
+- Die Vorschau hat **keine Kollision** (`_strip_collision` räumt
+  `CollisionObject3D`/`CollisionShape3D` aus dem instanziierten GLB), wirft
+  keinen Schatten, belegt keine Zelle und steht nie im Grid. Ein Kartenwechsel
+  baut das neue Modell auf, bevor das alte abgeräumt wird – kein Flackern.
+- Deckkraft, Silhouettenfarbe, Tint-Stärke, Rahmenbreite und Symbolgröße sind
+  `@export`-Werte: nachjustierbar ohne Code-Änderung.
+- Screenshots: `Docs/Screenshots/HT-150/` (Silhouette, entdecktes Modell,
+  gesperrter Zustand).
+
+#### Schnellbau (HT-152)
+
+Der ausdrückliche Bestätigen-Schritt (HT-65) ist für Touch gedacht, kostet beim
+Aufbau von zehn Häusern aber zwanzig Tipps.
+
+- `BuildController.set_quick_build(enabled)` / `is_quick_build()`; die
+  Entscheidung selbst ist der reine, getestete Helfer
+  `should_build_immediately(quick_build, status)` – gebaut wird **nur** bei
+  `PLACEMENT_OK`. Eine ungültige Zelle bleibt folgenlos: die Vorschau steht rot
+  da, die Leiste nennt den Grund, ein danebengegangener Tipp kostet nichts.
+- Der Platzier-Modus bleibt nach dem Bau aktiv (Verhalten wie bisher). Umschalten
+  mitten im Platzieren verwirft die gewählte Zielzelle **nicht**.
+- In der `PlacementBar` sitzt der `CheckButton` „Direkt bauen" in Touch-Größe
+  (`UiTokens.TOUCH_MIN`); „Bauen" heißt dann „Fertig" und beendet den Modus, weil
+  es nichts mehr zu bestätigen gibt.
+
+#### Wirkungs-Vorschau (HT-154)
+
+Die Game-DNA sagt: die Anordnung entscheidet, nicht der kurze Weg. Genau diese
+Entscheidung konnte der Spieler nicht treffen – er sah die Wirkung einer Position
+erst, *nachdem* er gebaut hatte.
+
+- `BuildController.get_placement_impact() -> Dictionary` (Aufbau in
+  `empty_impact()`): `valid`, `income`, `synergy_income`, `jobs`, `housing`,
+  `happiness`, `synergy_happiness`.
+- Die Rechnung **dupliziert keine Formel**: die Nachbarschafts-Paare kommen aus
+  `SynergyCatalog.pairs_for_candidate(grid, cell, id)` (rein hypothetisch, das
+  Grid wird nicht angefasst; ein mehrfeldiger Nachbar zählt einmal), die
+  Einkommensrate aus `EconomyLedger.building_income` /
+  `synergy_income_factor`, die Kennwerte je Stufe aus der `BuildingData`.
+  `synergy_income` ist die Differenz „mit" minus „ohne" den Beitrag *dieser*
+  Zelle und kann negativ sein.
+- Aktualisierung nur bei **Zellwechsel** über
+  `placement_impact_changed(impact)` – nicht je Frame, damit die
+  Nachbarschafts-Iteration beim Ziehen nicht spürbar wird.
 
 ### Positions- & Synergie-Effizienz (HT-E14)
 
@@ -1548,11 +1636,50 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
 ### Bau-Leiste (HT-64)
 
 - **`Scenes/UI/BuildCard.tscn`** + **`Scripts/UI/BuildCard.gd`**
-  (`class_name BuildCard`, `extends Button`) – 104×104-Kachel mit Icon, Name und
-  Baukosten. Umschalt-Button: gedrückt = aktive Auswahl (Akzent-Rahmen aus der
-  Theme-Variation). Zwei weitere Zustände: **gesperrt** (`set_locked`, Schloss +
-  „Ab Level N", nicht wählbar) und **zu teuer** (`set_affordable`, Kosten in der
-  Negativ-Farbe – die Karte bleibt wählbar, man darf für ein Gebäude sparen).
+  (`class_name BuildCard`, `extends Button`) – 104×124-Kachel mit einer kleinen
+  **3D-Ansicht des Gebäudes**, Name und Baukosten. Umschalt-Button: gedrückt =
+  aktive Auswahl (Akzent-Rahmen aus der Theme-Variation). Drei weitere Zustände:
+  **gesperrt** (`set_locked`, Schloss + „Ab Level N", nicht wählbar; die Ansicht
+  wird nur abgedunkelt, nicht eingefärbt), **zu teuer** (`set_affordable`, Kosten
+  in der Negativ-Farbe – die Karte bleibt wählbar, man darf für ein Gebäude
+  sparen) und **unentdeckt** (HT-193, siehe unten).
+- **`Scripts/UI/BuildingThumbnail.gd`** (`class_name BuildingThumbnail`, rein
+  statisch) – rendert das Stufe-1-Modell **einmalig** in eine `ImageTexture`:
+  `SubViewport` mit eigener `World3D`, fester orthogonaler Dreiviertel-Kamera,
+  neutralem Licht, transparentem Hintergrund, `UPDATE_ONCE`; danach wird der
+  Viewport freigegeben und das Ergebnis im statischen Cache gehalten
+  (`cache_key(id, silhouette)`). Zur Laufzeit kostet die Karte damit nicht mehr
+  als das frühere SVG (HT-170).
+  - **Normierung:** Bounding-Box über `Building.merged_aabb`, Kamera-Größe über
+    die längste Kante plus `FRAME_PADDING`. Ein flaches Haus und ein hohes
+    Bürogebäude sitzen dadurch gleich gut, keins berührt den Rand – die Leiste
+    wirkt wie ein Satz, nicht wie fünf Screenshots.
+  - **Silhouette:** derselbe Durchgang mit unbeleuchtetem schwarzem
+    `material_override`. Garantiert der echte Umriss, keine zweite Grafik.
+  - Ohne Renderer (`--headless`, Tests) meldet `can_render()` `false`, es wird
+    gar kein Viewport aufgemacht und die Karte bleibt bei ihrem flachen Icon.
+    Gebäudetypen ohne Modell-Szene bekommen ihr Ersatz-Mesh gerendert – dasselbe,
+    das auch in der Welt stünde.
+- **Entdeckt-Zustand** (HT-193): Solange ein Gebäudetyp in **diesem Staat** noch
+  nie platziert wurde, zeigt die Karte nur die schwarze Silhouette. Freigeschaltet
+  wird nicht vom Staatslevel, sondern vom **ersten tatsächlichen Bau**:
+  Freischaltung durch Staatslevel sagt „du darfst", Freischaltung durch
+  Platzieren sagt „du hast". Aus der Bau-Leiste wird damit eine Sammlung, die
+  sich beim Spielen füllt. Ein Abriss nimmt die Freischaltung nicht zurück;
+  gesperrt und unentdeckt können gleichzeitig gelten und sind gleichzeitig
+  lesbar. Der Moment wird kurz überblendet (`reveal()`, über die Einstellung
+  „reduzierte Bewegung" abschaltbar).
+  - Zustand: `GameState.is_building_discovered(id)` /
+    `discover_building(id)` (meldet nur den ersten Bau über
+    `building_discovered`) / `get_discovered_buildings()` /
+    `set_discovered_buildings(ids)`. Er liegt im **Spielstand**, nicht in den
+    Einstellungen – es ist der Fortschritt *dieses* Staates – und wird von
+    `reset_state()` geleert.
+  - Gemeldet wird er vom `BuildController` (`confirm_placement`, sowie das
+    Rathaus in `_place_initial_town_hall`); gelesen von der Bau-Karte und der
+    Platzier-Vorschau (HT-150).
+  - Screenshot: `Docs/Screenshots/HT-193/build_bar_mixed_1280x720.png`
+    (entdeckte und unentdeckte Karten nebeneinander).
 - **`BuildMenu`** – waagerecht scrollbare Kartenreihe **ohne umschließendes
   Menüband** (UI-Rework): die Karten schweben einzeln über der Welt, dazwischen
   sieht man den Staat. Ein durchgehender Balken hat auf dem Handy das untere
@@ -1562,8 +1689,12 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
   `allow_unpress` auf der `ButtonGroup`: ein zweiter Tipp auf die aktive Karte
   hebt die Auswahl auf, deshalb trägt `building_selected` auch `null`.
   `clear_selection()` setzt die Karten zurück, ohne das Signal zu feuern (sonst
-  liefe die Verdrahtung im Kreis). Hört auf `state_level_changed` (Sperren) und
-  `money_changed` (Kosten-Farbe).
+  liefe die Verdrahtung im Kreis). Hört auf `state_level_changed` (Sperren),
+  `money_changed` (Kosten-Farbe) und `building_discovered` (Freischalt-Überblendung
+  der betroffenen Karte). `refresh_discovery()` zieht alle Karten nach, wenn der
+  Spielstand erst nach dem Aufbau der Leiste geladen ist (die `GameUi` ruft es
+  aufgeschoben). `SCROLL_HEIGHT` wächst mit `BuildCard.CARD_SIZE`, statt die Höhe
+  ein zweites Mal von Hand zu pflegen.
 
 ### Platzier-Leiste (HT-65)
 
@@ -1577,7 +1708,27 @@ Die Leiste enthält **keine** Bau-Regeln – sie übersetzt nur den Schlüssel a
 `BuildController.get_placement_status()` in einen Satz und sperrt „Bauen"
 außerhalb von `PLACEMENT_OK`. Der Spieler sieht den Fehlschlag damit, **bevor**
 er tippt; die Toasts (HT-71) bleiben die Rückfallebene für den Fall, dass er es
-trotzdem versucht.
+trotzdem versucht. Die Farbe der Hinweiszeile kommt aus
+`PlacementGhost.color_for_status()` – dieselbe Quelle wie der Rahmen auf der
+Zelle.
+
+Seit Epic HT-E39 stehen dort zwei weitere Dinge (Details in „Bau-Vorschau &
+Platzier-Komfort"):
+
+- **Wirkungs-Vorschau** (HT-154): eine Reihe Chips mit Einkommen pro Minute,
+  Wohnraum bzw. Jobs und Zufriedenheit – Zahlen mit Icons statt Sätzen, auf einem
+  schmalen Bildschirm der Unterschied zwischen „passt" und „passt nicht". Chips
+  ohne Aussage (ein Haus hat keine Jobs) blenden sich aus, statt eine 0 zu
+  zeigen; auf einer belegten Zelle verschwindet die ganze Zeile. Darunter weist
+  `synergy_text()` (statisch, getestet) den Nachbarschafts-Anteil als solchen aus
+  („+3 Zufriedenheit (Nachbarschaft)") – positiv in der Positiv-, negativ in der
+  Negativfarbe. Gespeist über `placement_impact_changed`, also nur bei
+  Zellwechsel.
+- **Schnellbau-Schalter** (HT-152): `CheckButton` „Direkt bauen" in Touch-Größe.
+  `set_quick_build()` setzt ihn ohne erneutes Signal, damit die zwei
+  Bedienstellen (Leiste und Pause-Menü) sich nicht gegenseitig aufschaukeln;
+  `quick_build_toggled` meldet die Absicht an die `GameUi`, die den
+  `BuildController` setzt **und** die Einstellung ablegt.
 
 ### Gebäude-Panel (HT-66 / HT-67 / HT-68)
 
@@ -1741,10 +1892,39 @@ oder das Kreuz schließen.
 
 Kein Balancing-Anspruch – reine Präsentation der HT-86/HT-87-Werte.
 
+## Einstellungen (HT-153)
+
+Der Spielstand beschreibt **den Staat** und wird von „Neues Spiel" gelöscht; die
+Einstellungen beschreiben **den Spieler** und überleben jeden Neustart. Läge der
+Schnellbau-Schalter im Spielstand, stünde er nach jedem „Neues Spiel" wieder auf
+Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Ablage.
+
+- **`Settings`** (Autoload, `Scripts/Core/Settings.gd`,
+  `class_name SettingsStore`) – flaches, lesbares JSON in
+  `user://settings.json`, atomar geschrieben (Zwischendatei + Rename, wie beim
+  Spielstand). `process_mode = ALWAYS`, damit die Schalter im pausierten
+  Pause-Menü reagieren.
+- Schlüssel als Konstanten statt loser Strings: `KEY_QUICK_BUILD` (HT-152),
+  `KEY_REDUCE_MOTION` (vorbereitet für HT-180, schon von der Freischalt-
+  Überblendung der Bau-Karten respektiert). Später kommen Lautstärke (HT-176) und
+  Haptik (HT-179) dazu – es reicht, sie in `defaults()` einzutragen.
+- API: `get_value` / `get_bool` / `set_value` (schreibt sofort und meldet
+  `changed(key, value)`) / `get_all` / `reset_to_defaults` / `load_settings` /
+  `save`.
+- Reine Helfer (getestet): `defaults()`, `merge_with_defaults(stored)`,
+  `encode` / `decode`. **Erweiterbar ohne Formatbruch:** Gelesenes wird über die
+  Voreinstellungen gelegt – fehlende Schlüssel bekommen ihren Standard,
+  unbekannte (aus einer neueren Version) bleiben erhalten. Eine fehlende oder
+  kaputte Datei ist kein Fehlerfall, sondern schlicht „noch nichts eingestellt".
+- **Eine Quelle der Wahrheit, zwei Bedienstellen:** der Schnellbau-Schalter sitzt
+  in der `PlacementBar` **und** im Pause-Menü. Beide schreiben nach `Settings`;
+  der `BuildController` hängt an `changed` und zieht nach.
+
 ## Spielstand & Pause (HT-E20)
 
-Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, **Jetzt speichern**,
-**Speichern & Beenden** und **Neues Spiel**. Der Spielstand liegt als lesbares
+Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, den
+**Einstellungs-Schaltern** (HT-153: „Direkt bauen", „Reduzierte Bewegung"),
+**Jetzt speichern**, **Speichern & Beenden** und **Neues Spiel**. Der Spielstand liegt als lesbares
 JSON, wird in festem Takt automatisch geschrieben und beim nächsten Start
 automatisch geladen – das Spiel läuft dann echt weiter.
 
@@ -1760,8 +1940,10 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     Ursprungszelle, Ausbaustufe), die gekauften Skill-ids, die
     Leaderboard-Bestwerte, seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
     UTC, Grundlage des Offline-Fortschritts), seit HT-142 die laufenden
-    Forschungsprojekte (id → Fertigstellungs-Zeitpunkt) und seit HT-145 die
-    freigeschalteten Erfolge. Alles Abgeleitete
+    Forschungsprojekte (id → Fertigstellungs-Zeitpunkt), seit HT-145 die
+    freigeschalteten Erfolge und seit HT-193 die **entdeckten Gebäudetypen**
+    (`discovered`, jeder Typ der in diesem Staat schon einmal gebaut wurde).
+    Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
   - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
@@ -1789,8 +1971,14 @@ automatisch geladen – das Spiel läuft dann echt weiter.
       Invariante `population <= housing_capacity`, quartiert die eben geladenen
       Einwohner also aus. Nach dem Aufbau steht der Wohnraum wieder, darum wird
       der gespeicherte Stand ein zweites Mal gesetzt.
+    - `_apply_discovered()` erst **nach** dem Gebäude-Aufbau (HT-193): ein
+      Spielstand ohne das Feld leitet den Zustand aus den bereits stehenden
+      Gebäuden ab – wer ein Haus gebaut hat, bekommt durch das Update keine
+      Silhouette zurück –, und die stehen erst dann.
     - Offline-Ertrag ganz am Ende, weil er die frisch abgeleiteten Raten braucht.
-  - **`new_game()`** (HT-80) – `delete_save()` + `GameState.reset_state()` +
+  - **`new_game()`** (HT-80) – setzt auch die entdeckten Gebäudetypen zurück
+    (über `reset_state()`), die **Einstellungen** aber ausdrücklich nicht:
+    `delete_save()` + `GameState.reset_state()` +
     `_apply_skills([])` (Multiplikatoren zurück auf 1.0) +
     `BuildController.reset_to_new_game()`. Danach ist der Zustand identisch zu
     einem echten Erststart ohne Spielstand.
@@ -2123,6 +2311,31 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   ein Zwei-Finger-Spreizen rückt die Kamera näher, ein Ein-Finger-Drag über den
   Slop wählt nichts aus. Der Boden-Raycast des Taps ist headless nicht prüfbar
   und wird mit Hinweis übersprungen.
+- `Tests/PlacementPreviewTest.gd` – Bau-Vorschau und Platzier-Komfort (Epic
+  HT-E39 / HT-150–HT-154 und HT-193). Zwei Teile:
+  1. reine Helfer: die Einstellungs-Ablage (`defaults`, `merge_with_defaults`
+     inkl. unbekanntem Schlüssel aus einer neueren Version, `encode`/`decode`
+     inkl. kaputter Eingaben), die Zustandsfarben und -symbole der Vorschau
+     (`PlacementGhost.color_for_status` / `icon_for_status`), die
+     Schnellbau-Entscheidung (`BuildController.should_build_immediately` – nur
+     `PLACEMENT_OK` baut), der Nachbarschafts-Satz
+     (`PlacementBar.synergy_text`, positiv wie negativ), die Cache-Schlüssel der
+     3D-Ansicht und der Entdeckt-Zustand im `GameState` (Signal genau einmal je
+     Typ, Wiederherstellen feiert nichts, `reset_state()` leert die Sammlung)
+     sowie im Spielstand (`build_payload` mit `discovered`, Roundtrip,
+     Alt-Spielstand ohne das Feld bleibt lesbar).
+  2. in der echten `World.tscn`: die Vorschau hängt am `BuildController`, die
+     alten Marker gibt es nicht mehr, sie sitzt genau auf der Zielzelle, ist
+     außerhalb des Grids unsichtbar, überlebt einen Kartenwechsel und verschwindet
+     beim Abbrechen; das Rathaus ist von Beginn an entdeckt, der Platzier-Modus
+     allein entdeckt nichts, der erste Bau schaltet Karte und Vorschau frei und
+     ein Abriss nimmt das nicht zurück; die Wirkungs-Vorschau liefert auf einer
+     belegten Zelle nichts und rechnet neben einem Haus exakt den Beitrag der
+     Synergie-Regeln; die Schnellbau-Einstellung erreicht den Controller und
+     verwirft dabei keine Zielzelle.
+  Die 3D-Ansicht selbst ist headless nicht prüfbar (kein Renderer) – geprüft wird,
+  dass die Karten dann sauber auf ihr flaches Icon zurückfallen; das Bild steht
+  als Screenshot unter `Docs/Screenshots/HT-193/`.
 - `Tests/SafeAreaTest.gd` – `SafeAreaContainer` (HT-84, Epic HT-E22): ohne
   Safe-Area-Info liefert `get_insets()` `Vector4i.ZERO` (der Desktop-Fallback,
   auch dieser Testlauf, sowie `null`), ohne zusätzliche Insets bleibt es beim

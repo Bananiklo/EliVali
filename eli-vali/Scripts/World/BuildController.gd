@@ -13,6 +13,18 @@ class_name BuildController
 ## Schritt ist für Touch nötig, wo es kein Hover gibt; nach dem Bauen bleibt der
 ## Modus aktiv, damit sich mehrere Gebäude hintereinander setzen lassen.
 ##
+## Schnellbau (HT-152): wer weiß, was er tut, schaltet die Bestätigung ab – dann
+## baut ein Tipp auf eine gültige Zelle sofort. Auf einer ungültigen Zelle
+## passiert weiterhin nichts außer der Begründung; ein Fehlkauf durch einen
+## danebengegangenen Tipp bleibt unmöglich. Die Einstellung gehört dem Spieler
+## und liegt im `Settings`-Autoload (HT-153), nicht im Spielstand.
+##
+## Statt einer flachen eingefärbten Kachel steht seit HT-150 die **Vorschau** auf
+## der Zelle: das Modell des gewählten Gebäudes in exakt der Größe und Position,
+## die es nach dem Bau hätte. Sie trägt auch den Platzier-Zustand (HT-151) und
+## ersetzt damit die früheren Hover- und Ziel-Markierungen. Die Regeln bleiben
+## hier – die Vorschau (`PlacementGhost`) stellt nur dar, was sie bekommt.
+##
 ## Außerhalb des Platzier-Modus wählt ein Tipp auf ein Gebäude dieses aus
 ## (Gebäude-Panel, HT-66); ein Tipp auf freien Boden hebt die Auswahl auf.
 ##
@@ -24,6 +36,12 @@ signal placement_changed(data: BuildingData)
 
 ## Der Platzier-Zustand hat sich geändert – einer der `PLACEMENT_*`-Schlüssel.
 signal placement_status_changed(status: StringName)
+
+## Die Zielzelle hat gewechselt und damit auch die Wirkung, die ein Bau *hier*
+## hätte (HT-154). Der Aufbau des Dictionarys steht in `empty_impact()`. Feuert
+## bewusst nur bei Zellwechsel, nicht je Frame – die Nachbarschafts-Rechnung
+## soll beim Ziehen nicht spürbar werden.
+signal placement_impact_changed(impact: Dictionary)
 
 ## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
 signal selection_changed(building: Building)
@@ -71,18 +89,12 @@ const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 ## Kamera-Pan – kein Tipp, kein Long-Press.
 @export var tap_slop_px: float = 12.0
 
-## Farben der Kachel-Markierungen. Voreinstellung aus den UI-Tokens (HT-E18),
-## damit Welt und Oberfläche dieselbe Sprache sprechen: grün = frei,
-## rot = belegt, Akzent = gewähltes Ziel, Warnfarbe = ausgewähltes Gebäude.
-@export var color_free: Color = Color(UiTokens.COLOR_POSITIVE, 0.40)
-@export var color_occupied: Color = Color(UiTokens.COLOR_NEGATIVE, 0.40)
-@export var color_target: Color = Color(UiTokens.COLOR_ACCENT, 0.70)
+## Farbe der Auswahl-Markierung um ein gebautes Gebäude. Voreinstellung aus den
+## UI-Tokens (HT-E18), damit Welt und Oberfläche dieselbe Sprache sprechen.
+## Frei/belegt/Ziel trägt seit HT-150/HT-151 die Vorschau selbst.
 @export var color_selection: Color = Color(UiTokens.COLOR_WARNING, 0.85)
 
-# Höhenversatz der Marker über dem Boden gegen Z-Fighting. Ziel- und
-# Auswahlmarkierung liegen minimal höher als das Hover-Highlight.
-const HOVER_LIFT: float = 0.02
-const TARGET_LIFT: float = 0.025
+# Höhenversatz der Auswahl-Markierung über dem Boden gegen Z-Fighting.
 const SELECTION_LIFT: float = 0.03
 
 # Die Auswahl-Markierung ist etwas größer als eine Zelle, damit sie als
@@ -115,10 +127,15 @@ var _target_cell: Vector2i = GridState.INVALID_CELL
 # Änderungen feuert.
 var _last_status: StringName = PLACEMENT_NO_TARGET
 
-var _hover_marker: MeshInstance3D
-var _hover_material: StandardMaterial3D
-var _target_marker: MeshInstance3D
 var _selection_marker: MeshInstance3D
+
+# Vorschau des zu bauenden Gebäudes (HT-150/HT-151). Ersetzt die früheren
+# Hover- und Ziel-Quads: sie zeigt Umriss, Größe und Zustand an einer Stelle.
+var _ghost: PlacementGhost
+
+# Schnellbau (HT-152): ein Tipp auf eine gültige Zelle baut sofort. Kommt aus
+# den Einstellungen (HT-153) und wird dort auch wieder abgelegt.
+var _quick_build: bool = false
 
 # --- Touch-Gesten (HT-83) ------------------------------------------------
 # Der Zeiger ist gerade ein Finger, keine Maus: dann kein Hover-Highlight
@@ -145,6 +162,13 @@ func _ready() -> void:
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 
 	_build_markers()
+
+	# Schnellbau aus den Einstellungen (HT-153): der Schalter gehört dem Spieler
+	# und steht beim Start so, wie er ihn verlassen hat.
+	var settings := get_node_or_null("/root/Settings") as SettingsStore
+	if settings != null:
+		_quick_build = settings.get_bool(SettingsStore.KEY_QUICK_BUILD)
+		settings.changed.connect(_on_setting_changed)
 
 	_long_press_timer = Timer.new()
 	_long_press_timer.one_shot = true
@@ -178,21 +202,14 @@ func _ready() -> void:
 
 
 func _build_markers() -> void:
-	_hover_material = _make_marker_material(color_free)
-	_hover_marker = _make_marker_mesh(_hover_material)
-	_hover_marker.name = "HoverMarker"
-	_hover_marker.visible = false
-	add_child(_hover_marker)
-
-	_target_marker = _make_marker_mesh(_make_marker_material(color_target))
-	_target_marker.name = "TargetMarker"
-	_target_marker.visible = false
-	add_child(_target_marker)
-
 	_selection_marker = _make_marker_mesh(_make_marker_material(color_selection), SELECTION_SIZE)
 	_selection_marker.name = "SelectionMarker"
 	_selection_marker.visible = false
 	add_child(_selection_marker)
+
+	_ghost = PlacementGhost.new()
+	_ghost.name = "PlacementGhost"
+	add_child(_ghost)
 
 
 # --- Rathaus (HT-E17) ------------------------------------------------------
@@ -220,6 +237,12 @@ func _place_initial_town_hall() -> void:
 	if not _grid.occupy_area(origin, TOWN_HALL_SIZE, town_hall):
 		push_warning("BuildController: Rathaus-Bereich %s nicht frei." % origin)
 		town_hall.queue_free()
+		return
+
+	# Das Rathaus steht von Beginn an im Staat - es ist damit auch von Beginn an
+	# entdeckt (HT-193), sonst waere die einzige Silhouette ein Gebaeude, das der
+	# Spieler laengst vor sich sieht.
+	_game_state.discover_building(TOWN_HALL_ID)
 
 
 # --- Spielstand (HT-E20) ---------------------------------------------------
@@ -435,24 +458,32 @@ func get_hover_cell() -> Vector2i:
 
 # --- Hover --------------------------------------------------------------
 
-## Das Hover-Highlight zeigt frei/belegt und ist nur im Platzier-Modus sinnvoll –
-## außerhalb wäre es Rauschen (und auf Touch gibt es ohnehin kein Hover).
+## Ohne gewählte Zielzelle folgt die Vorschau (HT-150) der Maus – sie zeigt schon
+## beim Überfahren, wie groß das Gebäude ist und ob es hier ginge. Außerhalb des
+## Platzier-Modus gibt es nichts vorzuschauen.
 func _update_hover() -> void:
 	# Auf Touch gibt es kein Hover – der Zeiger ist ein Finger, die Maus-Position
-	# steht still. Das Platzier-Overlay (HT-65) trägt dort die Bestätigung.
-	if _pointer_is_touch:
-		_hover_marker.visible = false
+	# steht still. Dort steht die Vorschau erst auf der angetippten Zelle.
+	if _pointer_is_touch or _placement_data == null:
 		return
 
+	var previous: Vector2i = _hover_cell
 	_hover_cell = _cell_at(get_viewport().get_mouse_position())
 
-	if _placement_data == null or _hover_cell == GridState.INVALID_CELL:
-		_hover_marker.visible = false
+	# Eine gewählte Zielzelle hat Vorrang: die Vorschau bleibt dort stehen, wo
+	# gebaut würde, statt unter dem Mauszeiger wegzuwandern.
+	if GridState.is_valid_cell(_target_cell):
 		return
 
-	_hover_marker.visible = true
-	_hover_marker.global_position = GridState.cell_to_world(_hover_cell) + Vector3.UP * HOVER_LIFT
-	_hover_material.albedo_color = color_free if _grid.is_free(_hover_cell) else color_occupied
+	if _hover_cell == GridState.INVALID_CELL:
+		_ghost.hide_ghost()
+		return
+
+	_ghost.set_cell(_hover_cell)
+	# Der Zustand hängt an der Zelle – ohne Ziel heißt das: an der Hover-Zelle.
+	if _hover_cell != previous:
+		_update_placement_status()
+		placement_impact_changed.emit(get_placement_impact())
 
 
 ## Raycast Kamera -> Boden für einen Bildschirmpunkt, Trefferpunkt -> Zelle.
@@ -485,6 +516,12 @@ func _on_primary_click(screen_position: Vector2) -> void:
 
 	if _placement_data != null:
 		set_target_cell(_hover_cell)
+		# Schnellbau (HT-152): eine gültige Zelle wird sofort bebaut. Eine
+		# ungültige bleibt folgenlos – die Vorschau steht rot da und die
+		# Platzier-Leiste sagt, was fehlt. Ein Fehlkauf durch einen
+		# danebengegangenen Tipp bleibt damit unmöglich.
+		if should_build_immediately(_quick_build, get_placement_status()):
+			confirm_placement()
 		return
 
 	if _grid.is_free(_hover_cell):
@@ -512,6 +549,7 @@ func start_placement(data: BuildingData) -> void:
 
 	deselect()
 	_placement_data = data
+	_ghost.set_building(data, _game_state.is_building_discovered(data.id), _footprint_for(data.id))
 	_set_target(GridState.INVALID_CELL)
 	placement_changed.emit(data)
 	_update_placement_status()
@@ -524,7 +562,7 @@ func cancel_placement() -> void:
 		return
 	_placement_data = null
 	_set_target(GridState.INVALID_CELL)
-	_hover_marker.visible = false
+	_ghost.clear()
 	placement_changed.emit(null)
 	_update_placement_status()
 
@@ -552,9 +590,16 @@ func get_target_cell() -> Vector2i:
 ## sie beheben würde: erst eine Zelle, dann die Freischaltung, dann die
 ## Ressourcen.
 func get_placement_status() -> StringName:
-	if _placement_data == null or not GridState.is_valid_cell(_target_cell):
+	return get_status_for_cell(_target_cell)
+
+
+## Derselbe Regelsatz für eine **beliebige** Zelle. Die Vorschau (HT-150) fragt
+## damit schon beim Überfahren, ob es hier ginge – ohne dass ein Hover die
+## gewählte Zielzelle überschreiben müsste.
+func get_status_for_cell(cell: Vector2i) -> StringName:
+	if _placement_data == null or not GridState.is_valid_cell(cell):
 		return PLACEMENT_NO_TARGET
-	if not _grid.is_free(_target_cell):
+	if not _grid.is_free(cell):
 		return PLACEMENT_OCCUPIED
 	if _placement_data.unlock_level > _game_state.state_level:
 		return PLACEMENT_LOCKED
@@ -594,21 +639,147 @@ func confirm_placement() -> bool:
 	# Erst nach erfolgreicher Belegung abbuchen; die Prüfung oben stellt sicher,
 	# dass das Geld reicht.
 	_economy.spend(_placement_data.get_cost())
+
+	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
+	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
+	# späterer Abriss nimmt das nicht zurück.
+	if _game_state.discover_building(_placement_data.id):
+		_ghost.set_building(_placement_data, true, _footprint_for(_placement_data.id))
+
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
 	return true
 
 
+# --- Schnellbau (HT-152) ---------------------------------------------------
+
+## Schaltet den Schnellbau um: ein Tipp auf eine gültige Zelle baut dann sofort.
+##
+## Verwirft bewusst **nichts** – eine schon gewählte Zielzelle bleibt stehen,
+## damit ein Umschalten mitten im Platzieren nicht von vorne anfangen lässt.
+## Die Ablage der Einstellung ist nicht Sache des Controllers: wer umschaltet
+## (Platzier-Leiste, Pause-Menü), schreibt sie in `Settings` – von dort kommt sie
+## über `changed` auch hier wieder an.
+func set_quick_build(enabled: bool) -> void:
+	_quick_build = enabled
+
+
+## Ist der Schnellbau gerade aktiv?
+func is_quick_build() -> bool:
+	return _quick_build
+
+
+## Soll ein Tipp sofort bauen? Nur mit eingeschaltetem Schnellbau UND einem
+## Zustand, der den Bau erlaubt – jeder andere Zustand bleibt folgenlos, damit
+## ein danebengegangener Tipp nichts kostet. Rein und seiteneffektfrei (getestet).
+static func should_build_immediately(quick_build: bool, status: StringName) -> bool:
+	return quick_build and status == PLACEMENT_OK
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == SettingsStore.KEY_QUICK_BUILD:
+		_quick_build = bool(value)
+
+
+# --- Wirkungs-Vorschau (HT-154) --------------------------------------------
+# Die Game-DNA sagt: die Anordnung entscheidet, nicht der kurze Weg. Genau diese
+# Entscheidung konnte der Spieler bisher nicht treffen – er sah die Wirkung einer
+# Position erst, *nachdem* er gebaut hatte. Diese Rechnung beantwortet vorher:
+# was bringt dieses Gebäude an genau dieser Zelle, Nachbarschaft eingerechnet?
+#
+# Sie dupliziert keine Formel: Einkommen kommt aus `EconomyLedger`, die
+# Nachbarschafts-Paare aus dem `SynergyCatalog`, die Kennwerte je Stufe aus der
+# `BuildingData`. Neu ist hier nur, dass all das auf eine **hypothetische**
+# Zelle angewendet wird.
+
+## Aufbau des Wirkungs-Dictionarys – zugleich das Ergebnis, wenn es nichts zu
+## zeigen gibt (kein Platzier-Modus, keine gültige Zelle). `valid` sagt der UI,
+## ob die Zahlen etwas bedeuten; die `synergy_*`-Anteile stehen zusätzlich einzeln
+## da, damit sich der Nachbarschafts-Beitrag als solcher ausweisen lässt.
+static func empty_impact() -> Dictionary:
+	return {
+		"valid": false,
+		"income": 0.0,
+		"synergy_income": 0.0,
+		"jobs": 0,
+		"housing": 0,
+		"happiness": 0.0,
+		"synergy_happiness": 0.0,
+	}
+
+
+## Was das aktive Gebäude an der aktuellen Zelle (Ziel, sonst Hover) einbringt.
+## `income` ist die Minutenrate inklusive Job-Deckung und Synergie-Faktor,
+## `synergy_income` der Anteil daran, den erst die Nachbarschaft dieser Zelle
+## ausmacht (kann negativ sein – Fabrik neben Krankenhaus).
+func get_placement_impact() -> Dictionary:
+	var impact: Dictionary = empty_impact()
+	if _placement_data == null:
+		return impact
+
+	var cell: Vector2i = _target_cell if GridState.is_valid_cell(_target_cell) else _hover_cell
+	if not _grid.is_free(cell):
+		return impact
+
+	var pairs: Array = SynergyCatalog.pairs_for_candidate(_grid, cell, _placement_data.id)
+	var synergy := get_node_or_null("/root/SynergyRegistry") as SynergyCatalog
+	var happiness_bonus: float = 0.0
+	var productivity_bonus: float = 0.0
+	if synergy != null:
+		happiness_bonus = synergy.sum_effect_for_pairs(pairs, &"happiness")
+		productivity_bonus = synergy.sum_effect_for_pairs(pairs, &"productivity")
+
+	# Dasselbe Gebäude einmal ohne und einmal mit dem Synergie-Beitrag *dieser*
+	# Zelle – die Differenz ist der Nachbarschafts-Anteil am Einkommen.
+	var base: float = (
+		EconomyLedger.building_income(_placement_data, _economy.job_coverage)
+		* _economy.income_multiplier
+	)
+	var without: float = base * EconomyLedger.synergy_income_factor(_economy.synergy_productivity_sum)
+	var with_neighbours: float = base * EconomyLedger.synergy_income_factor(
+		_economy.synergy_productivity_sum + productivity_bonus
+	)
+
+	impact["valid"] = true
+	impact["income"] = with_neighbours
+	impact["synergy_income"] = with_neighbours - without
+	impact["jobs"] = _placement_data.get_jobs()
+	impact["housing"] = _placement_data.get_population_capacity()
+	impact["happiness"] = _placement_data.get_happiness()
+	impact["synergy_happiness"] = happiness_bonus
+	return impact
+
+
 func _set_target(cell: Vector2i) -> void:
+	var changed: bool = cell != _target_cell
 	_target_cell = cell
-	var valid: bool = GridState.is_valid_cell(cell)
-	_target_marker.visible = valid
-	if valid:
-		_target_marker.global_position = GridState.cell_to_world(cell) + Vector3.UP * TARGET_LIFT
+	if GridState.is_valid_cell(cell):
+		_ghost.set_cell(cell)
+	elif GridState.is_valid_cell(_hover_cell) and not _pointer_is_touch:
+		# Ziel weg, Maus noch über dem Grid: die Vorschau geht zurück an den
+		# Zeiger, statt für einen Frame zu verschwinden.
+		_ghost.set_cell(_hover_cell)
+	else:
+		# Ohne Maus zieht die Vorschau keinem Zeiger hinterher – nach einem Bau
+		# (oder am Ende des Modus) stünde sie sonst auf der eben belegten Zelle.
+		_ghost.hide_ghost()
+
+	# Die Wirkungs-Vorschau (HT-154) hängt an der Zelle, nicht am Frame: nur ein
+	# echter Zellwechsel stößt die Nachbarschafts-Rechnung an.
+	if changed:
+		placement_impact_changed.emit(get_placement_impact())
 
 
+## Ermittelt den Zustand und verteilt ihn: an die Vorschau in der Welt und – nur
+## bei echter Änderung – als Signal an die Platzier-Leiste.
+##
+## Ohne gewählte Zielzelle zählt die Hover-Zelle: sonst stünde die Vorschau schon
+## unter dem Zeiger, hätte aber noch keine Aussage.
 func _update_placement_status() -> void:
-	var status: StringName = get_placement_status()
+	var cell: Vector2i = _target_cell if GridState.is_valid_cell(_target_cell) else _hover_cell
+	var status: StringName = get_status_for_cell(cell)
+	if _ghost != null:
+		_ghost.set_status(status)
 	if status == _last_status:
 		return
 	_last_status = status

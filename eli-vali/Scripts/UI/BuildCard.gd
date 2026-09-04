@@ -7,24 +7,46 @@ class_name BuildCard
 ## aktive Auswahl und wird über die Theme-Variation `BuildCard` mit einem
 ## Akzent-Rahmen hervorgehoben.
 ##
-## Zwei Zustände über die reine Auswahl hinaus:
+## Statt eines flachen Symbols steht seit HT-193 das **echte Gebäude** auf der
+## Karte: eine kleine 3D-Ansicht des Stufe-1-Modells (`BuildingThumbnail`),
+## einmalig gerendert und danach wie jedes andere Icon behandelt.
+##
+## Drei Zustände über die reine Auswahl hinaus:
 ##  - **gesperrt** (`unlock_level > state_level`): Schloss statt Kosten, Text
 ##    „Ab Staatslevel N", nicht wählbar.
 ##  - **zu teuer**: die Kosten stehen in der Negativ-Farbe. Die Karte bleibt
 ##    wählbar – der Spieler darf ein Gebäude ansehen und dafür sparen.
+##  - **unentdeckt** (HT-193): der Gebäudetyp wurde in diesem Staat noch nie
+##    platziert – die Ansicht ist nur eine schwarze Silhouette. Freigeschaltet
+##    wird sie nicht vom Staatslevel, sondern vom ersten tatsächlichen Bau: „du
+##    darfst" und „du hast" sind zwei verschiedene Dinge. Gesperrt und unentdeckt
+##    können gleichzeitig gelten und sind gleichzeitig lesbar.
 ##
-## Die Karte kennt nur ihre `BuildingData`; ob sie gesperrt oder bezahlbar ist,
-## entscheidet die `BuildMenu`.
+## Die Karte kennt nur ihre `BuildingData`; ob sie gesperrt, bezahlbar oder
+## entdeckt ist, entscheidet die `BuildMenu`.
 
 ## Kantenmaße der Kachel. Breiter als hoch wäre für die Beschriftung besser,
-## aber schmale Karten bringen mehr Gebäude gleichzeitig auf den Schirm.
-const CARD_SIZE: Vector2 = Vector2(104, 104)
+## aber schmale Karten bringen mehr Gebäude gleichzeitig auf den Schirm. Seit der
+## 3D-Ansicht (HT-193) etwas höher – das Modell braucht mehr Fläche als ein
+## 32er-Symbol, sonst ist die Silhouette nicht zu erkennen.
+const CARD_SIZE: Vector2 = Vector2(104, 124)
 
-## Größe des Gebäude-Icons und der kleinen Fuß-Icons (Münze, Schloss).
-const ICON_SIZE: int = 32
+## Kantenlänge der Gebäude-Ansicht und der kleinen Fuß-Icons (Münze, Schloss).
+const ICON_SIZE: int = 56
 const FOOT_ICON_SIZE: int = 14
 
+## Dauer der Überblendung von der Silhouette auf die volle Ansicht (HT-193).
+## Über „reduzierte Bewegung" (HT-180) abschaltbar.
+const REVEAL_SECONDS: float = 0.35
+
+## Deckkraft der Ansicht auf einer gesperrten Karte. Bewusst nur Alpha und keine
+## Einfärbung: eine getönte 3D-Ansicht sähe aus wie ein anderes Gebäude.
+const LOCKED_ALPHA: float = 0.45
+
 var _data: BuildingData = null
+# Gilt der Gebäudetyp als entdeckt (schon einmal gebaut, HT-193)? Entscheidet
+# zwischen Silhouette und voller Ansicht.
+var _discovered: bool = false
 
 var _icon_rect: TextureRect
 var _name_label: Label
@@ -38,19 +60,88 @@ func _ready() -> void:
 
 ## Bestückt die Karte mit einem Gebäudetyp. Darf vor oder nach dem Einhängen in
 ## den Baum aufgerufen werden.
-func setup(data: BuildingData) -> void:
+func setup(data: BuildingData, discovered: bool = true) -> void:
 	_data = data
+	_discovered = discovered
 	_build_ui()
 
+	# Das flache Symbol steht sofort da und wird ersetzt, sobald die 3D-Ansicht
+	# gerendert ist. Ohne diesen Zwischenschritt wäre die Karte im ersten Frame
+	# leer – und in einer Umgebung ohne Renderer (`--headless`) für immer.
 	_icon_rect.texture = data.icon
 	_name_label.text = data.display_name
 	tooltip_text = data.display_name
 	set_locked(false)
+	_refresh_thumbnail()
 
 
 ## Der dargestellte Gebäudetyp (`null`, solange `setup` nicht lief).
 func get_data() -> BuildingData:
 	return _data
+
+
+## Gilt der Gebäudetyp gerade als entdeckt (HT-193)?
+func is_discovered() -> bool:
+	return _discovered
+
+
+## Der erste Bau dieses Typs ist durch: die Karte deckt die volle Ansicht auf.
+## Der Moment wird kurz überblendet, damit die Freischaltung sichtbar ist –
+## außer „reduzierte Bewegung" (HT-180) ist eingeschaltet.
+func reveal() -> void:
+	if _discovered:
+		return
+	_discovered = true
+	_refresh_thumbnail(not _reduce_motion())
+
+
+## Setzt den Entdeckt-Zustand ohne Überblendung (Spielstand geladen, Neustart).
+func set_discovered(discovered: bool) -> void:
+	if discovered == _discovered:
+		return
+	_discovered = discovered
+	_refresh_thumbnail()
+
+
+## Holt die 3D-Ansicht passend zum Entdeckt-Zustand und setzt sie ein. Bereits
+## gerenderte Ansichten kommen aus dem Cache und stehen sofort; sonst wird einmal
+## gerendert. Ohne Renderer (`--headless`, Tests) bleibt das flache Icon stehen.
+func _refresh_thumbnail(animate: bool = false) -> void:
+	if _data == null or _icon_rect == null:
+		return
+
+	var silhouette: bool = not _discovered
+	var cached: Texture2D = BuildingThumbnail.get_cached(_data.id, silhouette)
+	if cached != null:
+		_set_thumbnail(cached, animate)
+		return
+
+	var wanted: BuildingData = _data
+	var rendered: Texture2D = await BuildingThumbnail.render(self, _data, silhouette)
+	# Nach dem Warten kann die Karte längst einen anderen Zustand zeigen.
+	if rendered == null or _data != wanted or silhouette != (not _discovered):
+		return
+	_set_thumbnail(rendered, animate)
+
+
+func _set_thumbnail(texture: Texture2D, animate: bool) -> void:
+	if not animate:
+		_icon_rect.texture = texture
+		return
+
+	# Kurze Überblendung: ausblenden, tauschen, wieder einblenden. Zwei halbe
+	# Schritte statt zweier überlagerter TextureRects – der Wechsel ist kurz
+	# genug, dass das als Überblendung liest.
+	var target_alpha: float = _icon_rect.modulate.a
+	var tween := create_tween()
+	tween.tween_property(_icon_rect, "modulate:a", 0.0, REVEAL_SECONDS * 0.5)
+	tween.tween_callback(func() -> void: _icon_rect.texture = texture)
+	tween.tween_property(_icon_rect, "modulate:a", target_alpha, REVEAL_SECONDS * 0.5)
+
+
+func _reduce_motion() -> bool:
+	var settings := get_node_or_null("/root/Settings") as SettingsStore
+	return settings != null and settings.get_bool(SettingsStore.KEY_REDUCE_MOTION)
 
 
 ## Sperrt die Karte, solange das Staatslevel nicht reicht (HT-E15): Schloss statt
@@ -60,7 +151,10 @@ func set_locked(locked: bool) -> void:
 		return
 
 	disabled = locked
-	_icon_rect.modulate = UiTokens.COLOR_TEXT_MUTED if locked else UiTokens.COLOR_TEXT
+	# Nur die Deckkraft senken: eine 3D-Ansicht verträgt keine Einfärbung, und
+	# eine unentdeckte Karte kann gleichzeitig gesperrt sein – die Silhouette
+	# muss dabei Silhouette bleiben (HT-193).
+	_icon_rect.modulate = Color(1.0, 1.0, 1.0, LOCKED_ALPHA) if locked else Color.WHITE
 	_name_label.add_theme_color_override(
 		"font_color", UiTokens.COLOR_TEXT_MUTED if locked else UiTokens.COLOR_TEXT
 	)

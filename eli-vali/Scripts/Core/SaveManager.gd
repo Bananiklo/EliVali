@@ -15,6 +15,9 @@ class_name SaveLedger
 ##   - die gekauften Skills (ids) und die laufenden Forschungsprojekte
 ##     (HT-142: id -> Fertigstellungs-Zeitpunkt, damit sie auch während der
 ##     Abwesenheit weiterlaufen),
+##   - die entdeckten Gebäudetypen (HT-193): jeder Typ, der in diesem Staat schon
+##     einmal gebaut wurde – Grundlage für die 3D-Ansicht auf der Bau-Karte und
+##     die Vorschau beim Platzieren,
 ##   - die Leaderboard-Bestwerte (HT-86) und die freigeschalteten Erfolge
 ##     (HT-145) – beide überleben bewusst auch `new_game()` und bilden damit den
 ##     „Meta"-Teil des Spielstands,
@@ -129,7 +132,8 @@ func save_game() -> bool:
 		_capture_leaderboard(),
 		Time.get_unix_time_from_system(),
 		_capture_achievements(),
-		_capture_research()
+		_capture_research(),
+		_game_state().get_discovered_buildings()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -191,6 +195,11 @@ func load_game() -> bool:
 
 	if _world != null and _world.has_method("rebuild_from_save"):
 		_world.rebuild_from_save(payload.get("buildings", []))
+
+	# Entdeckte Gebäudetypen (HT-193) erst nach dem Wiederaufbau: ein Spielstand
+	# ohne das Feld leitet den Zustand aus den bereits stehenden Gebäuden ab, und
+	# die stehen erst jetzt.
+	_apply_discovered(payload)
 
 	# Staatslevel zuletzt hart setzen: der Aufbau kann es über die Rathaus-Stufe
 	# nur anheben, ein einmal erreichtes Level bleibt aber erhalten (HT-51).
@@ -393,6 +402,36 @@ func _apply_achievements(ids: Array) -> void:
 		achievements.restore_state(ids)
 
 
+## Stellt die entdeckten Gebäudetypen wieder her (HT-193).
+##
+## Fehlt der Schlüssel (Spielstände vor HT-193), gilt jeder Typ als entdeckt, der
+## bereits im Staat steht – wer ein Haus gebaut hat, soll durch das Update keine
+## Silhouette zurückbekommen. Nur was noch nie gebaut wurde, ist danach noch
+## unentdeckt.
+func _apply_discovered(payload: Dictionary) -> void:
+	if payload.has("discovered"):
+		_game_state().set_discovered_buildings(payload.get("discovered", []))
+		return
+	_game_state().set_discovered_buildings(_discovered_from_world())
+
+
+## Typ-ids aller aktuell im Grid stehenden Gebäude – die Migrationsquelle für
+## Spielstände ohne `discovered`-Feld.
+func _discovered_from_world() -> Array:
+	var ids: Array = []
+	var grid := get_node_or_null("/root/GridManager") as GridState
+	if grid == null:
+		return ids
+	for node in grid.get_all_buildings():
+		var building := node as Building
+		if building == null or building.data == null:
+			continue
+		var id := String(building.data.id)
+		if not id.is_empty() and not ids.has(id):
+			ids.append(id)
+	return ids
+
+
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
 
 ## Baut das Spielstand-Dictionary aus seinen Teilen. `saved_at_unix` ist der
@@ -406,7 +445,8 @@ static func build_payload(
 	leaderboard: Dictionary,
 	saved_at_unix: float,
 	achievements: Array = [],
-	research: Dictionary = {}
+	research: Dictionary = {},
+	discovered: Array = []
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -417,6 +457,7 @@ static func build_payload(
 		"saved_at_unix": saved_at_unix,
 		"achievements": achievements,
 		"research": research,
+		"discovered": discovered,
 	}
 
 
