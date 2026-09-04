@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_test_housing_shortage_malus()
 	_test_compute_happiness()
 	_test_happiness_growth_factor()
+	_test_knowledge_growth_factor()
 
 	if _failures == 0:
 		print("PopulationManagerTest: alle Checks bestanden.")
@@ -266,4 +267,41 @@ func _test_happiness_growth_factor() -> void:
 		PopulationRegister.happiness_growth_factor(30.0) < PopulationRegister.happiness_growth_factor(50.0)
 		and PopulationRegister.happiness_growth_factor(50.0) < PopulationRegister.happiness_growth_factor(90.0),
 		"Faktor steigt monoton mit der Happiness"
+	)
+
+
+## Der Wissens-Faktor auf den Zuzug (HT-89): neutral ohne Wissen, halber Bonus am
+## Halbwertspunkt, monoton steigend und nach oben gesättigt.
+func _test_knowledge_growth_factor() -> void:
+	_check(
+		is_equal_approx(PopulationRegister.knowledge_growth_factor(0.0), 1.0),
+		"kein Wissen -> Faktor 1.0 (neutral)"
+	)
+	_check(
+		is_equal_approx(PopulationRegister.knowledge_growth_factor(-50.0), 1.0),
+		"negatives Wissen -> Faktor 1.0 (Wissen bremst nie)"
+	)
+
+	var half_bonus: float = 1.0 + (PopulationRegister.KNOWLEDGE_GROWTH_FACTOR_MAX - 1.0) * 0.5
+	_check(
+		is_equal_approx(
+			PopulationRegister.knowledge_growth_factor(PopulationRegister.KNOWLEDGE_GROWTH_HALF_POINT),
+			half_bonus
+		),
+		"am Halbwertspunkt -> exakt der halbe Bonus"
+	)
+
+	_check(
+		PopulationRegister.knowledge_growth_factor(50.0) > 1.0,
+		"etwas Wissen -> Faktor ueber 1 (schnellerer Zuzug)"
+	)
+	_check(
+		PopulationRegister.knowledge_growth_factor(50.0)
+		< PopulationRegister.knowledge_growth_factor(500.0),
+		"Faktor steigt monoton mit dem Wissen"
+	)
+	_check(
+		PopulationRegister.knowledge_growth_factor(1_000_000.0)
+		< PopulationRegister.KNOWLEDGE_GROWTH_FACTOR_MAX,
+		"sehr viel Wissen -> Faktor bleibt unter der Obergrenze (saettigt)"
 	)

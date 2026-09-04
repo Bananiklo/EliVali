@@ -20,6 +20,9 @@ class_name PopulationRegister
 ##    Wohnraummangel-Malus und ist ihr einziger Schreiber. Die Happiness moduliert zusätzlich die Zuzugsrate
 ##    (`happiness_growth_factor()`), bis hin zur Stagnation bei sehr niedrigen
 ##    Werten. Damit greift die Kette Gebäude → Happiness → Bevölkerung → Steuern.
+##  - Wissens-Modulator (HT-89): der Wissensstand hebt die Zuzugsrate zusätzlich
+##    über `knowledge_growth_factor()` – sättigend und nie bremsend. Damit
+##    schließt sich die Kette Bevölkerung → Wissen → Bevölkerung.
 ##  - Dieser Manager ist der einzige Schreiber von `GameManager.population`
 ##    (und `GameManager.happiness`) außerhalb von Debug-Werkzeugen und hält
 ##    damit die Invariante `population <= housing_capacity`.
@@ -38,9 +41,9 @@ const GROWTH_TICK_INTERVAL_SECONDS: float = 1.0
 const SECONDS_PER_MINUTE: float = 60.0
 
 ## Grund-Zuzug in Einwohnern pro Minute, solange Wohnraum frei ist. Zentraler
-## Balancing-Wert und Andockpunkt für spätere Modifikatoren (Zufriedenheit
-## HT-E9, Wissen HT-E11) – diese greifen über `get_growth_rate_per_minute()` an,
-## nicht am Tick selbst.
+## Balancing-Wert und Andockpunkt für die Modifikatoren (Zufriedenheit HT-E9,
+## Wissen HT-89) – diese greifen über `get_growth_rate_per_minute()` an, nicht
+## am Tick selbst.
 const BASE_GROWTH_PER_MINUTE: float = 6.0
 
 ## Steuer-Modifikator auf die Zuzugsrate (HT-E8): der Zielkonflikt Geld gegen
@@ -83,6 +86,21 @@ const HOUSING_SHORTAGE_MAX_MALUS: float = 15.0
 const HAPPINESS_GROWTH_REFERENCE: float = 70.0
 const HAPPINESS_STAGNATION_THRESHOLD: float = 20.0
 const HAPPINESS_GROWTH_FACTOR_MAX: float = 1.5
+
+# --- Wissens-Modulator (HT-89) ----------------------------------------------
+# Ein gebildeter Staat ist attraktiv: der angesammelte Wissensstand hebt den
+# Zuzug. Bewusst eine sanft sättigende Kurve statt einer Geraden, damit später
+# Tausende Wissenspunkte den Zuzug nicht ins Absurde treiben – der Bonus läuft
+# gegen eine harte Obergrenze. Wissen bremst nie, der Faktor bleibt >= 1.0.
+# Beide Zahlen sind Platzhalter und hier gebündelt fürs Balancing.
+
+## Wissensstand, bei dem die Hälfte des Maximalbonus erreicht ist. Größer =
+## später einsetzender Bonus.
+const KNOWLEDGE_GROWTH_HALF_POINT: float = 200.0
+
+## Obergrenze des Wissens-Faktors (1.0 = kein Bonus). Wird nur asymptotisch
+## angenähert, nie exakt erreicht.
+const KNOWLEDGE_GROWTH_FACTOR_MAX: float = 1.5
 
 # --- Arbeitskräfte (HT-E10) -----------------------------------------------
 # Ein fester Anteil der Bevölkerung zählt als Arbeitskräfte. Bewusst als
@@ -150,6 +168,11 @@ var _building_happiness_sum: float = 0.0
 # nur bei Bau/Abriss neu abgeleitet, nicht bei jedem Tick.
 var _synergy_happiness_sum: float = 0.0
 
+# Zuletzt gemeldete Zuzugsrate, damit `_broadcast_growth_rate()` nur echte
+# Änderungen feuert. Start bewusst negativ (eine Rate ist nie < 0), damit die
+# erste Meldung in jedem Fall durchgeht.
+var _last_growth_rate: float = -1.0
+
 var _growth_timer: Timer
 
 
@@ -170,6 +193,8 @@ func _ready() -> void:
 	_game_state.happiness_changed.connect(_on_happiness_changed)
 	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 	_game_state.population_changed.connect(_on_population_changed)
+	# Und der Wissensstand moduliert den Zuzug zusätzlich (HT-89).
+	_game_state.knowledge_changed.connect(_on_knowledge_changed)
 	_recompute_happiness()
 
 	# Arbeitskräfte hängen allein an der Bevölkerung (HT-E10).
@@ -186,14 +211,16 @@ func _ready() -> void:
 # --- Zuzugsrate --------------------------------------------------------------
 
 ## Aktuelle Zuzugsrate in Einwohnern pro Minute: Grundrate mal Steuer-Faktor
-## (HT-E8) mal Zufriedenheits-Faktor (HT-E9). Modifikatoren greifen hier an,
-## nicht am Tick selbst. Der Tick liest den Wert bei jedem Schritt frisch, daher
-## wirken Steuersatz- und Zufriedenheits-Änderungen sofort.
+## (HT-E8) mal Zufriedenheits-Faktor (HT-E9) mal Wissens-Faktor (HT-89).
+## Modifikatoren greifen hier an, nicht am Tick selbst. Der Tick liest den Wert
+## bei jedem Schritt frisch, daher wirken Steuersatz-, Zufriedenheits- und
+## Wissens-Änderungen sofort.
 func get_growth_rate_per_minute() -> float:
 	return (
 		BASE_GROWTH_PER_MINUTE
 		* tax_growth_factor(_game_state.tax_rate)
 		* happiness_growth_factor(_game_state.happiness)
+		* knowledge_growth_factor(_game_state.knowledge)
 		* growth_multiplier
 	)
 
@@ -214,6 +241,12 @@ func _on_happiness_changed(_value: float) -> void:
 	_broadcast_growth_rate()
 
 
+## Wissen hebt den Zuzug (HT-89). Der Wissens-Tick ändert den Stand jede Sekunde,
+## deshalb meldet `_broadcast_growth_rate()` nur echte Änderungen weiter.
+func _on_knowledge_changed(_value: float) -> void:
+	_broadcast_growth_rate()
+
+
 func _on_tax_rate_changed(_value: float) -> void:
 	# Steuersatz senkt die Zufriedenheit (Malus) und bremst zusätzlich direkt
 	# den Zuzug (HT-E8) – beide Wege hier anstoßen.
@@ -228,9 +261,17 @@ func _on_population_changed(_value: int) -> void:
 	_recompute_workforce()
 
 
-## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9).
+## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9). Nur echte
+## Änderungen gehen raus (Muster wie `housing_capacity_changed`): seit dem
+## Wissens-Modulator (HT-89) hängt die Rate am sekündlich steigenden Wissen und
+## würde sonst bei jedem Wissens-Tick feuern, auch wenn der Bonus längst
+## gesättigt ist.
 func _broadcast_growth_rate() -> void:
-	growth_rate_per_minute_changed.emit(get_growth_rate_per_minute())
+	var rate: float = get_growth_rate_per_minute()
+	if is_equal_approx(rate, _last_growth_rate):
+		return
+	_last_growth_rate = rate
+	growth_rate_per_minute_changed.emit(rate)
 
 
 # --- Wohnkapazität ---------------------------------------------------------
@@ -446,3 +487,23 @@ static func happiness_growth_factor(happiness: float) -> float:
 	var high_span: float = GameState.MAX_HAPPINESS - HAPPINESS_GROWTH_REFERENCE
 	var t: float = clampf((happiness - HAPPINESS_GROWTH_REFERENCE) / high_span, 0.0, 1.0)
 	return lerpf(1.0, HAPPINESS_GROWTH_FACTOR_MAX, t)
+
+
+# --- Reiner Helfer: Wissens-Modulator (HT-89) --------------------------------
+
+## Multiplikator auf die Zuzugsrate abhängig vom Wissensstand (HT-89): ein
+## gebildeter Staat zieht Zuzug an. Sanft sättigende Kurve über den Anteil
+## `knowledge / (knowledge + KNOWLEDGE_GROWTH_HALF_POINT)`, der von 0 nach 1
+## läuft; der Faktor geht damit von 1.0 gegen `KNOWLEDGE_GROWTH_FACTOR_MAX` und
+## überschreitet ihn nie.
+##  - kein oder negatives Wissen -> 1.0 (Wissen bremst nie)
+##  - `KNOWLEDGE_GROWTH_HALF_POINT` Wissen -> exakt der halbe Bonus
+static func knowledge_growth_factor(knowledge: float) -> float:
+	if knowledge <= 0.0:
+		return 1.0
+	# Ein Halbwertspunkt <= 0 wäre eine kaputte Konfiguration: dann gilt sofort
+	# der volle Bonus, statt durch null zu teilen.
+	if KNOWLEDGE_GROWTH_HALF_POINT <= 0.0:
+		return KNOWLEDGE_GROWTH_FACTOR_MAX
+	var t: float = knowledge / (knowledge + KNOWLEDGE_GROWTH_HALF_POINT)
+	return lerpf(1.0, KNOWLEDGE_GROWTH_FACTOR_MAX, t)
