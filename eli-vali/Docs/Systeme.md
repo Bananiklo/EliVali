@@ -471,11 +471,11 @@ periodische Gutschrift.
   `GridManager.occupy()` per `spend()` abgebucht. Die Abriss-Erstattung
   (`refund_ratio`) läuft über `EconomyManager.earn()`.
 - **`Toast`** (Autoload, `Scenes/UI/Toast.tscn` + `Scripts/UI/Toast.gd`,
-  `class_name ToastLayer`) – generische, kurzlebige Hinweis-Meldung unten mittig
-  (`show_message(text)`, sichtbar `DISPLAY_SECONDS = 2.5` s). Genutzt für den
+  `class_name ToastLayer`) – generische, kurzlebige Hinweis-Meldung oben mittig
+  (`show_message(text)`, sichtbar `DISPLAY_SECONDS = 3` s). Genutzt für den
   fehlgeschlagenen Kauf; steht jedem System für Spieler-Feedback offen. Aussehen,
-  Stapelung und die Aufstiegs-Variante: siehe „Meldungen (HT-71)" unter
-  „Spiel-UI".
+  Stapelung und die Ereignis-Variante: siehe „Benachrichtigungs-Zentrum (HT-71)"
+  unter „Spiel-UI".
 
 Kein Balancing: `income` der Test-Gebäude sind grobe Platzhalter (Büro 12,
 Fabrik 30). Bevölkerung/Zufriedenheit modulieren das Einkommen noch nicht – das
@@ -1293,22 +1293,43 @@ Platzhalter in den `.tres`.
 
 ### UI-Kit: Design-Tokens, Theme & Komponenten (HT-E18 / HT-59–HT-61)
 
-Das Fundament der Spieler-UI (Epic HT-E18). Style-Guide: dunkel, wenige
-abgestimmte Farben, viel Freiraum, klare Hierarchie, einheitliche
-Radien/Abstände, keine Emojis, Touch-Größen. Der ausführliche Style-Guide steht
-im Ticket HT-E18.
+Das Fundament der Spieler-UI (Epic HT-E18).
+
+**Style-Guide seit dem UI-Rework: iOS-Look.** Keine Menübänder, keine Kästen um
+Kästen – die Bedienelemente schweben **einzeln** über der Welt. Was sie trägt,
+ist eine milchige, dunkle Glasfläche mit Haarlinie und weichem Schatten; darauf
+steht weißer Text in der **System-Schrift des Geräts** (iOS/macOS: SF Pro,
+Windows: Segoe UI, Android: Roboto). Deckende Flächen gibt es nur noch für
+Sheets und Modals, also für das, was den Blick bewusst auf sich zieht. Farbe
+kommt nur dort vor, wo sie eine Aussage hat (Akzent, Warnung, Fehler), Bewegung
+nur als kurzes Ein-/Ausblenden. Weiterhin gilt: viel Freiraum, klare Hierarchie,
+einheitliche Radien/Abstände, keine Emojis, Touch-Größen.
 
 - **`Scripts/UI/UiTokens.gd`** (`class_name UiTokens`, HT-59) – die **einzige
   Quelle der Wahrheit** für das UI-Aussehen. Reine Konstanten (nie
   instanziiert): fünf Kernfarben (`COLOR_BG`, `COLOR_SURFACE`,
   `COLOR_SURFACE_ALT`, `COLOR_TEXT`, `COLOR_TEXT_MUTED`), ein `COLOR_ACCENT`
   (+ `_PRESSED` / `COLOR_ON_ACCENT`) für die jeweils primäre Aktion, dazu
-  `COLOR_POSITIVE/NEGATIVE/WARNING` und `COLOR_BORDER`. Weiter: die Spacing-Skala
-  `SPACE_XS…XXL` (4/8/12/16/24/32), `RADIUS_SM/MD/LG/PILL`, die Font-Größen
-  `FONT_SM/MD/LG/XL`, `TOUCH_MIN = 48` (Mindest-Kantenlänge interaktiver Flächen)
-  und `ANIM_FAST/MED`. Statische Helfer `core_palette()` / `spacing_scale()` nur
-  für Tests. Code-gebautes UI (DebugOverlay, BuildMenu, künftiges HUD) liest
-  diese Konstanten direkt.
+  `COLOR_POSITIVE/NEGATIVE/WARNING` und `COLOR_BORDER`. Die Werte folgen der
+  dunklen iOS-Systempalette (fast schwarze Flächen, reinweißer Text, Grün/Rot/
+  Orange als Status).
+  - **Glas** – `COLOR_GLASS` / `COLOR_GLASS_STRONG` (durchscheinende Fläche für
+    alles Schwebende), `COLOR_HAIRLINE` (die Kante, die sie vom Hintergrund
+    abhebt) sowie `COLOR_SHADOW` / `SHADOW_SIZE` / `SHADOW_OFFSET`. Der
+    Schatten **ersetzt das frühere Menüband**: die Elemente heben sich davon ab,
+    ohne dass eine Leiste sie zusammenfassen müsste.
+  - **Schrift** – `FONT_FAMILY` (Kandidatenliste der System-Schriften),
+    `FONT_WEIGHT_REGULAR/SEMIBOLD` und der Helfer `system_font(weight)`, den
+    sowohl der Theme-Generator als auch code-gebautes UI benutzen. Der Wechsel
+    zwischen den beiden Schnitten trägt die Hierarchie – nicht Farbe, nicht
+    Großbuchstaben.
+  - Weiter: die Spacing-Skala `SPACE_XS…XXL` (4/8/12/16/24/32),
+    `RADIUS_SM/MD/LG/XL/PILL` (8/14/22/30/voll – deutlich runder als vorher, auf
+    dem Handy weist die runde Ecke ein Element als antippbar aus), die
+    Font-Größen `FONT_SM/MD/LG/XL` (15/17/24/34), `TOUCH_MIN = 48` und
+    `ANIM_FAST/MED`. Statische Helfer `core_palette()` / `spacing_scale()` nur
+    für Tests. Code-gebautes UI (HUD, BuildMenu, Panels) liest diese Konstanten
+    direkt.
 - **`Tools/BuildTheme.gd`** (`SceneTree`-Skript, HT-59) – erzeugt das Theme
   **aus** den `UiTokens` und speichert es nach `Data/UI/MainTheme.tres`. Das
   Theme wird also nicht von Hand gepflegt; nach einer Token-Änderung
@@ -1316,21 +1337,29 @@ im Ticket HT-E18.
   `.tscn`-Szenen (über das Theme) und Code (über die Konstanten) übereinstimmen.
 - **`Data/UI/MainTheme.tres`** (HT-59) – generiertes Default-Theme, in
   `project.godot` als `gui/theme/custom` gesetzt und damit projektweit aktiv
-  (auch für die bestehenden Provisorien `DebugOverlay` / `SkillTree` /
-  `BuildMenu`). Definiert `Panel`/`PanelContainer`, `Label`, `Button` (vier
-  Zustände, leerer Fokus, Icon-Farbe folgt der Schrift), `HSeparator`/
-  `VSeparator`, schlanke Scrollbars sowie die Typ-Variationen:
-  - Buttons: `PrimaryButton` (gefüllte Akzentfläche, höchstens einer je
-    sichtbarem Bereich), `SecondaryButton` (nur Umriss), `DangerButton`
-    (Negativ-Fläche, nur als zweiter Schritt einer Bestätigung), `IconButton`
-    (quadratisch), `BuildCard` (Gebäude-Kachel, gedrückt = Akzent-Rahmen),
-    `SegmentButton` (eine Stufe im Segmented Control).
-  - Flächen: `StatChip` (erhöhte Kachel), `HudPanel` (schwebende Leiste,
-    leicht durchscheinend), `SheetPanel` (Panel/Dialogfläche), `CardPanel`
-    (Karte innerhalb eines Panels), `OverlayBackdrop` (abdunkelnde Fläche
-    hinter einem Modal).
+  (auch für `DebugOverlay` / `SkillTree` / `BuildMenu`). Definiert
+  `Panel`/`PanelContainer`, `Label`, `Button` (vier Zustände, leerer Fokus,
+  Icon-Farbe folgt der Schrift), `ProgressBar`, `HSeparator`/`VSeparator`,
+  schlanke Scrollbars sowie die Typ-Variationen. Zwei Bausteine erzeugen sie:
+  `_glass()` für alles Schwebende (durchscheinend, Haarlinie, Schatten) und
+  `_flat()` für deckende Flächen.
+  - Buttons: `PrimaryButton` (gefüllte Akzentfläche mit Schatten, höchstens
+    einer je sichtbarem Bereich), `SecondaryButton` (getönte Fläche – die
+    zweite Wahl, nicht mehr ein nackter Umriss), `DangerButton` (Negativ-Fläche,
+    nur als **Bestätigung**), `DangerTextButton` (roter Text auf ruhiger Fläche
+    für den **Einstieg** in eine zerstörende Aktion), `IconButton` (runder
+    Glas-Knopf wie im iOS-Kontrollzentrum), `BuildCard` (schwebende Glas-Kachel,
+    gedrückt = Akzent-Rahmen), `SegmentButton` (eine Stufe im Segmented
+    Control – ohne eigenen Rahmen, sie läuft in der `SegmentTrack`-Schiene).
+  - Flächen: `StatChip` (Glas-Pille für eine Kennzahl), `HudPanel` (schwebende
+    Glas-Pille), `GlassPanel` (dieselbe Fläche mit eckigeren Ecken, für
+    mehrzeilig Schwebendes: Benachrichtigungen, Kontextmenü), `SheetPanel`
+    (Dialogfläche – die einzige deckende Fläche der Spiel-UI), `CardPanel`
+    (Karte innerhalb eines Sheets), `SegmentTrack` (die vertiefte Schiene eines
+    Segmented Control), `OverlayBackdrop` (abdunkelnde Fläche hinter einem
+    Modal).
   - Schrift: `MutedLabel`, `TitleLabel`, `ValueLabel` (große Kennzahl),
-    `AccentLabel`.
+    `AccentLabel`. Titel, Zahlen und Buttons stehen im halbfetten Schnitt.
 - **`Assets/Icons/*.svg`** (HT-61, erweitert in HT-64/69/70/88) – 24 monochrome
   Line-Icons, einheitlich 24×24 und im selben Strichstil. Weiß gezeichnet und
   damit über die Theme-Icon-Farbe bzw. `modulate` einfärbbar:
@@ -1400,9 +1429,9 @@ die Safe-Area des Geräts zusätzlich verlangt (Notch, Kamera-Ausschnitt,
 abgerundete Ecken). `UiBuild.screen_margin()` baut seither diesen Container
 statt eines einfachen `MarginContainer` – HUD, Bau-Leiste, Platzier-Leiste,
 Gebäude-Panel und Skill-Tree bekommen ihn dadurch automatisch, ohne selbst
-etwas zu wissen. `Toast` hat keinen `MarginContainer` (seine Stapel hängen an
-festen Offsets) und zieht `SafeAreaContainer.get_insets()` stattdessen direkt
-in `_apply_safe_area()` heran.
+etwas zu wissen. `Toast` hat keinen `MarginContainer` (seine Karte hängt an
+einem festen Offset) und zieht `SafeAreaContainer.get_insets()` stattdessen
+direkt in `_apply_safe_area()` heran.
 
 - `DisplayServer.get_display_safe_area()` liefert echte Daten nur auf Android
   und iOS; auf jeder anderen Plattform (auch Desktop) fällt die Engine auf
@@ -1485,11 +1514,16 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
 ### Ressourcen-HUD & Raten (HT-62 / HT-63)
 
 - **`Scenes/UI/Hud.tscn`** + **`Scripts/UI/Hud.gd`** (`class_name GameHud`) –
-  Kopfleiste. Links groß und kontrastreich die Kernressourcen **Geld** und
+  Kopfzeile. Links groß und kontrastreich die Kernressourcen **Geld** und
   **Bevölkerung** (`pop / cap`), rechts klein und gedämpft **Staatslevel**,
   **Wissen**, **Zufriedenheit** und **Staatskapazität** (`used / max`), darunter
-  die Einstiege in Steuer-Panel und Skill-Tree (Signale `tax_pressed` /
-  `skills_pressed`). Alle Kacheln sind `KitStatChip`s.
+  die Einstiege in Steuer-Panel, Skill-Tree, Bestenliste und Erfolge (Signale
+  `tax_pressed` / `skills_pressed` / `leaderboard_pressed` /
+  `achievements_pressed`). Alle Kacheln sind `KitStatChip`s.
+  - Seit dem UI-Rework steht **kein Balken** mehr hinter den Werten: jede
+    Kennzahl ist eine eigene schwebende Glas-Pille, jede Aktion ein runder
+    Glas-Knopf. Der Blick auf den Staat bleibt frei, und die Kopfzeile wirkt wie
+    die Statusleiste einer App statt wie eine Werkzeugleiste.
   - Farbe wird nur für echte Zustandsaussagen eingesetzt: Zufriedenheit unter
     `HAPPINESS_STAGNATION_THRESHOLD` negativ, unter `HAPPINESS_GROWTH_REFERENCE`
     Warnung; Staatskapazität ab `CAPACITY_WARN_RATIO` (90 %) Warnung, voll
@@ -1519,7 +1553,12 @@ Ihr wichtigster Job ist der untere Bildschirmrand – dort liegen drei Zustände
   Theme-Variation). Zwei weitere Zustände: **gesperrt** (`set_locked`, Schloss +
   „Ab Level N", nicht wählbar) und **zu teuer** (`set_affordable`, Kosten in der
   Negativ-Farbe – die Karte bleibt wählbar, man darf für ein Gebäude sparen).
-- **`BuildMenu`** – waagerecht scrollbare Kartenreihe in einem `HudPanel`.
+- **`BuildMenu`** – waagerecht scrollbare Kartenreihe **ohne umschließendes
+  Menüband** (UI-Rework): die Karten schweben einzeln über der Welt, dazwischen
+  sieht man den Staat. Ein durchgehender Balken hat auf dem Handy das untere
+  Viertel des Bildes gekostet, ohne etwas zu sagen. Der Kartenabstand ist
+  bewusst `SPACE_MD` – enger gesetzt lesen sich die Kacheln trotz einzelner
+  Flächen wieder wie eine Leiste.
   `allow_unpress` auf der `ButtonGroup`: ein zweiter Tipp auf die aktive Karte
   hebt die Auswahl auf, deshalb trägt `building_selected` auch `null`.
   `clear_selection()` setzt die Karten zurück, ohne das Signal zu feuern (sonst
@@ -1571,7 +1610,10 @@ sich bei der Auswahl eines Gebäudes (`BuildController.selection_changed`).
 
 **`Scenes/UI/TaxPanel.tscn`** + **`Scripts/UI/TaxPanel.gd`** – Modal mit
 abdunkelnder Fläche (Tipp daneben schließt). Ein Segmented Control über
-`GameState.TAX_RATE_STEPS` setzt den Satz, darunter stehen die beiden Wirkungen:
+`GameState.TAX_RATE_STEPS` setzt den Satz: die Stufen laufen seit dem UI-Rework
+in einer vertieften `SegmentTrack`-Schiene wie auf dem Handy – die Schiene fasst
+sie zusammen, die gewählte Stufe ist die helle Pille darin, kein Kasten je Stufe.
+Darunter stehen die beiden Wirkungen:
 aktuelle Steuereinnahmen pro Minute und der Zuzugs-Faktor
 (`PopulationRegister.tax_growth_factor`) als „×1.15 (Bonus)" / „×0.55 (Bremse)".
 Damit ist der Zielkonflikt aus HT-E8 sichtbar, statt nur in den
@@ -1612,23 +1654,48 @@ Der Kauf läuft über `SkillManager.purchase(id)`; die Karten zeichnen sich bei
 neu – und für den Fortschrittsbalken zusätzlich in einem langsamen Timer-Takt,
 solange wirklich ein Projekt läuft (eine laufende Zeit feuert kein Signal).
 
-### Meldungen (HT-71)
+### Benachrichtigungs-Zentrum (HT-71)
 
-**`Toast`** (Autoload) bekam den neuen Look und zwei Formen:
+**`Toast`** (Autoload, `class_name ToastLayer`) – **eine** Karte am oberen
+Bildschirmrand, mittig zwischen den beiden HUD-Ecken.
 
-- **Meldung** (`show_message`) – schmale Pille unten mittig über der Bau-Leiste.
-  Mehrere Meldungen **stapeln** sich nach oben (`MAX_MESSAGES = 3`, die älteste
-  weicht) statt sich zu überschreiben wie im Provisorium aus HT-E6.
-- **Ereignis** – größere Karte oben mittig mit Akzent-Rahmen und
-  `LEVEL_UP_SECONDS = 4` s Standzeit. Es steht immer nur **eine**; zwei
-  gleichzeitig wären keine Ereignisse mehr. Drei Anlässe teilen sich dieselbe
-  Karte (`_show_event`):
+Der frühere Aufbau (Stapel aus bis zu drei Pillen unten mittig plus eine zweite
+Ereignis-Karte oben) hat mitten im Bild gestanden. Zusammen mit den
+Bestwert-Meldungen – Geld und Einwohner steigen ja ständig, also war fast jeder
+Tick ein neuer Rekord – lagen dauerhaft drei Meldungen über dem Staat. Das
+Modell dahinter ist jetzt das eines Handy-Sperrbildschirms:
+
+- Es ist immer nur **eine Haupt-Benachrichtigung** zu sehen: die neueste.
+- Ältere verschwinden nicht, sie stapeln sich dahinter (`MAX_ENTRIES = 5`, die
+  älteste fällt heraus). Wie viele es sind, sagt die Zähler-Pille rechts („+2").
+- Zeigt der Spieler auf die Karte (**Hover**) oder tippt sie an (**Touch**,
+  `set_expanded`), klappt sie auf und listet alle gehaltenen Meldungen im
+  Klartext – Icon, Titel, Wert.
+- Ohne Nachschub blendet die Karte nach ihrer Standzeit aus und **vergisst**
+  ihren Inhalt; der Verlauf ist der Stapel des Augenblicks, kein Archiv. Solange
+  der Zeiger auf ihr steht oder sie aufgeklappt ist, bleibt sie stehen – eine
+  **angetippte** Karte klappt nach `PINNED_SECONDS = 8` s von selbst wieder zu,
+  sonst bliebe sie auf dem Handy (wo es kein „Zeiger weg" gibt) für immer im
+  Bild.
+
+Zwei Gewichtungen teilen sich dieselbe Fläche:
+
+- **Meldung** – `show_message(text)` (Hinweis ohne Icon, Bau-Regeln,
+  Speichern-Rückmeldung) und `show_notice(icon, titel, zusatz)` (Hinweis mit
+  Icon und Wert, z. B. ein neuer Bestwert). Standzeit `DISPLAY_SECONDS = 3` s.
+- **Ereignis** – Akzent-Rahmen, Akzent-Icon, `EVENT_SECONDS = 5` s:
   - `show_level_up(level, name)` – Staatslevel-Aufstieg (HT-E15).
   - `show_achievement(name, reward)` – freigeschalteter Erfolg (HT-146).
   - `show_research_done(name, effect)` – fertiges Forschungsprojekt (HT-142).
 
-Animiert wird nur die Deckkraft (ein-/ausblenden). Die Ebene ist 100: über der
-Spiel-UI, unter dem DebugOverlay.
+Animiert werden nur Deckkraft und ein kurzer Weg von oben. Die Ebene ist 100:
+über der Spiel-UI, unter dem DebugOverlay. `process_mode = ALWAYS`, damit
+Meldungen auch im pausierten Spiel noch ein- und ausblenden (das Pause-Menü
+meldet dort sein Speichern); die Standzeit läuft deshalb über
+`Time.get_ticks_msec()` statt über `delta`.
+
+Für Tests und Debug: `get_message_count()`, `get_main_title()`, `get_titles()`,
+`is_expanded()` / `set_expanded()`.
 
 ### Leaderboard-UI (HT-88, Epic HT-E23)
 
@@ -1644,10 +1711,28 @@ oder das Kreuz schließen.
   `LeaderboardLedger` bleibt UI-frei.
 - Reagiert auf `LeaderboardLedger.new_record`: die betroffene Zeile blitzt kurz
   in der Akzentfarbe auf (`_flash`, dieselbe sparsame Animationsdauer wie das
-  Toast-Ein-/Ausblenden) **und** ein Toast (HT-71) meldet den neuen Bestwert –
-  beides auch, während das Panel geschlossen ist, damit ein Rekord nicht
-  unbemerkt bleibt. Kein Vollbild-Ereignis wie ein Staatslevel-Aufstieg, nur
-  dezentes Feedback.
+  Ein-/Ausblenden der Benachrichtigungen) – auch, während das Panel geschlossen
+  ist.
+- **Gemeldet** (HT-71) wird aber längst nicht jeder Rekord. Geld, Einwohner und
+  Wissen steigen im Normalbetrieb ununterbrochen, also ist praktisch jeder Tick
+  ein neuer Bestwert; vor dem UI-Rework stand deshalb dauerhaft eine
+  Benachrichtigung im Bild. Drei Regeln bremsen das:
+  - Eine Meldung gibt es nur beim Erreichen einer neuen **Meldestufe**
+    (`LeaderboardLedger.milestone_tier()` / `is_reportable()`, Reihe
+    1–2–5 × 10^n: …, 100, 200, 500, 1000, …). Aus „jeder Tick" wird damit eine
+    Handvoll Meldungen je Größenordnung.
+  - Das **Staatslevel** meldet sich gar nicht (`REPORTED_CATEGORIES`) – sein
+    Aufstieg ist schon ein eigenes Ereignis (`Toast.show_level_up`, HT-E15).
+  - Beim Start gilt der bereits erreichte Bestwert als gemeldet: der Spieler
+    soll erfahren, dass er sich **verbessert** hat, nicht, dass er dort schon
+    stand. Das Vorbelegen ist aufgeschoben (`call_deferred`, gleiches Muster wie
+    der Offline-Bericht in der `GameUi`) – die gespeicherten Bestwerte und der
+    Offline-Ertrag stehen erst fest, wenn der `BuildController` den Spielstand
+    geladen hat; bis dahin meldet sich nichts.
+
+  Die Meldestufen sind reine Helfer im `LeaderboardLedger` (seiteneffektfrei,
+  in `LeaderboardTest` geprüft); ob und wie gemeldet wird, entscheidet das Panel
+  – der Ledger bleibt UI-frei.
 - Neuer Icon `leaderboard.svg` (Pokal, HT-61-Stil): im Panel-Header, in der
   Overall-Zeile und auf dem neuen HUD-Button.
 - Erreichbar über einen dritten Button im HUD (`Hud.leaderboard_pressed`, HT-62)
@@ -1971,11 +2056,12 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   „Ausgeschlossen durch: …" und der Balken eines laufenden Projekts), das
   Leaderboard-Panel (Zeile
   je Kategorie zeigt aktuellen Wert und Bestwert, ein neuer Bestwert meldet
-  sich per Toast, HT-88), den Offline-Bericht (bleibt unter der Schwelle und
+  sich per Benachrichtigung, HT-88), den Offline-Bericht (bleibt unter der Schwelle und
   ohne Ertrag still, zeigt oberhalb Dauer und alle drei Zuwächse, „Weiter"
   schließt, HT-94), das Erfolge-Panel (Fortschritt einer offenen Zeile,
   anonyme Darstellung des versteckten Erfolgs, Freischalt-Pfad mit Zähler,
-  Zeile und Toast, HT-146), die Toast-Stapelung und dass HUD, Bau-Leiste,
+  Zeile und Toast, HT-146), das Benachrichtigungs-Zentrum (eine Haupt-Meldung,
+  Stapel dahinter, aufgeklappte Liste) und dass HUD, Bau-Leiste,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`
@@ -2002,7 +2088,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/LeaderboardTest.gd` – die reinen Leaderboard-Helfer (HT-86/HT-87,
   Epic HT-E23): `is_new_record` (höherer Wert = Rekord, Gleichstand/niedrigerer
   Wert nicht), `updated_best` (steigt auf den höheren Wert, fällt nie unter den
-  Bestwert) und `overall_score` (gewichtete Summe, fehlende Gewichte zählen als
+  Bestwert), die Meldestufen `milestone_tier` / `is_reportable` (Reihe
+  1–2–5 × 10^n, ein Schritt innerhalb derselben Stufe meldet sich nicht) und
+  `overall_score` (gewichtete Summe, fehlende Gewichte zählen als
   0, ein Staatslevel-Punkt wiegt in `DEFAULT_WEIGHTS` mehr als 100 Geld). Die
   signal-gebundene Verdrahtung und die Persistenz prüft `SaveRoundTripTest.gd`
   an der echten `World.tscn`.
@@ -2020,9 +2108,13 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße
-  und alle Komponenten-Variationen mit passendem `base_type`), der sichtbare
+  und alle Komponenten-Variationen mit passendem `base_type`, Balken-Styleboxen,
+  gesetzte Default-Schrift), der sichtbare
   Vorrang des `PrimaryButton` vor dem `SecondaryButton` (deckendere Fläche,
-  Akzentfarbe), die Instanziierbarkeit jeder Kit-Szene inkl. Touch-Mindesthöhe
+  Akzentfarbe), dass alles Schwebende auf Glas steht (`StatChip`, `HudPanel`,
+  `GlassPanel`, `IconButton`, `BuildCard`: durchscheinend **und** mit Schatten)
+  und das `SheetPanel` als Gegenprobe deckend bleibt, die Instanziierbarkeit
+  jeder Kit-Szene inkl. Touch-Mindesthöhe
   der Buttons, `KitStatChip.set_value` / `icon_texture` und die Vollzähligkeit
   plus Ladbarkeit des Icon-Satzes.
 - `Tests/TouchInputTest.gd` – Touch-Steuerung (HT-E21 / HT-81–HT-83): die reinen
