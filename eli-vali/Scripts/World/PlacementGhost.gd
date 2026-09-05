@@ -78,7 +78,7 @@ static func color_for_status(status: StringName) -> Color:
 			return UiTokens.COLOR_ACCENT
 		BuildController.PLACEMENT_OCCUPIED, BuildController.PLACEMENT_LOCKED, 		BuildController.PLACEMENT_BUILT, BuildController.PLACEMENT_LOCKED_LAND:
 			return UiTokens.COLOR_NEGATIVE
-		BuildController.PLACEMENT_NO_MONEY, BuildController.PLACEMENT_NO_CAPACITY:
+		BuildController.PLACEMENT_NO_MONEY, BuildController.PLACEMENT_NO_CAPACITY, 		BuildController.PLACEMENT_NO_BUILDER:
 			return UiTokens.COLOR_WARNING
 		_:
 			return UiTokens.COLOR_TEXT_MUTED
@@ -100,6 +100,8 @@ static func icon_for_status(status: StringName) -> StringName:
 		BuildController.PLACEMENT_BUILT:
 			# Kein Schloss: es fehlt nichts, es ist schon da (HT-129).
 			return &"check"
+		BuildController.PLACEMENT_NO_BUILDER:
+			return &"builder"
 		_:
 			return &""
 

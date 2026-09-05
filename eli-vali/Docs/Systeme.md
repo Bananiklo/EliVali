@@ -893,6 +893,114 @@ Kein Balancing-Anspruch: `touch_pan_sensitivity`, `touch_zoom_sensitivity`,
 `long_press_seconds` (0,45 s) und `tap_slop_px` (12 px) sind Platzhalter als
 `@export`.
 
+### Bauzeit & Bauarbeiter (HT-E33)
+
+Bis hierher war Fortschritt sofort: platzieren, bezahlen, fertig. Die einzige
+Grenze war Geld – wer genug hatte, stellte einen halben Staat in zehn Sekunden
+hin, und die Anordnung war die einzige Entscheidung, die noch etwas kostete.
+Seit HT-E33 hat **jeder** Bauschritt eine Dauer, und es gibt nur drei
+Bauarbeiter. Damit wird aus „was kann ich mir leisten?" ein „was zuerst?".
+
+**Die Kurve** steht in `Scripts/Buildings/BuildTimes.gd` und **nur** dort – eine
+Regel statt einer Zahl je `.tres` (gleiches Muster wie die Kostenkurve des
+Skill-Baums, HT-166):
+
+| Schritt | Dauer |
+| --- | --- |
+| Platzieren (Stufe 1) | 30 s |
+| Ausbau auf Stufe 2 | 1 min |
+| Ausbau auf Stufe 3 | 3 min |
+| Ausbau auf Stufe 4 | 5 min |
+| Ausbau auf Stufe 5 | 10 min |
+| Ausbau auf Stufe 6 und höher | 10 min |
+
+Stufen über der Tabelle behalten den letzten Eintrag – das Rathaus geht bis
+Stufe 10 (HT-E29), ohne dass die Liste jede Stufe einzeln nennen müsste. Die
+einzige Ausnahme sind die Großprojekte: sie tragen ihre Bauzeit selbst
+(`WonderData.build_time_minutes`, 10–20 min), weil sie als Fern-Ziel bewusst in
+einer anderen Größenordnung liegen. Welche der beiden Quellen gilt, entscheidet
+`BuildTimes.seconds_for()` – auch dafür gibt es damit genau eine Stelle.
+
+**Die Uhr gehört dem Gebäude.** `Building.begin_construction(ends_at,
+next_level)` merkt sich den **absoluten** Fertigstellungs-Zeitpunkt (Unix-Zeit),
+zählt im Sekundentakt herunter und schließt sich selbst ab. Genau deshalb läuft
+ein Bau weiter, während das Spiel geschlossen ist: beim Laden ist er schlicht
+fällig, und der Offline-Fortschritt (HT-92) muss nichts nachrechnen. Kein
+Manager führt eine zweite Liste laufender Bauten – auch der `WonderManager`
+nicht mehr, der seine Bauzeit vorher selbst hielt.
+
+**Neubau und Ausbau sehen verschieden aus, weil sie verschiedene Dinge sind:**
+
+- **Neubau** (`is_new_build()`): das Gebäude **wächst aus dem Boden**. Es steht
+  von Anfang an in seiner fertigen Gestalt da, aber versenkt, und kommt über die
+  Bauzeit heraus (`_update_construction_rise()`); der Boden verdeckt sauber, was
+  noch fehlt. Der Fortschritt ist damit das Gebäude selbst – es braucht keine
+  zweite Fläche, die dasselbe noch einmal sagt. Die Bewegung läuft weich mit (ein
+  Frame-Aufruf je Baustelle, und mehr als drei kann es nie geben), darüber die
+  Restzeit in weißer Systemschrift mit dunkler Kontur (dieselben `UiTokens` wie
+  die Oberfläche, damit Welt und UI dieselbe Sprache sprechen) – auf der Höhe,
+  auf der das Dach am Ende stehen wird, damit sie nicht mitwandert. Das Gebäude
+  liefert **nichts** –
+  kein Einkommen, keine Arbeitsplätze, keinen Wohnraum, kein Wissen, keine
+  Zufriedenheit, keine Nachbarschafts-Synergie, und es zählt in keiner
+  Gebäude-Bedingung (Staatslevel, Erfolge, Aufträge, Wonder-Freischaltung).
+- **Ausbau**: das Modell der aktuellen Stufe bleibt stehen, darüber nur die
+  Restzeit – kein Auftauchen, denn das Gebäude ist schon da; den
+  Fortschrittsbalken trägt das Gebäude-Panel. Es liefert weiter seine **bisherige** Stufe; die
+  neuen Werte springen erst am Ende an. Bezahlt ist trotzdem sofort.
+
+Die Trennlinie zieht `Building.is_operational()`, abgefragt über
+`GridState.get_active_buildings()` – „was steht hier?" (Zellen, Abriss,
+Staatskapazität) und „was bringt der Staat ein?" sind seitdem zwei
+verschiedene Listen. Die **Staatskapazität** hängt bewusst an der ersten:
+verbraucht wird ab dem ersten Tag, geliefert erst, wenn der Versorgungsbau
+steht. Sonst ließe sich das Kapazitätslimit umgehen, indem man alles
+gleichzeitig anfängt.
+
+**Zeitraffer.** Die Bauzeit hängt an der **Echtzeit**-Uhr und wäre damit als
+Einzige im Spiel immun gegen einen Zeitraffer – alle Ticks (Einkommen, Zuzug,
+Wissen) laufen über Timer und damit über die skalierte Zeit, ein Bau liefe stur
+weiter. `ConstructionManager._process()` gleicht das aus und **misst** die
+Geschwindigkeit dafür, statt sie zu glauben: `delta` ist die skalierte
+Frame-Zeit, `Time.get_ticks_usec()` die echte, ihr Verhältnis der tatsächliche
+Faktor. Das gilt unabhängig davon, wer ihn gesetzt hat (`Engine.time_scale`, der
+Zeitraffer im Godot-Spielfenster, ein Debug-Werkzeug) – ein Blick allein auf
+`Engine.time_scale` hatte den Editor-Zeitraffer nicht mitbekommen. Die Differenz
+beider Zeiten (`time_scale_bonus()`, rein/getestet) zieht jeden laufenden Bau um
+genau so viel vor; bei halber Geschwindigkeit ist sie negativ und schiebt ihn
+nach hinten. Ein Totband von 5 % hält das Rauschen geglätteter Frame-Zeiten
+draußen, damit sich bei normaler Geschwindigkeit nichts aufsummiert.
+
+**Drei Bauarbeiter** (`BuildTimes.BUILDER_COUNT`) begrenzen, wie viel
+gleichzeitig laufen darf – Neubau wie Ausbau, jeder Schritt bindet einen. Der
+`ConstructionManager` (Autoload, `class_name ConstructionLedger`) führt dafür
+**keine eigene Liste**: er zählt die Gebäude im Grid, an denen gerade gebaut
+wird. Sein Stand kann dadurch nie von der Welt abweichen, es gibt nichts zu
+speichern und nichts, was nach einem Absturz mitten im Bau hängen bliebe
+(gleiches Muster wie die Neuableitung der Kennwerte in den Fach-Managern).
+
+- **`BuildController`** – neuer Platzier-Zustand `PLACEMENT_NO_BUILDER` („Alle
+  Bauarbeiter sind beschäftigt"), geprüft **nach** Geld und Kapazität: er
+  erledigt sich am schnellsten von selbst und soll die anderen Gründe nicht
+  verdecken. `upgrade_selected()` weist außerdem einen zweiten Schritt am selben
+  Gebäude ab – sonst ließe sich eine ganze Ausbaureihe in einer Sekunde
+  bezahlen. Abriss und Fertigstellung geben den Bauarbeiter zurück.
+- **HUD** – eine kleine Pille „frei / gesamt" neben Staatslevel, Wissen,
+  Zufriedenheit und Staatskapazität (`Assets/Icons/builder.svg`), mit Warnfarbe
+  bei null. Ohne sie wäre die Bau-Sperre eine Überraschung statt einer
+  Planungsgröße.
+- **Gebäude-Panel** – direkt unter der Stufe eine eigene Bau-Zeile: was gerade
+  passiert („Wird gebaut" / „Ausbau auf Stufe 3"), die Restzeit in der
+  Akzentfarbe und ein Fortschrittsbalken. Sie erscheint nur, solange wirklich
+  gebaut wird; der Ausbau-Button sagt derweil „Im Bau" statt eines Preises, den
+  man gerade nicht zahlen kann. Ein Sekunden-Takt hält die Restzeit lebendig,
+  solange das Panel offen ist – sonst stünde sie bei leerer Kasse still.
+- **Spielstand** – ein laufender Schritt steht im Gebäude-Eintrag (`ends_at`,
+  bei einem Ausbau zusätzlich `pending_level`). Ein fertiges Gebäude schreibt
+  keines der beiden Felder, ein Alt-Spielstand ohne sie gilt als „steht".
+
+- **`project.godot`** – Autoload `ConstructionManager` (nach `LandStageManager`).
+
 ### Großprojekte / Wonders (HT-E33)
 
 Einzigartige Großbauten mit Bauzeit und staatsweiter Wirkung: das Fern-Ziel, auf
@@ -3633,6 +3741,24 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Die 3D-Ansicht selbst ist headless nicht prüfbar (kein Renderer) – geprüft wird,
   dass die Karten dann sauber auf ihr flaches Icon zurückfallen; das Bild steht
   als Screenshot unter `Docs/Screenshots/HT-193/`.
+- `Tests/ConstructionTest.gd` – Bauzeit und Bauarbeiter (HT-E33). Zwei Teile:
+  die reinen Helfer ohne Szene (die ganze Kurve `BuildTimes.seconds_for_level`
+  von 30 s bis 10 min inkl. Klemmung über Stufe 6 und unter Stufe 1, die
+  Wonder-Ausnahme in `seconds_for`, `completion_time` mit und ohne Dauer, die
+  Bauarbeiter-Zahl sowie die Spielstand-Felder eines laufenden Schritts –
+  fertiges Gebäude schreibt nichts, Neubau schreibt `ends_at`, Ausbau zusätzlich
+  `pending_level`, kaputte und alte Einträge gelten als „steht") und die echte
+  `World.tscn`: ein gesetztes Haus ist eine Baustelle, liefert **nichts** und
+  fehlt in `get_active_buildings()`, belegt seine Zellen aber; drei Häuser binden
+  alle drei Bauarbeiter und ein vierter Bau prallt mit `PLACEMENT_NO_BUILDER` ab
+  (auch gegen ein direktes `confirm_placement()`); die Fertigstellung bringt
+  Wohnraum **und** den Bauarbeiter zurück; ein Ausbau ist sofort bezahlt, hebt
+  die Stufe aber erst am Ende, lässt das Gebäude währenddessen weiter liefern und
+  verträgt keinen zweiten Schritt daneben, und der Zeitraffer-Ausgleich zieht
+  seine Restzeit vor; zuletzt übersteht ein laufender Bau den Spielstand mit
+  seiner Restzeit. Dazu die reine Zeitraffer-Rechnung
+  (`ConstructionLedger.time_scale_bonus`: neutral bei 1×, 15 von 16 Sekunden
+  geschenkt bei 16×, negativ bei halber Geschwindigkeit, 0 bei Stillstand).
 - `Tests/WonderTest.gd` – Großprojekte (Epic HT-E33 / HT-129–HT-132). Zwei
   Teile: die reinen Helfer ohne Szene (`WonderData.remaining_seconds` /
   `is_complete` inkl. „nie gestartet zählt nicht als fertig", `build_seconds`

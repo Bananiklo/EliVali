@@ -63,6 +63,9 @@ var _level_chip: KitStatChip
 var _knowledge_chip: KitStatChip
 var _happiness_chip: KitStatChip
 var _capacity_chip: KitStatChip
+var _builder_chip: KitStatChip
+
+var _construction: ConstructionLedger
 
 # Platzhalter rechts neben der Sekundär-Spalte. Seine Breite ist der Rand, den
 # die Baukatalog-Schublade gerade belegt (HT-196).
@@ -173,7 +176,15 @@ func _build_right_column() -> VBoxContainer:
 	_happiness_chip.name = "HappinessChip"
 	_capacity_chip = UiBuild.chip(&"state_capacity", "0 / 0")
 	_capacity_chip.name = "CapacityChip"
-	for chip in [_level_chip, _knowledge_chip, _happiness_chip, _capacity_chip]:
+	# Bauarbeiter (HT-E33): klein neben den anderen Werten, weil er dieselbe Art
+	# Auskunft gibt – „wie viel geht gerade noch?". Ohne ihn wäre die Bau-Sperre
+	# eine Überraschung statt einer Planungsgröße.
+	_builder_chip = UiBuild.chip(&"builder", "0 / 0")
+	_builder_chip.name = "BuilderChip"
+	_builder_chip.tooltip_text = "Freie Bauarbeiter"
+	for chip in [
+		_level_chip, _knowledge_chip, _happiness_chip, _capacity_chip, _builder_chip
+	]:
 		row.add_child(chip)
 
 	var actions := UiBuild.hbox(UiTokens.SPACE_SM)
@@ -228,6 +239,10 @@ func _connect_signals() -> void:
 	_game_state.state_capacity_max_changed.connect(_on_state_capacity_changed)
 	_population.housing_capacity_changed.connect(_on_housing_capacity_changed)
 
+	_construction = get_node_or_null("/root/ConstructionManager") as ConstructionLedger
+	if _construction != null:
+		_construction.builders_changed.connect(_on_builders_changed)
+
 
 ## Liest jeden angezeigten Wert einmal frisch aus den Managern. Wird beim Start
 ## gebraucht, weil das HUD sich erst nach der ersten Berechnung verbindet.
@@ -238,6 +253,8 @@ func refresh() -> void:
 	_on_happiness_changed(_game_state.happiness)
 	_on_state_level_changed(_game_state.state_level)
 	_on_state_capacity_changed(0)
+	if _construction != null:
+		_on_builders_changed(_construction.free_builders(), _construction.total_builders())
 
 
 # --- Werte -----------------------------------------------------------------
@@ -303,6 +320,17 @@ func _compact(value: float) -> String:
 ## Das Staatslevel bleibt bewusst beim String-Eingang: es springt um genau eine
 ## Stufe, und ein Tick von 4 auf 5 wäre keine Bewegung, sondern ein Zucken. Den
 ## Moment trägt die Zelebrierung (HT-149), nicht die Pille.
+## Freie Bauarbeiter als „frei / gesamt" (HT-E33). Keiner mehr frei heißt: es
+## lässt sich gerade nichts anfangen – dieselbe Warnfarbe wie bei voller
+## Staatskapazität, denn es ist dieselbe Aussage.
+func _on_builders_changed(free: int, total: int) -> void:
+	_builder_chip.set_value(UiFormat.ratio(free, total))
+	if free <= 0:
+		_builder_chip.set_value_color(UiTokens.COLOR_WARNING)
+	else:
+		_builder_chip.clear_value_color()
+
+
 func _on_state_level_changed(value: int) -> void:
 	_level_chip.set_value(str(value))
 

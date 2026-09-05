@@ -44,6 +44,7 @@ var _economy: EconomyLedger
 var _skills: SkillLedger
 var _save: SaveLedger
 var _wonders: WonderLedger
+var _construction: ConstructionLedger
 var _stages: LandStageLedger
 var _leaderboard: LeaderboardLedger
 var _achievements: AchievementLedger
@@ -79,6 +80,7 @@ func _initialize() -> void:
 	_skills = root.get_node("SkillManager") as SkillLedger
 	_save = root.get_node("SaveManager") as SaveLedger
 	_wonders = root.get_node("WonderManager") as WonderLedger
+	_construction = root.get_node("ConstructionManager") as ConstructionLedger
 	_stages = root.get_node("LandStageManager") as LandStageLedger
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 	_achievements = root.get_node("AchievementManager") as AchievementLedger
@@ -201,32 +203,25 @@ func _setup_and_save() -> void:
 	_controller.set_target_cell(HOUSE_B)
 	_check(_controller.confirm_placement(), "zweites Haus gebaut")
 	_controller.cancel_placement()
+	# Seit HT-E33 hat jeder Bauschritt eine Bauzeit; im Test wird sie auf Zuruf
+	# abgeschlossen, statt sie abzuwarten. Ohne das laege hier eine Baustelle,
+	# die weder ausbaubar ist noch Kennwerte liefert.
+	_construction.finish_all()
 
 	# Ein Haus eine Stufe ausbauen – der Level muss den Spielstand überleben.
 	_controller.select_building_at(HOUSE_A)
 	_check(_controller.upgrade_selected(), "erstes Haus ausgebaut")
+	_construction.finish_all()
 	_controller.deselect()
 
-	# Ein Großprojekt in Bau (HT-132). Staatslevel 2 von Hand: das Wonder ist ab
-	# dort freigeschaltet, und die reguläre Stufe käme erst über Einwohner, auf
-	# die dieser Test nicht warten kann.
-	_game_state.state_level = 2
-	var library := _registry.get_data(WONDER_ID)
-	_check(library != null, "Grossprojekt '%s' im Katalog" % WONDER_ID)
-	if library != null:
-		_controller.start_placement(library)
-		_controller.set_target_cell(WONDER_CELL)
-		_check(_controller.confirm_placement(), "Grossprojekt platziert")
-		_controller.cancel_placement()
-		_wonder_remaining_before = _wonders.remaining_seconds(WONDER_ID)
-		_check(_wonder_remaining_before > 0.0, "das Grossprojekt ist im Bau")
-
 	# Das Rathaus so weit ausbauen, dass das Staatsgebiet waechst (Epic HT-E29) –
-	# und die neue Flaeche gleich bebauen.
+	# und die neue Flaeche gleich bebauen. Je Schritt einmal fertigstellen: an
+	# einem Gebäude laeuft immer nur ein Bau.
 	_check(not _grid.is_active_cell(GROWN_HOUSE_CELL), "die neue Flaeche ist anfangs gesperrt")
 	_controller.select_building_at(TOWN_HALL_CELL)
 	for step in GROWN_TOWN_HALL_LEVEL - 1:
 		_check(_controller.upgrade_selected(), "Rathaus auf Stufe %d ausgebaut" % (step + 2))
+		_construction.finish_all()
 	_controller.deselect()
 
 	_check(
@@ -238,6 +233,22 @@ func _setup_and_save() -> void:
 	_controller.set_target_cell(GROWN_HOUSE_CELL)
 	_check(_controller.confirm_placement(), "Haus auf dem neuen Bauland gebaut")
 	_controller.cancel_placement()
+	_construction.finish_all()
+
+	# Ein Großprojekt **im Bau** (HT-132) – bewusst als Letztes, damit es die
+	# Fertigstellung oben nicht mitnimmt: sein laufender Bauschritt ist genau
+	# das, was der Spielstand hier beweisen soll. Staatslevel 2 von Hand, weil
+	# die reguläre Stufe erst über Einwohner käme.
+	_game_state.state_level = 2
+	var library := _registry.get_data(WONDER_ID)
+	_check(library != null, "Grossprojekt '%s' im Katalog" % WONDER_ID)
+	if library != null:
+		_controller.start_placement(library)
+		_controller.set_target_cell(WONDER_CELL)
+		_check(_controller.confirm_placement(), "Grossprojekt platziert")
+		_controller.cancel_placement()
+		_wonder_remaining_before = _wonders.remaining_seconds(WONDER_ID)
+		_check(_wonder_remaining_before > 0.0, "das Grossprojekt ist im Bau")
 
 	# Skill direkt als gekauft setzen (die Kauf-API braucht Wissen; hier zählt
 	# nur, dass der Effekt-Multiplikator den Round-Trip übersteht).
@@ -280,8 +291,14 @@ func _perturb_and_load() -> void:
 	_check(_grid.get_all_buildings().size() == 4, "nach der Stoerung stehen nur noch 4 Gebaeude")
 	_check(not _skills.is_purchased(SKILL_ID), "nach der Stoerung ist der Skill weg")
 
+	# Der Ledger merkt sich seit HT-E33 nur noch, welche Großprojekte **fertig**
+	# sind – die laufende Bauzeit gehört dem Gebäude. Gestört wird darum genau
+	# das: nach dem Laden muss beides wieder stimmen.
 	_wonders.reset()
-	_check(not _wonders.is_placed(WONDER_ID), "nach der Stoerung laeuft kein Grossprojekt mehr")
+	_check(
+		not _wonders.is_completed(WONDER_ID),
+		"nach der Stoerung gilt kein Grossprojekt als fertig"
+	)
 
 	# Das Staatsgebiet zurueck auf die Startflaeche (HT-116): so wie es in einem
 	# frischen Prozess waere, der den Spielstand noch nicht gelesen hat.

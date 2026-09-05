@@ -597,8 +597,39 @@ static func decode_payload(text: String) -> Dictionary:
 
 
 ## Ein Gebäude-Eintrag für den Spielstand.
-static func building_entry(id: StringName, origin: Vector2i, level: int) -> Dictionary:
-	return {"id": String(id), "cell": [origin.x, origin.y], "level": level}
+static func building_entry(
+	id: StringName,
+	origin: Vector2i,
+	level: int,
+	construction_ends_at: float = 0.0,
+	pending_level: int = 0
+) -> Dictionary:
+	var entry: Dictionary = {"id": String(id), "cell": [origin.x, origin.y], "level": level}
+	# Nur ein wirklich laufender Bauschritt (HT-E33) schreibt etwas dazu: der
+	# Normalfall ist ein fertiges Gebäude, und der Spielstand soll lesbar bleiben.
+	if construction_ends_at > 0.0:
+		entry["ends_at"] = construction_ends_at
+		if pending_level > 0:
+			entry["pending_level"] = pending_level
+	return entry
+
+
+## Fertigstellungs-Zeitpunkt eines Gebäude-Eintrags als Unix-Zeit (HT-E33);
+## 0.0, wenn das Gebäude fertig ist – so lesen ältere Spielstände sich weiter
+## als „steht".
+static func entry_construction_ends_at(entry: Dictionary) -> float:
+	var raw: Variant = entry.get("ends_at", 0.0)
+	if raw is float or raw is int:
+		return maxf(float(raw), 0.0)
+	if raw is String:
+		return float(raw) if (raw as String).is_valid_float() else 0.0
+	return 0.0
+
+
+## Stufe, auf die ein laufender Bauschritt führt (0 = Neubau bzw. kein Bau).
+static func entry_pending_level(entry: Dictionary) -> int:
+	var raw: Variant = entry.get("pending_level", 0)
+	return maxi(int(raw), 0) if (raw is float or raw is int) else 0
 
 
 ## Formatversion eines Spielstands, 1 wenn das Feld fehlt oder kaputt ist.

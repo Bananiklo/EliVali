@@ -24,9 +24,6 @@ class_name WonderLedger
 ## `BuildController` (und über ihn der Spielstand); dieser Ledger weiß nur, dass
 ## es steht und wie weit es ist.
 
-## Ein Bau wurde gestartet (Baustelle steht).
-signal wonder_started(id: StringName)
-
 ## Ein Bau ist fertig – die Modifikatoren gelten ab jetzt (HT-130). Der
 ## `BuildController` tauscht daraufhin die Baustelle gegen das fertige Modell.
 signal wonder_completed(id: StringName)
@@ -35,18 +32,14 @@ signal wonder_completed(id: StringName)
 ## `SkillLedger.effect_changed`) – die Fach-Manager leiten daraufhin neu ab.
 signal effect_changed(effect_type: StringName)
 
-## Takt der Fertigstellungs-Prüfung. Wie bei den Forschungsprojekten reicht eine
-## Sekunde: die Restzeit steht in Minuten am Gebäude, niemand sieht den Takt.
-const TICK_SECONDS: float = 1.0
-
-## Spielstand-Schlüssel: laufende Bauten (id -> Fertigstellungs-Zeitpunkt).
-const SAVE_RUNNING: String = "running"
-
-## Spielstand-Schlüssel: fertige Wonders (Liste der ids).
+## Spielstand-Schlüssel der fertigen Wonders (Liste der ids).
 const SAVE_COMPLETED: String = "completed"
 
-# Laufende Bauten: id (StringName) -> Fertigstellungs-Zeitpunkt als Unix-Zeit.
-var _running: Dictionary = {}
+## Spielstand-Schlüssel laufender Bauten aus der Zeit, als dieser Ledger die
+## Bauzeit selbst führte. Seit HT-E33 steht sie beim Gebäude (und damit in
+## dessen Spielstand-Eintrag); ein alter Spielstand wird beim Laden großzügig
+## behandelt – siehe `restore_state()`.
+const SAVE_RUNNING_LEGACY: String = "running"
 
 # Fertige Wonders: id (StringName) -> true.
 var _completed: Dictionary = {}
@@ -54,20 +47,9 @@ var _completed: Dictionary = {}
 # Die aktiven Modifikatoren dieser Quelle (siehe `EffectTotals`).
 var _effects: EffectTotals = EffectTotals.new()
 
-var _tick_timer: Timer
-
 # True, solange ein Spielstand eingespielt wird: ein wiederhergestellter Bau ist
 # kein Ereignis für den Spieler (gleiches Muster wie `AchievementLedger`).
 var _restoring: bool = false
-
-
-func _ready() -> void:
-	_tick_timer = Timer.new()
-	_tick_timer.name = "WonderTick"
-	_tick_timer.wait_time = TICK_SECONDS
-	_tick_timer.autostart = true
-	add_child(_tick_timer)
-	_tick_timer.timeout.connect(_on_tick)
 
 
 # --- Katalog ----------------------------------------------------------------
@@ -115,13 +97,18 @@ func unlock_progress(id: StringName) -> float:
 
 ## Steht dieses Wonder schon im Staat (im Bau **oder** fertig)? Die Antwort auf
 ## die Einzigartigkeit: ein zweites gibt es nicht.
+##
+## Gefragt wird das Grid und nicht eine eigene Liste: seit HT-E33 hat **jedes**
+## Gebäude eine Bauzeit, und die führt das Gebäude selbst. Dieser Ledger merkt
+## sich darum nur noch, was er als Einziger weiß – welche Wonders fertig sind.
 func is_placed(id: StringName) -> bool:
-	return _running.has(id) or _completed.has(id)
+	return _completed.has(id) or _building_of(id) != null
 
 
 ## Wird dieses Wonder gerade gebaut?
 func is_building(id: StringName) -> bool:
-	return _running.has(id)
+	var building := _building_of(id)
+	return building != null and building.is_under_construction()
 
 
 ## Ist dieses Wonder fertig (und seine Wirkung damit aktiv)?
@@ -129,73 +116,35 @@ func is_completed(id: StringName) -> bool:
 	return _completed.has(id)
 
 
-## Fertigstellungs-Zeitpunkt eines laufenden Baus als Unix-Zeit; 0.0, wenn
-## nichts läuft. Der `BuildController` gibt ihn an die Baustelle weiter, damit
-## sie ihre Restzeit selbst herunterzählen kann.
-func completion_time(id: StringName) -> float:
-	return float(_running.get(id, 0.0))
-
-
-## Restzeit eines laufenden Baus in Sekunden (0, wenn nichts läuft).
+## Restzeit des laufenden Baus in Sekunden (0, wenn nichts läuft).
 func remaining_seconds(id: StringName) -> float:
-	if not _running.has(id):
-		return 0.0
-	return WonderData.remaining_seconds(
-		float(_running[id]), Time.get_unix_time_from_system()
-	)
+	var building := _building_of(id)
+	return building.construction_remaining_seconds() if building != null else 0.0
 
 
-## Baufortschritt eines laufenden Baus (0..1). Fertige Wonders liefern 1.0,
-## nicht begonnene 0.0.
+## Baufortschritt des laufenden Baus (0..1). Fertige Wonders liefern 1.0, nicht
+## begonnene 0.0.
 func progress(id: StringName) -> float:
 	if _completed.has(id):
 		return 1.0
-	var data := get_data(id)
-	if data == null or not _running.has(id):
-		return 0.0
-	return SkillLedger.progress_from_remaining(remaining_seconds(id), data.build_seconds())
+	var building := _building_of(id)
+	return building.construction_progress() if building != null else 0.0
+
+
+## Das gebaute Wonder dieser id in der Welt, oder `null`. Es gibt höchstens
+## eines (`WonderData.unique`), darum ist die erste Fundstelle die richtige.
+func _building_of(id: StringName) -> Building:
+	var grid := get_node_or_null("/root/GridManager") as GridState
+	if grid == null:
+		return null
+	for node in grid.get_all_buildings():
+		var building := node as Building
+		if building != null and building.data != null and building.data.id == id:
+			return building
+	return null
 
 
 # --- Bauen ------------------------------------------------------------------
-
-## Startet den Bau eines Wonders: merkt sich den Fertigstellungs-Zeitpunkt und
-## meldet den Start. Ein Wonder ohne Bauzeit ist sofort fertig.
-##
-## Geprüft wird hier nur, was **diesem** Manager gehört (bekannt, einzigartig);
-## Geld, Kapazität, Freischaltung und freie Zellen sind Sache des
-## `BuildController`, der auch schon bezahlt hat, wenn er hier ankommt.
-func start_construction(id: StringName) -> bool:
-	var data := get_data(id)
-	if data == null:
-		push_warning("WonderLedger: '%s' ist kein bekanntes Großprojekt." % id)
-		return false
-	if data.unique and is_placed(id):
-		return false
-
-	var seconds: float = data.build_seconds()
-	if seconds <= 0.0:
-		_complete(id)
-		return true
-
-	_running[id] = Time.get_unix_time_from_system() + seconds
-	wonder_started.emit(id)
-	return true
-
-
-## Schließt alle fälligen Bauten ab. Öffentlich, damit der Spielstand sie direkt
-## nach dem Laden nachziehen kann (ein Bau, der während der Abwesenheit fertig
-## geworden ist) – und damit ein Test nicht warten muss.
-func complete_due() -> void:
-	var now: float = Time.get_unix_time_from_system()
-	# Über eine Kopie laufen: `_complete()` verändert `_running`.
-	for id in _running.keys():
-		if WonderData.is_complete(float(_running[id]), now):
-			_complete(id)
-
-
-func _on_tick() -> void:
-	complete_due()
-
 
 ## Bricht einen laufenden Bau ab und nimmt die Wirkung eines fertigen zurück
 ## (Abriss). Die `.tres` der Wonders sind `demolishable = false`, dieser Weg ist
@@ -203,9 +152,8 @@ func _on_tick() -> void:
 ## Großprojekt keinen Sonderweg braucht und die Effekt-Summen nicht hängen
 ## bleiben.
 func remove(id: StringName) -> void:
-	if not is_placed(id):
+	if not _completed.has(id):
 		return
-	_running.erase(id)
 	_completed.erase(id)
 	_rebuild_effects()
 
@@ -224,8 +172,10 @@ func effect_total(effect_type: StringName, target: StringName = &"") -> float:
 	return _effects.total(effect_type, target)
 
 
-func _complete(id: StringName) -> void:
-	_running.erase(id)
+## Trägt ein fertig gebautes Wonder ein: die Wirkung gilt ab jetzt. Der
+## `BuildController` ruft das, wenn das Gebäude seine Bauzeit abgeschlossen hat –
+## die Uhr gehört dem Gebäude, die Wirkung diesem Ledger.
+func complete(id: StringName) -> void:
 	if _completed.has(id):
 		return
 	_completed[id] = true
@@ -308,27 +258,27 @@ func _celebrate_completion() -> void:
 
 # --- Spielstand (HT-132) ----------------------------------------------------
 
-## Laufende und fertige Wonders für den Spielstand. Der Fertigstellungs-Zeitpunkt
-## wird **absolut** gespeichert – nur so ist ein Bau nach dem Laden genau so weit,
-## wie er in Echtzeit gekommen wäre.
+## Die fertigen Wonders für den Spielstand. Ein **laufender** Bau steht nicht
+## hier, sondern beim Gebäude (HT-E33): dort führt er seine Uhr, dort wird sie
+## gespeichert, und beim Laden zählt sie einfach weiter.
 func capture_state() -> Dictionary:
-	var running: Dictionary = {}
-	for id in _running:
-		running[String(id)] = float(_running[id])
 	var completed: Array = []
 	for id in _completed:
 		completed.append(String(id))
-	return {SAVE_RUNNING: running, SAVE_COMPLETED: completed}
+	return {SAVE_COMPLETED: completed}
 
 
-## Stellt den Wonder-Zustand aus einem Spielstand her: erst die fertigen (deren
-## Wirkung sofort wieder gilt), dann die laufenden – und zuletzt alles, was
-## während der Abwesenheit fällig geworden ist. Feuert dabei keinen Toast; ein
-## geladener Spielstand ist kein Ereignis.
+## Stellt den Wonder-Zustand aus einem Spielstand her: die fertigen Wonders und
+## damit ihre Wirkung. Feuert dabei keinen Toast; ein geladener Spielstand ist
+## kein Ereignis.
+##
+## Ein Spielstand aus der Zwischenzeit, in der dieser Ledger die Bauzeit selbst
+## führte, trägt seine laufenden Bauten noch unter `running`. Die zählt er
+## großzügig als fertig: die Zeit ist inzwischen ohnehin abgelaufen, und ein
+## halb gebautes Wahrzeichen ohne Uhr wäre für den Spieler nicht auflösbar.
 func restore_state(data: Dictionary) -> void:
 	_restoring = true
 
-	_running.clear()
 	_completed.clear()
 
 	for raw_id in data.get(SAVE_COMPLETED, []):
@@ -336,16 +286,12 @@ func restore_state(data: Dictionary) -> void:
 		if get_data(completed_id) != null:
 			_completed[completed_id] = true
 
-	var running: Dictionary = data.get(SAVE_RUNNING, {})
-	for raw_id in running:
-		var running_id := StringName(raw_id)
-		if get_data(running_id) == null or _completed.has(running_id):
-			continue
-		_running[running_id] = float(running[raw_id])
+	for raw_id in data.get(SAVE_RUNNING_LEGACY, {}):
+		var legacy_id := StringName(raw_id)
+		if get_data(legacy_id) != null:
+			_completed[legacy_id] = true
 
 	_rebuild_effects()
-	# Was in der Abwesenheit fertig geworden ist, ist es auch jetzt (HT-130).
-	complete_due()
 
 	_restoring = false
 

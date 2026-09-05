@@ -80,6 +80,8 @@ const PLACEMENT_NO_MONEY: StringName = &"no_money"
 const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 ## Dieses Großprojekt steht schon im Staat (HT-129): einzigartig heißt einmal.
 const PLACEMENT_BUILT: StringName = &"built"
+## Alle Bauarbeiter sind beschäftigt (HT-E33): erst muss ein Bau fertig werden.
+const PLACEMENT_NO_BUILDER: StringName = &"no_builder"
 
 ## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
 ## und mit der aktiven `BuildingData` bestückt wird.
@@ -132,6 +134,7 @@ var _progression: ProgressionCore
 var _registry: BuildingCatalog
 var _game_state: GameState
 var _wonders: WonderLedger
+var _construction: ConstructionLedger
 var _toast: ToastLayer
 var _hover_cell: Vector2i = GridState.INVALID_CELL
 
@@ -187,6 +190,7 @@ func _ready() -> void:
 	_game_state = get_node("/root/GameManager") as GameState
 	_toast = get_node_or_null("/root/Toast") as ToastLayer
 	_wonders = get_node_or_null("/root/WonderManager") as WonderLedger
+	_construction = get_node_or_null("/root/ConstructionManager") as ConstructionLedger
 
 	_build_markers()
 
@@ -213,12 +217,6 @@ func _ready() -> void:
 	_game_state.state_capacity_used_changed.connect(_on_placement_condition_changed)
 	_game_state.state_capacity_max_changed.connect(_on_placement_condition_changed)
 	_game_state.state_level_changed.connect(_on_placement_condition_changed)
-
-	# Ein fertiges Großprojekt (HT-130) tauscht seine Baustelle gegen das
-	# fertige Modell. Wann das so weit ist, entscheidet der `WonderManager`;
-	# hier steht nur, was in der Welt daraufhin passiert.
-	if _wonders != null:
-		_wonders.wonder_completed.connect(_on_wonder_completed)
 
 	# Spielstand (HT-E20): gibt es einen, baut ihn der SaveManager über die
 	# Rückrufe unten wieder auf – sonst startet ein frisches Spiel mit dem
@@ -305,12 +303,21 @@ static func start_town_hall_origin(bounds: Rect2i, size: Vector2i) -> Vector2i:
 ##
 ## Ein Weg für alle drei Anlässe (Spielstart, Bau, Spielstand), damit ein
 ## geladenes Gebäude garantiert genauso dasteht wie das gerade gebaute.
-func _spawn_building(data: BuildingData, origin: Vector2i, size: Vector2i) -> Building:
+func _spawn_building(
+	data: BuildingData,
+	origin: Vector2i,
+	size: Vector2i,
+	ends_at: float = 0.0,
+	pending_level: int = 0
+) -> Building:
 	var building := building_scene.instantiate() as Building
 	building.data = data
 	# Vor dem Einhängen: `Building._ready()` baut die Darstellung auf und braucht
-	# die Zelle schon für Drehung und Versatz.
+	# die Zelle schon für Drehung und Versatz – und einen laufenden Bauschritt
+	# (HT-E33) schon, um statt des Modells die Baustelle zu zeigen.
 	building.origin_cell = origin
+	building.begin_construction(ends_at, pending_level)
+	building.construction_finished.connect(_on_construction_finished.bind(building))
 	_buildings_root.add_child(building)
 	building.global_position = GridState.area_to_world(origin, size)
 	return building
@@ -325,7 +332,11 @@ func capture_buildings() -> Array:
 		if building == null or building.data == null:
 			continue
 		entries.append(SaveLedger.building_entry(
-			building.data.id, _origin_cell_of(node), building.data.level
+			building.data.id,
+			_origin_cell_of(node),
+			building.data.level,
+			building.construction_ends_at,
+			building.pending_level
 		))
 	return entries
 
@@ -395,14 +406,18 @@ func _spawn_saved_building(entry: Dictionary) -> void:
 
 	var saved_data := data.duplicate()
 	saved_data.level = maxi(1, int(entry.get("level", 1)))
-	var building := _spawn_building(saved_data, origin, size)
 
-	# Ein Großprojekt, das beim Speichern noch im Bau war, steht auch nach dem
-	# Laden als Baustelle da – mit der Restzeit, die inzwischen wirklich
-	# vergangen ist (HT-130). Der Zeitpunkt kommt aus dem `WonderManager`, den
-	# der `SaveManager` vor dem Wiederaufbau schon eingespielt hat.
-	if _wonders != null and _wonders.is_building(id):
-		building.construction_ends_at = _wonders.completion_time(id)
+	# Ein Bauschritt, der beim Speichern noch lief, läuft weiter (HT-E33): der
+	# Fertigstellungs-Zeitpunkt ist absolut, die Restzeit stimmt also auch nach
+	# einer Pause. War er in der Zwischenzeit fällig, schließt das Gebäude ihn
+	# beim Betreten des Baums selbst ab – genau so wird ein Bau offline fertig.
+	var building := _spawn_building(
+		saved_data,
+		origin,
+		size,
+		SaveLedger.entry_construction_ends_at(entry),
+		SaveLedger.entry_pending_level(entry)
+	)
 
 	if not _grid.occupy_area(origin, size, building):
 		push_warning("BuildController: Spielstand-Gebäude '%s' bei %s passt nicht – übersprungen." % [id, origin])
@@ -722,6 +737,10 @@ func get_status_for_cell(cell: Vector2i) -> StringName:
 		return PLACEMENT_NO_MONEY
 	if not _progression.has_capacity_for(BuildingCosts.capacity_cost(_placement_data)):
 		return PLACEMENT_NO_CAPACITY
+	# Zuletzt die Bauarbeiter (HT-E33): das ist der Grund, der sich am schnellsten
+	# von selbst erledigt – er soll nicht die anderen verdecken.
+	if _construction != null and not _construction.has_free_builder():
+		return PLACEMENT_NO_BUILDER
 	return PLACEMENT_OK
 
 
@@ -749,7 +768,12 @@ func confirm_placement() -> bool:
 
 	# Jede Instanz bekommt eine eigene Kopie, damit Pro-Gebäude-Zustände
 	# (Level, Upgrades – HT-E16) nicht die geteilte Katalog-Resource verändern.
-	var building := _spawn_building(_placement_data.duplicate(), cell, size)
+	# Sie startet gleich als Baustelle: gebaut wird seit HT-E33 nichts mehr
+	# sofort, und wie lange Stufe 1 dauert, sagt `BuildTimes`.
+	var ends_at: float = BuildTimes.completion_time(
+		_placement_data, 1, Time.get_unix_time_from_system()
+	)
+	var building := _spawn_building(_placement_data.duplicate(), cell, size, ends_at)
 
 	if not _grid.occupy_area(cell, size, building):
 		building.queue_free()
@@ -759,9 +783,13 @@ func confirm_placement() -> bool:
 	# dass das Geld reicht.
 	_economy.spend(BuildingCosts.build_cost(_placement_data))
 
-	# Großprojekte (HT-130) stehen erst als Baustelle da. Den Zeitpunkt kennt der
-	# `WonderManager`; das Gebäude bekommt ihn nur zum Anzeigen der Restzeit.
-	_begin_wonder_construction(building)
+	if ends_at > 0.0:
+		# Ein Bauarbeiter ist jetzt gebunden.
+		_refresh_builders()
+	else:
+		# Ein Gebäudetyp ohne Bauzeit steht sofort – derselbe Abschluss-Weg,
+		# nur ohne Warten.
+		_on_construction_finished(building)
 
 	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
@@ -792,39 +820,39 @@ func _announce_synergy(cell: Vector2i, size: Vector2i, impact: Dictionary) -> vo
 	synergy_applied.emit(anchor + Vector3.UP * SYNERGY_LIFT, happiness, income)
 
 
-# --- Großprojekte (Epic HT-E33) --------------------------------------------
-# Der Controller entscheidet hier nichts über Wonders – er verbindet nur den
-# `WonderManager` mit der Welt: „gestartet" wird zur Baustelle, „fertig" zum
-# Modell. Die Bauzeit selbst läuft im Manager (und damit auch offline).
+# --- Bauzeit & Bauarbeiter (Epic HT-E33) ------------------------------------
+# Der Controller führt keine Uhr: die gehört dem Gebäude, das gebaut wird
+# (`Building.begin_construction`). Hier steht nur, was **um** einen Bauschritt
+# herum passiert – wer ihn bezahlt, wer ihn blockiert und was danach neu
+# gerechnet werden muss.
 
-## Startet die Bauzeit für ein gerade platziertes Großprojekt. Für jedes andere
-## Gebäude passiert nichts – es steht sofort fertig da.
-func _begin_wonder_construction(building: Building) -> void:
-	if _wonders == null or building == null:
+## Ein Bauschritt ist fertig: die Fach-Manager rechnen neu (ein Ausbau hat gerade
+## erst seine Stufe bekommen), der Bauarbeiter ist wieder frei, und ein
+## Großprojekt wird jetzt – und keine Sekunde früher – wirksam.
+func _on_construction_finished(building: Building) -> void:
+	# `is_instance_valid`, nicht nur `null`: ein Gebäude aus dem Spielstand, das
+	# nicht ins Grid gepasst hat, ist beim aufgeschobenen Abschluss schon
+	# abgeräumt.
+	if not is_instance_valid(building):
 		return
+
+	var cell: Vector2i = _grid.get_building_cell(building)
+	if GridState.is_valid_cell(cell):
+		_grid.notify_building_changed(cell)
+
+	_refresh_builders()
+
 	var wonder := building.data as WonderData
-	if wonder == null:
-		return
-	if not _wonders.start_construction(wonder.id):
-		return
-	building.construction_ends_at = _wonders.completion_time(wonder.id)
+	if wonder != null and _wonders != null:
+		_wonders.complete(wonder.id)
 
 
-## Ein Großprojekt ist fertig: seine Baustelle in der Welt wird zum Modell.
-func _on_wonder_completed(id: StringName) -> void:
-	var building := _find_building_by_id(id)
-	if building != null:
-		building.finish_construction()
-
-
-## Das gebaute Gebäude eines Typs, oder `null`. Für die Großprojekte genau
-## richtig, weil es von ihnen nur eines gibt (`WonderData.unique`).
-func _find_building_by_id(id: StringName) -> Building:
-	for node in _grid.get_all_buildings():
-		var building := node as Building
-		if building != null and building.data != null and building.data.id == id:
-			return building
-	return null
+## Sagt dem `ConstructionManager`, dass sich die Zahl der belegten Bauarbeiter
+## geändert haben könnte. Nötig, weil eine Fertigstellung nichts am Grid ändert –
+## Bauen und Abreißen merkt er selbst.
+func _refresh_builders() -> void:
+	if _construction != null:
+		_construction.refresh()
 
 
 # --- Schnellbau (HT-152) ---------------------------------------------------
@@ -996,6 +1024,10 @@ func _notify_placement_blocked(status: StringName) -> void:
 			)
 		PLACEMENT_BUILT:
 			_toast.show_message("%s gibt es nur einmal" % name_text)
+		PLACEMENT_NO_BUILDER:
+			_toast.show_message(
+				"Alle %d Bauarbeiter sind beschäftigt" % BuildTimes.BUILDER_COUNT
+			)
 		_:
 			_toast.show_message("Zuerst ein freies Feld antippen")
 
@@ -1068,6 +1100,8 @@ func demolish_selected() -> bool:
 	_grid.free_area(_selected_cell, _footprint_of(_selected_building))
 	_selected_building.queue_free()
 	deselect()
+	# Ein abgerissener Bau gibt seinen Bauarbeiter zurück (HT-E33).
+	_refresh_builders()
 	return true
 
 
@@ -1093,6 +1127,16 @@ func upgrade_selected() -> bool:
 		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.effective_max_level()])
 		return false
 
+	# An einem Gebäude wird immer nur ein Schritt gebaut (HT-E33) – sonst ließe
+	# sich eine ganze Ausbaureihe in einer Sekunde bezahlen.
+	if building.is_under_construction():
+		_notify("An %s wird schon gebaut" % data.display_name)
+		return false
+
+	if _construction != null and not _construction.has_free_builder():
+		_notify("Alle Bauarbeiter sind beschäftigt")
+		return false
+
 	var price := BuildingCosts.upgrade_cost(data)
 	if not _economy.can_afford(price):
 		_notify("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
@@ -1104,9 +1148,23 @@ func upgrade_selected() -> bool:
 		return false
 
 	_economy.spend(price)
-	building.upgrade()
-	_grid.notify_building_changed(_selected_cell)
-	_notify("%s auf Stufe %d ausgebaut" % [data.display_name, data.level])
+
+	# Bezahlt ist sofort, wirksam erst nach der Bauzeit: die Stufe steigt am Ende
+	# des Schritts (`Building.finish_construction`), nicht jetzt. Bis dahin steht
+	# das Gebäude weiter da und liefert seine bisherige Stufe.
+	var seconds: float = BuildTimes.seconds_for(data, data.level + 1)
+	if seconds <= 0.0:
+		building.upgrade()
+		_grid.notify_building_changed(_selected_cell)
+		_notify("%s auf Stufe %d ausgebaut" % [data.display_name, data.level])
+		return true
+
+	building.begin_construction(Time.get_unix_time_from_system() + seconds, data.level + 1)
+	_refresh_builders()
+	_notify(
+		"%s wird auf Stufe %d ausgebaut (%s)"
+			% [data.display_name, data.level + 1, UiFormat.duration(seconds)]
+	)
 	return true
 
 

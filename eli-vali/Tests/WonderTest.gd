@@ -326,22 +326,22 @@ func _test_placement() -> void:
 	_check(cells == 4, "die Bibliothek belegt 2x2 Zellen (sind %d)" % cells)
 
 
-## Fertigstellung über einen zurückdatierten Zeitpunkt – genau der Weg, den ein
-## Bau nimmt, der während der Abwesenheit fertig geworden ist (HT-130).
+## Fertigstellung: das Gebäude schließt seinen Bauschritt ab (HT-E33) und meldet
+## das – erst dadurch wird das Großprojekt wirksam. Im Test auf Zuruf statt nach
+## zehn Minuten; im Spiel geht der Sekunden-Takt genau denselben Weg, und ein
+## während der Abwesenheit abgelaufener Bau ebenfalls (er ist beim Laden fällig).
 func _test_completion() -> void:
-	var past: float = Time.get_unix_time_from_system() - 5.0
-	_wonders.restore_state({
-		WonderLedger.SAVE_RUNNING: {String(LIBRARY): past},
-		WonderLedger.SAVE_COMPLETED: [],
-	})
+	var building := _grid.get_building(LIBRARY_CELL) as Building
+	_check(building != null, "die Baustelle steht noch")
+	if building == null:
+		return
+	building.finish_construction()
 
-	_check(_wonders.is_completed(LIBRARY), "der abgelaufene Bau ist fertig")
+	_check(_wonders.is_completed(LIBRARY), "der abgeschlossene Bau ist fertig")
 	_check(not _wonders.is_building(LIBRARY), "er laeuft nicht mehr")
 	_check(is_equal_approx(_wonders.progress(LIBRARY), 1.0), "sein Fortschritt steht auf voll")
-
-	var building := _grid.get_building(LIBRARY_CELL) as Building
 	_check(
-		building != null and not building.is_under_construction(),
+		not building.is_under_construction(),
 		"die Baustelle ist zum fertigen Gebaeude geworden"
 	)
 	_check(

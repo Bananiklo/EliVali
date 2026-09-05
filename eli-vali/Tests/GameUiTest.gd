@@ -62,6 +62,7 @@ var _missions: MissionLedger
 
 var _game_state: GameState
 var _grid: GridState
+var _construction: ConstructionLedger
 var _registry: BuildingCatalog
 var _leaderboard: LeaderboardLedger
 
@@ -74,6 +75,7 @@ func _initialize() -> void:
 
 	_game_state = root.get_node("GameManager") as GameState
 	_grid = root.get_node("GridManager") as GridState
+	_construction = root.get_node("ConstructionManager") as ConstructionLedger
 	_registry = root.get_node("BuildingRegistry") as BuildingCatalog
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 
@@ -643,6 +645,11 @@ func _test_building_panel() -> void:
 	if building == null:
 		return
 
+	# Frisch gesetzt ist das Haus eine Baustelle (HT-E33): erst fertigstellen,
+	# sonst nennt der Ausbau-Button die Restzeit statt eines Preises.
+	_construction.finish_all()
+	_building_panel.refresh()
+
 	var captions := _stat_captions()
 	_check(captions.has("Wohnraum"), "Haus zeigt seinen Wohnraum")
 	_check(captions.has("Kapazitaetsbedarf") or captions.has("Kapazitätsbedarf"), "Haus zeigt seinen Kapazitaetsbedarf")
@@ -675,7 +682,9 @@ func _test_building_panel() -> void:
 	_game_state.money = 100000.0
 	var level_before: int = building.data.level
 	_check(_controller.upgrade_selected(), "Ausbau ueber den Controller gelingt")
-	_check(building.data.level == level_before + 1, "die Stufe ist gestiegen")
+	_check(building.data.level == level_before, "die Stufe steigt erst nach der Bauzeit")
+	_construction.finish_all()
+	_check(building.data.level == level_before + 1, "danach ist die Stufe gestiegen")
 	_building_panel.refresh()
 	_check(
 		_stat_captions().has("Wohnraum"),
@@ -719,6 +728,7 @@ func _test_context_menu() -> void:
 	_game_state.money = 100000.0
 	var level_before: int = building.data.level
 	upgrade.pressed.emit()
+	_construction.finish_all()
 	_check(building.data.level == level_before + 1, "Kontextmenue baut das Gebaeude aus")
 	_check(not _context_menu.visible, "das Kontextmenue schliesst nach der Aktion")
 	_check(_building_panel.visible, "danach ist das Gebaeude-Panel zurueck")

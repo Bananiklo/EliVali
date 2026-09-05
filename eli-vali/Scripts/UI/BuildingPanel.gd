@@ -73,6 +73,11 @@ var _icon: TextureRect
 var _name_label: Label
 var _segment_row: HBoxContainer
 var _level_label: Label
+var _construction_box: VBoxContainer
+var _construction_label: Label
+var _construction_value: Label
+var _construction_bar: ProgressBar
+var _construction_tick: Timer
 var _stats: VBoxContainer
 var _actions: VBoxContainer
 var _upgrade_button: Button
@@ -97,6 +102,14 @@ func _ready() -> void:
 	# Nach einem Ausbau ändert sich die Zellbelegung nicht, wohl aber das
 	# Gebäude – dafür gibt es `building_changed` (HT-E16).
 	_grid.building_changed.connect(_on_building_changed)
+	# Sekunden-Takt für die Restzeit der Bau-Anzeige (HT-E33). Läuft nur, solange
+	# das Panel offen ist.
+	_construction_tick = Timer.new()
+	_construction_tick.name = "ConstructionTick"
+	_construction_tick.wait_time = 1.0
+	_construction_tick.timeout.connect(_refresh_construction)
+	add_child(_construction_tick)
+
 	_game_state.money_changed.connect(_on_resources_changed)
 	_game_state.state_capacity_used_changed.connect(_on_resources_changed)
 	_game_state.state_capacity_max_changed.connect(_on_resources_changed)
@@ -116,6 +129,9 @@ func show_for(building: Building) -> void:
 	_building = building
 	_show_confirm(false)
 	visible = true
+	# Die Restzeit läuft weiter, auch wenn sich sonst nichts ändert – ein Panel,
+	# das nur auf den Einkommens-Tick wartet, stünde bei leerer Kasse still.
+	_construction_tick.start()
 	refresh()
 
 
@@ -123,6 +139,7 @@ func show_for(building: Building) -> void:
 func close() -> void:
 	visible = false
 	_building = null
+	_construction_tick.stop()
 
 
 ## Das gerade gezeigte Gebäude (`null`, wenn das Panel zu ist).
@@ -158,6 +175,7 @@ func _build_ui() -> void:
 
 	content.add_child(_build_header())
 	content.add_child(_build_level_row())
+	content.add_child(_build_construction_row())
 	content.add_child(UiBuild.divider())
 
 	_stats = UiBuild.vbox(UiTokens.SPACE_SM)
@@ -220,6 +238,39 @@ func _build_level_row() -> HBoxContainer:
 	return row
 
 
+## Bau-Anzeige (HT-E33): eine eigene Zeile direkt unter der Stufe, weil sie
+## dasselbe beschreibt – wo das Gebäude gerade steht. Sichtbar nur, solange
+## wirklich gebaut wird; sonst bliebe eine leere Fläche im Panel stehen.
+func _build_construction_row() -> VBoxContainer:
+	_construction_box = UiBuild.vbox(UiTokens.SPACE_XS)
+	_construction_box.name = "Construction"
+	_construction_box.visible = false
+
+	var row := UiBuild.hbox(UiTokens.SPACE_SM)
+	row.add_child(UiBuild.icon(&"builder", 16, UiTokens.COLOR_TEXT_MUTED))
+
+	_construction_label = UiBuild.label("", &"MutedLabel")
+	row.add_child(_construction_label)
+	row.add_child(UiBuild.spacer())
+
+	_construction_value = UiBuild.label("", &"ValueLabel")
+	_construction_value.name = "Remaining"
+	_construction_value.add_theme_color_override("font_color", UiTokens.COLOR_ACCENT)
+	row.add_child(_construction_value)
+
+	_construction_box.add_child(row)
+
+	_construction_bar = ProgressBar.new()
+	_construction_bar.name = "Progress"
+	_construction_bar.min_value = 0.0
+	_construction_bar.max_value = 1.0
+	_construction_bar.show_percentage = false
+	_construction_bar.custom_minimum_size = Vector2(0, UiTokens.SPACE_XS)
+	_construction_box.add_child(_construction_bar)
+
+	return _construction_box
+
+
 func _build_actions() -> VBoxContainer:
 	_actions = UiBuild.vbox(UiTokens.SPACE_SM)
 
@@ -280,6 +331,7 @@ func refresh() -> void:
 	_name_label.text = data.display_name
 
 	_refresh_level(data)
+	_refresh_construction()
 	_refresh_stats(data)
 	_refresh_upgrade(data)
 	_refresh_demolish(data)
@@ -463,7 +515,41 @@ func _clear(container: Node) -> void:
 
 ## Ausbau-Aktion (HT-67). Der Button nennt immer den Preis; warum er gesperrt
 ## ist, steht in der Zeile darunter – so muss der Spieler nicht raten.
+## Die Bau-Zeile: was gerade passiert, wie lange noch, und wie weit es ist. Beim
+## Neubau steht das Gebäude noch gar nicht – dann sagt die Zeile das auch.
+func _refresh_construction() -> void:
+	if _building == null or not _building.is_under_construction():
+		_construction_box.visible = false
+		return
+
+	_construction_box.visible = true
+	_construction_label.text = (
+		"Wird gebaut" if _building.is_new_build()
+		else "Ausbau auf Stufe %d" % _building.pending_level
+	)
+	_construction_value.text = UiFormat.duration(_building.construction_remaining_seconds())
+	# Der Balken läuft weich mit (`_process`), die Restzeit im Sekundentakt – ihr
+	# Text ändert sich ohnehin nur einmal je Sekunde.
+	_construction_bar.value = _building.construction_progress()
+
+
+## Nur der Fortschrittsbalken, und nur solange gebaut wird: ein Sprung je Sekunde
+## sähe auf einer 30-Sekunden-Strecke wie Ruckeln aus.
+func _process(_delta: float) -> void:
+	if not visible or _building == null or not _building.is_under_construction():
+		return
+	_construction_bar.value = _building.construction_progress()
+
+
 func _refresh_upgrade(data: BuildingData) -> void:
+	# An einem Gebäude wird immer nur ein Schritt gebaut (HT-E33) – solange einer
+	# läuft, sagt der Button das, und die Bau-Zeile darüber trägt die Restzeit.
+	if _building != null and _building.is_under_construction():
+		_upgrade_button.text = "Im Bau"
+		_upgrade_button.disabled = true
+		_set_hint(_upgrade_hint, "", UiTokens.COLOR_TEXT_MUTED)
+		return
+
 	if not data.can_upgrade():
 		_upgrade_button.text = "Höchste Stufe"
 		_upgrade_button.disabled = true

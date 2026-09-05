@@ -125,6 +125,12 @@ func _place(id: StringName, cell: Vector2i) -> void:
 	_controller.set_target_cell(cell)
 	_check(_controller.confirm_placement(), "'%s' auf %s gebaut" % [id, cell])
 	_controller.cancel_placement()
+	# Dieser Test misst die Wirkung von Skills auf einen **stehenden** Staat: den
+	# Bauschritt darum sofort abschließen, statt 30 Sekunden zu warten – und
+	# statt nach dem dritten Gebäude am Bauarbeiter-Limit zu hängen (HT-E33).
+	var construction := root.get_node_or_null("ConstructionManager") as ConstructionLedger
+	if construction != null:
+		construction.finish_all()
 
 
 # --- Der Prüf-Rahmen --------------------------------------------------------

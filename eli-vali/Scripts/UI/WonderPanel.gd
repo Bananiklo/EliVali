@@ -59,7 +59,8 @@ func _ready() -> void:
 	_build_ui()
 	_create_rows()
 
-	_wonders.wonder_started.connect(_on_wonder_changed)
+	# Den Baubeginn muss niemand melden: solange das Panel offen ist, zieht der
+	# Sekunden-Takt unten die Restzeit ohnehin nach.
 	_wonders.wonder_completed.connect(_on_wonder_changed)
 
 	_tick = Timer.new()

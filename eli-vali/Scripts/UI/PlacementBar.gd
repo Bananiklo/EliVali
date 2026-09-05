@@ -405,6 +405,8 @@ func _status_text(status: StringName) -> String:
 			return "Erst ab Staatslevel %d verfügbar." % level
 		BuildController.PLACEMENT_BUILT:
 			return "Dieses Großprojekt steht schon."
+		BuildController.PLACEMENT_NO_BUILDER:
+			return "Alle Bauarbeiter sind beschäftigt."
 		BuildController.PLACEMENT_NO_MONEY:
 			return "Nicht genug Geld."
 		BuildController.PLACEMENT_NO_CAPACITY:

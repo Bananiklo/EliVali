@@ -295,6 +295,13 @@ func _build(id: StringName, cell: Vector2i) -> void:
 	_controller.set_target_cell(cell)
 	_check(_controller.confirm_placement(), "'%s' gebaut" % id)
 	_controller.cancel_placement()
+	# Seit HT-E33 steht ein frisch gesetztes Gebäude erst als Baustelle da und
+	# liefert nichts. Dieser Test misst den Ertrag eines **stehenden** Staates –
+	# also den Bau auf Zuruf abschließen, statt 30 Sekunden zu warten (und statt
+	# nach drei Häusern am Bauarbeiter-Limit zu hängen).
+	var construction := root.get_node_or_null("ConstructionManager") as ConstructionLedger
+	if construction != null:
+		construction.finish_all()
 
 
 ## Schreibt den Zeitstempel im Spielstand um `seconds` in die Vergangenheit. Das

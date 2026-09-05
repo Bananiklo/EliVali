@@ -25,12 +25,10 @@ signal construction_finished()
 # ein Schritt dauert, sagt `BuildTimes`; das Gebäude führt nur die Uhr und
 # stellt sie dar.
 
-## Höhe des Baustellen-Klotzes in Welt-Einheiten. Bewusst flach: eine Baustelle
-## soll die Lücke im Staat zeigen, nicht schon das fertige Haus vortäuschen.
-const CONSTRUCTION_HEIGHT: float = 0.3
-
-## Anteil der belegten Grundfläche, den der Baustellen-Klotz einnimmt.
-const CONSTRUCTION_FILL: float = 0.9
+## Kontur der Restzeit-Schrift: eine dunkle Fassung, damit Weiß auf hellem
+## Dach genauso lesbar bleibt wie auf dunklem Boden.
+const CONSTRUCTION_OUTLINE_SIZE: int = 14
+const CONSTRUCTION_OUTLINE_COLOR: Color = Color(0.0, 0.0, 0.0, 0.55)
 
 ## Sockelhöhe der Restzeit-Schrift über dem Boden. Über einem stehenden Gebäude
 ## (Ausbau) rückt sie zusätzlich über dessen Dach.
@@ -94,6 +92,15 @@ var _construction_timer: Timer = null
 # Backing-Felder der beiden Bauzeit-Properties.
 var _construction_ends_at: float = 0.0
 var _pending_level: int = 0
+
+# Ausgangs-Höhe der Darstellung, bevor sie fürs Auftauchen versenkt wird – das
+# Ergebnis der Kachel-Einpassung (HT-155), auf das der Bau wieder zurückkommt.
+var _rise_base_y: float = 0.0
+
+# Höhe, aus der das Gebäude auftaucht (Welt-Einheiten). Einmal beim Aufbau
+# gemessen: die Bounding-Box jedes Frame neu abzulaufen wäre für eine Zahl, die
+# sich während des Baus nicht ändert, verschwendet.
+var _rise_height: float = 0.0
 
 
 ## Die zugewiesene Gebäude-Beschreibung. Neuzuweisung baut die Darstellung neu
@@ -169,6 +176,12 @@ func _ready() -> void:
 ## Ob überhaupt gebaut werden darf – Geld, Kapazität, freier Bauarbeiter –
 ## entscheidet der `BuildController`, bevor er hier ankommt.
 func begin_construction(ends_at: float, next_level: int = 0) -> void:
+	# Ohne Zeitpunkt gibt es nichts zu bauen. Ein Bauschritt ohne Dauer
+	# (Bauzeit 0 in den Daten) ist damit schlicht schon fertig – der Aufrufer
+	# behandelt ihn wie einen abgeschlossenen, statt hier eine Uhr zu starten,
+	# die im selben Atemzug abläuft.
+	if ends_at <= 0.0:
+		return
 	_pending_level = next_level
 	_construction_ends_at = ends_at
 	if is_node_ready():
@@ -200,6 +213,18 @@ func is_new_build() -> bool:
 ## gleichzeitig anfängt.
 func is_operational() -> bool:
 	return not is_new_build()
+
+
+## Zieht den Fertigstellungs-Zeitpunkt um `seconds` vor (negativ: schiebt ihn
+## nach hinten). Der `ConstructionManager` gleicht damit den Zeitraffer aus:
+## die Bauzeit hängt an der **Echtzeit**-Uhr, damit sie auch bei geschlossenem
+## Spiel läuft (HT-92) – und wäre sonst als Einzige im Spiel immun gegen
+## `Engine.time_scale`.
+func shift_construction(seconds: float) -> void:
+	if _construction_ends_at <= 0.0:
+		return
+	_construction_ends_at -= seconds
+	_update_construction_visual()
 
 
 ## Restzeit des laufenden Bauschritts in Sekunden (0, wenn nichts läuft).
@@ -546,59 +571,85 @@ func _refit() -> void:
 
 
 # --- Darstellung der Bauzeit (Epic HT-E33) ----------------------------------
+# Zwei Zustände, zwei Bilder – und in beiden nur so viel, wie die Frage
+# beantwortet „wie lange noch?":
+#
+#   Neubau  – das Gebäude **wächst aus dem Boden**: es steht von Anfang an in
+#             seiner fertigen Gestalt da, aber versenkt, und kommt über die
+#             Bauzeit heraus. Der Fortschritt ist damit das Gebäude selbst; es
+#             braucht keine zweite Fläche, die dasselbe noch einmal sagt, und
+#             der Boden verdeckt sauber, was noch fehlt.
+#   Ausbau  – gar keine Bewegung: das Gebäude steht ja und liefert weiter. Nur
+#             die Restzeit darüber; den Balken trägt das Gebäude-Panel.
+#
+# Die Restzeit steht in den Farben und der Schrift der UI (`UiTokens`), damit
+# Welt und Oberfläche dieselbe Sprache sprechen.
 
-## Neubau: ein flacher Klotz über der belegten Grundfläche, darüber die Restzeit.
-## Bewusst kein eigenes Modell – auf Stufe 1 gibt es noch nichts zu zeigen, und
-## die Aussage ist ohnehin „hier wird gebaut, noch so lange".
+## Neubau: die fertige Darstellung, versenkt – plus die Restzeit darüber.
 func _apply_construction_site() -> void:
-	_mesh_instance.mesh = null
-	_mesh_instance.transform = Transform3D.IDENTITY
+	var model_scene := _data.model_scene_for_level()
+	if model_scene != null:
+		_apply_model(model_scene)
+	else:
+		_apply_placeholder_mesh()
+
+	# Die Höhe, aus der das Gebäude auftaucht, steht nach dem Einpassen fest –
+	# und die Ausgangslage ist die, die `fit_model()` gesetzt hat.
+	var target: Node3D = _construction_target()
+	_rise_base_y = target.position.y if target != null else 0.0
+	_rise_height = _visual_height()
 
 	_build_construction_root()
+	_add_countdown_label(_model_top() + CONSTRUCTION_LABEL_MARGIN)
 
-	var footprint: Vector2i = _data.get_footprint()
-	var box := BoxMesh.new()
-	box.size = Vector3(
-		float(footprint.x) * GridState.CELL_SIZE * CONSTRUCTION_FILL,
-		CONSTRUCTION_HEIGHT,
-		float(footprint.y) * GridState.CELL_SIZE * CONSTRUCTION_FILL
-	)
-
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(UiTokens.COLOR_WARNING, 0.55)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.roughness = 1.0
-
-	var site := MeshInstance3D.new()
-	site.name = "Site"
-	site.mesh = box
-	site.material_override = material
-	# Der Pivot eines BoxMesh liegt in seiner Mitte – anheben, damit die
-	# Baustelle auf dem Boden aufsitzt statt halb darin zu stecken.
-	site.position = Vector3(0.0, CONSTRUCTION_HEIGHT * 0.5, 0.0)
-	_construction_root.add_child(site)
-
-	_add_countdown_label(CONSTRUCTION_LABEL_LIFT)
+	# Das Auftauchen läuft weich mit, nicht im Sekundentakt. Das kostet einen
+	# Frame-Aufruf je Baustelle – und mehr als `BuildTimes.BUILDER_COUNT` davon
+	# kann es nie geben.
+	set_process(true)
+	_update_construction_rise()
 
 
 ## Ausbau: das Modell der aktuellen Stufe bleibt stehen, darüber schwebt die
-## Restzeit.
+## Restzeit. Kein Auftauchen – das Gebäude ist schon da, es wird nur größer.
 func _apply_construction_label() -> void:
 	_build_construction_root()
 	_add_countdown_label(_model_top() + CONSTRUCTION_LABEL_MARGIN)
 
 
-## Oberkante der aktuellen Darstellung in Welt-Einheiten – damit die Restzeit
-## über dem Dach steht und nicht im Gebäude. Ohne messbare Darstellung bleibt es
-## beim Sockel.
-func _model_top() -> float:
-	var target: Node3D = _model_instance if _model_instance != null else _mesh_instance
+## Der Knoten, der die Darstellung trägt: der Modell-Halter, sonst der
+## Platzhalter-Klotz. `null`, solange es nichts anzuzeigen gibt.
+func _construction_target() -> Node3D:
+	return _model_instance if _model_instance != null else _mesh_instance
+
+
+## Höhe der fertigen Darstellung in **Welt**-Einheiten. `merged_aabb()` misst im
+## Maßstab des Halters – die Skalierung aus der Kachel-Einpassung (HT-155) kommt
+## also noch dazu.
+func _visual_height() -> float:
+	var target: Node3D = _construction_target()
 	if target == null:
-		return CONSTRUCTION_LABEL_LIFT
+		return 0.0
 	var bounds: AABB = merged_aabb(target)
 	if bounds.size == Vector3.ZERO:
-		return CONSTRUCTION_LABEL_LIFT
-	return maxf(bounds.position.y + bounds.size.y, CONSTRUCTION_LABEL_LIFT)
+		return 0.0
+	return maxf((bounds.position.y + bounds.size.y) * target.scale.y, 0.0)
+
+
+## Wie weit das Gebäude aus dem Boden ist: bei 0 vollständig versenkt, bei 1 an
+## seinem endgültigen Platz.
+func _update_construction_rise() -> void:
+	var target: Node3D = _construction_target()
+	if target == null or not is_new_build():
+		return
+	var progress: float = clampf(construction_progress(), 0.0, 1.0)
+	target.position.y = _rise_base_y - (1.0 - progress) * _rise_height
+
+
+## Oberkante der fertigen Darstellung über dem Boden – damit die Restzeit über
+## dem Dach steht und nicht im Gebäude, und zwar von Anfang an dort, wo das
+## Gebäude einmal enden wird. Ohne messbare Darstellung bleibt es beim Sockel.
+func _model_top() -> float:
+	return maxf(_visual_height(), CONSTRUCTION_LABEL_LIFT)
 
 
 ## Halter und Sekunden-Takt der Bauzeit-Anzeige. Beides hängt am selben Knoten,
@@ -616,37 +667,51 @@ func _build_construction_root() -> void:
 	_construction_timer.timeout.connect(_on_construction_tick)
 
 
+## Die Restzeit über der Baustelle: weiße Systemschrift im halbfetten Schnitt
+## mit dunkler Kontur – dieselbe Schrift wie im HUD, nur in der Welt.
 func _add_countdown_label(height: float) -> void:
 	_construction_label = Label3D.new()
 	_construction_label.name = "Remaining"
+	_construction_label.font = UiTokens.system_font(UiTokens.FONT_WEIGHT_SEMIBOLD)
 	_construction_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_construction_label.no_depth_test = true
 	_construction_label.font_size = 100
+	_construction_label.outline_size = CONSTRUCTION_OUTLINE_SIZE
+	_construction_label.outline_modulate = CONSTRUCTION_OUTLINE_COLOR
 	_construction_label.pixel_size = CONSTRUCTION_LABEL_SIZE / 100.0
-	_construction_label.modulate = UiTokens.COLOR_WARNING
+	_construction_label.modulate = UiTokens.COLOR_TEXT
 	_construction_label.position = Vector3(0.0, height, 0.0)
 	_construction_root.add_child(_construction_label)
 
-	_update_construction_label()
+	_update_construction_visual()
 
 
-## Sekunden-Takt: die Restzeit nachziehen – und abschließen, sobald sie um ist.
-## Die Uhr eines Bauschritts gehört dem Gebäude, das gebaut wird; niemand sonst
-## muss sie führen.
+## Nur für das Auftauchen einer Baustelle – sonst steht das Gebäude still und
+## braucht keinen Frame.
+func _process(_delta: float) -> void:
+	_update_construction_rise()
+
+
+## Sekunden-Takt: die Restzeit nachziehen – und abschließen, sobald die Zeit um
+## ist. Die Uhr eines Bauschritts gehört dem Gebäude, das gebaut wird; niemand
+## sonst muss sie führen.
 func _on_construction_tick() -> void:
 	if not is_under_construction():
 		finish_construction()
 		return
-	_update_construction_label()
+	_update_construction_visual()
 
 
-func _update_construction_label() -> void:
-	if _construction_label == null:
-		return
-	_construction_label.text = UiFormat.duration(construction_remaining_seconds())
+func _update_construction_visual() -> void:
+	if _construction_label != null:
+		_construction_label.text = UiFormat.duration(construction_remaining_seconds())
+	_update_construction_rise()
 
 
 func _clear_construction() -> void:
+	set_process(false)
+	_rise_base_y = 0.0
+	_rise_height = 0.0
 	if _construction_root == null:
 		return
 	_construction_root.queue_free()

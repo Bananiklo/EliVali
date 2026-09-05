@@ -23,7 +23,7 @@ const ICONS: Array[String] = [
 	"state_level", "jobs",
 	# Aktionen und Navigation
 	"upgrade", "demolish", "lock", "menu", "close", "check", "tax", "skills",
-	"chevron_up", "chevron_down", "leaderboard", "achievement", "wonder",
+	"chevron_up", "chevron_down", "leaderboard", "achievement", "wonder", "builder",
 	# Gebäudetypen – der Dateiname ist die `BuildingData.id` (HT-64)
 	"house", "office", "factory", "hospital", "school", "town_hall",
 ]

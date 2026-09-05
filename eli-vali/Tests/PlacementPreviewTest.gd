@@ -455,6 +455,11 @@ func _test_impact_preview() -> void:
 	_controller.start_placement(house)
 	_controller.set_target_cell(FREE_CELL)
 	_check(_controller.confirm_placement(), "Haus fuer den Nachbarschafts-Test gebaut")
+	# Eine Baustelle ist noch kein Nachbar (HT-E33) – erst das fertige Haus
+	# bildet ein Synergie-Paar. Im Test auf Zuruf statt nach 30 Sekunden.
+	var construction := root.get_node_or_null("ConstructionManager") as ConstructionLedger
+	if construction != null:
+		construction.finish_all()
 
 	_controller.start_placement(school)
 	_controller.set_target_cell(NEIGHBOUR_CELL)
