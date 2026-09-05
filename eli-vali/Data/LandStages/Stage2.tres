@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="LandStageData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/World/LandStageData.gd" id="1_stage"]
+
+[resource]
+script = ExtResource("1_stage")
+id = &"stage_expanded"
+display_name = "Erweitertes Staatsgebiet"
+required_town_hall_level = 5
+area_size = 16

@@ -37,10 +37,10 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/MetaPerkPanel.tscn",
 ]
 
-# Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
-const FREE_CELL: Vector2i = Vector2i(0, 0)
-const SECOND_FREE_CELL: Vector2i = Vector2i(1, 0)
-const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
+# Eine freie Zelle im Start-Bauland (HT-112), weit weg vom Rathaus (mittig 2×2).
+const FREE_CELL: Vector2i = Vector2i(4, 4)
+const SECOND_FREE_CELL: Vector2i = Vector2i(5, 4)
+const TOWN_HALL_CELL: Vector2i = Vector2i(9, 9)
 
 var _failures: int = 0
 var _frames: int = 0

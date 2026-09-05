@@ -10,8 +10,10 @@ den Core-Loop passen. Wird pro Epic ergänzt.
 - **`Scenes/World/World.tscn`** – Hauptszene. Enthält `WorldEnvironment`
   (prozeduraler Sky, Ambient) und ein `DirectionalLight3D` für eine neutrale,
   gleichmäßige Ausleuchtung auf dem Mobile-Renderer.
-- **`CityMap`** (`Scenes/World/citybuildkarte.glb`) – die Hauptmap und alleinige
-  Optik der Spielwelt: Boden-Platform, Randrahmen (`BuildBorder`), Bau-Kacheln
+- **`CityMap`** (`Scripts/World/StateMap.gd`) – hält die Plattform des Staates und
+  tauscht sie mit der Ausbaustufe (Epic HT-E29, siehe „Bauland-Expansion").
+  Startplattform ist die `citybuildkarte.glb`, die alleinige Optik der
+  Spielwelt: Boden-Platform, Randrahmen (`BuildBorder`), Bau-Kacheln
   (`BuildTiles`) sowie dekorative Bäume und Felsen (`Environment`). Die
   Baufläche reicht von -6 bis +6 auf X/Z und deckt sich damit exakt mit dem
   12×12-Grid. Die GLB bringt **keine** Kollision mit – der Raycast-Boden bleibt
@@ -19,13 +21,16 @@ den Core-Loop passen. Wird pro Epic ergänzt.
 - **`StateGround`** (`Scripts/World/StateGround.gd`) – flache Bodenfläche mit
   dünnem Box-Collider auf **Physik-Layer 1**; der Collider ist die
   Zieloberfläche für alle Bau-Raycasts. In `World.tscn` auf `area_size = 12`
-  gesetzt und mit `show_visuals = false` betrieben (Boden-Mesh und Randrahmen
-  aus, da `CityMap` die Optik liefert). Gruppe `state_ground`, Methode
+  gesetzt; Größe und Sichtbarkeit stellt seit Epic HT-E29 die `StateMap` nach
+  der bebaubaren Fläche ein (Boden-Mesh und Randrahmen bleiben aus, solange die
+  Plattform die Optik liefert). Gruppe `state_ground`, Methode
   `get_area_extent()`.
 - **`CameraRig`** (`Scripts/World/CameraRig.gd`) – RTS-Kamera. Pan per
   `camera_pan_*` (WASD/Pfeile) und Bildschirmrand, Zoom per Mausrad und
   Magnify-Gesture, Drehung per `camera_rotate_*` (Q/E) und rechter Maustaste.
-  Pan wird auf die Gebietsgrenze geclampt (Extent vom `StateGround`), Zoom auf
+  Pan wird auf die **bebaubare Fläche** geclampt (HT-115: `get_pan_bounds()` aus
+  `GridManager.active_bounds()`, siehe „Bauland-Expansion"; ohne Grid ersatzweise
+  der Extent vom `StateGround`), Zoom auf
   `min_zoom`/`max_zoom`, die Drehung bewusst gar nicht. Alle Kennwerte `@export`.
   Touch (HT-E21): siehe „Touch-Steuerung" weiter unten, Drehung und Neigung
   (HT-E49): siehe direkt hier drunter.
@@ -99,13 +104,20 @@ Kein Balancing-Anspruch: `touch_rotate_sensitivity` (0,35 °/px),
   `class_name GridState`) – reines Datengrid. Hält belegte Zellen als
   `Dictionary` (`Vector2i → Gebäude-Node`); ein fehlender Schlüssel bedeutet
   „frei". Der Manager enthält bewusst keine Bau-Logik und instanziiert nichts.
-  - Konstanten: `GRID_SIZE = 12`, `CELL_SIZE = 1.0`, `CELL_COUNT = 144`,
-    `INVALID_CELL = Vector2i(-1, -1)`. `GRID_SIZE * CELL_SIZE` passt zu
-    `StateGround.area_size` und zur Baufläche der `citybuildkarte.glb`.
+  - Konstanten: `GRID_SIZE = 20` (die Obergrenze, siehe „Bauland-Expansion"),
+    `START_AREA_SIZE = 12` (die Startplattform, -6 bis +6 wie die
+    `citybuildkarte.glb`), `CELL_SIZE = 1.0`, `CELL_COUNT = 400`,
+    `INVALID_CELL = Vector2i(-1, -1)`.
   - Zustands-API: `is_valid_cell`, `is_free`, `get_cell_state`,
     `occupy(cell, building)`, `free_cell(cell)`, `get_building(cell)`,
     `get_building_cell(building)`, `get_occupied_count()`,
     `get_occupied_cells()`, `reset_grid()`, `get_neighbours(cell, mode)`.
+  - Seit HT-112 trägt jede Zelle einen **zweiten, davon unabhängigen** Zustand:
+    aktiv oder gesperrt (`is_active_cell`, `set_active_area`, `set_zone_active`,
+    `get_active_cells`, `get_active_area_size`, `is_area_active`,
+    `active_bounds`, `reset_active_cells`, Signal `active_cells_changed`).
+    „Frei" heißt seitdem „aktiv **und** unbelegt" – Einzelheiten unter
+    „Bauland-Expansion".
   - Mehrfeld-Belegung (HT-E17, Sonderfall Rathaus): `is_area_free(origin, size)`,
     `occupy_area(origin, size, building)` (alles-oder-nichts), `free_area(origin,
     size)`, statisch `cells_in_area(origin, size)` / `area_to_world(origin,
@@ -140,8 +152,8 @@ Kein Balancing-Anspruch: `touch_rotate_sensitivity` (0,35 °/px),
     Zielmarkierung wird zurückgesetzt. Signale `placement_changed(data)` und
     `placement_status_changed(status)`.
   - `get_placement_status()` liefert den Grund, der gerade gegen den Bau spricht,
-    als Schlüssel (`PLACEMENT_OK` / `_NO_TARGET` / `_OCCUPIED` / `_LOCKED` /
-    `_NO_MONEY` / `_NO_CAPACITY`) – der Controller kennt die Regel, die
+    als Schlüssel (`PLACEMENT_OK` / `_NO_TARGET` / `_OCCUPIED` / `_LOCKED_LAND` /
+    `_LOCKED` / `_NO_MONEY` / `_NO_CAPACITY`) – der Controller kennt die Regel, die
     `PlacementBar` die Formulierung. Der Zustand zieht auch ohne Zutun des
     Spielers nach (Einnahmen-Tick, Kapazität, Level-Aufstieg).
   - Die frühere Hover-/Ziel-Markierung (zwei flache Quads) ist seit HT-E39 die
@@ -163,11 +175,112 @@ Kein Balancing-Anspruch: `touch_rotate_sensitivity` (0,35 °/px),
     (Rathaus, HT-E17) prallen mit `Toast`-Hinweis ab.
   - Beim Start stellt `_place_initial_town_hall()` das einzigartige Rathaus
     (`id &"town_hall"`) mittig als 2×2 ins Grid (`occupy_area`), ohne Baukosten
-    und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
+    und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität. Die
+    Mitte kommt seit HT-115 aus der **aktiven** Fläche
+    (`start_town_hall_origin(bounds, size)`, statisch und getestet) und nicht
+    mehr aus der Grid-Größe: das Grid ist seit der Bauland-Expansion größer als
+    der Staat.
   - `@export`: `building_scene` (die generische `Building.tscn`),
     `build_menu_path`, `refund_ratio`, `ground_mask`, `color_selection`
     (Warnfarbe aus den `UiTokens` für die Auswahl-Markierung; frei/belegt/Ziel
     trägt die Vorschau selbst).
+
+### Bauland-Expansion (Epic HT-E29)
+
+Der Staat fängt auf der ganzen Startplattform an – Platz muss niemand kaufen.
+Größer wird das Gebiet über das **Rathaus**: ab einer bestimmten Ausbaustufe
+wächst die bebaubare Fläche, und die Karte wird gegen eine größere Plattform
+getauscht. Neues Bauland ist damit kein Posten auf der Rechnung, sondern die
+sichtbare Folge davon, dass der Staat selbst gewachsen ist – und weil die
+Anordnung über den Erfolg entscheidet (Synergien, HT-E14), ist mehr Fläche auch
+mehr Spielraum im Puzzle.
+
+- **`GridManager`** (HT-112) trägt den Zustand: neben „belegt/frei" jetzt
+  „aktiv/gesperrt".
+  - `GRID_SIZE = 20` ist die **Obergrenze**, nicht die Startgröße: das Grid ist
+    so groß wie die größte Ausbaustufe. `START_AREA_SIZE = 12` ist die
+    Startplattform (`citybuildkarte.glb`, -6 bis +6) und zugleich die
+    Rückfallebene ohne Stufen-Katalog.
+  - `is_active_cell(cell)`, `set_active_area(size)` (mittiges Quadrat),
+    `set_zone_active(cells)`, `get_active_cells()`, `get_active_count()`,
+    `get_active_area_size()`, `is_area_active(origin, size)`, `active_bounds()`,
+    `reset_active_cells()`, Signal `active_cells_changed`.
+  - `is_free(cell)` ist seitdem „aktiv **und** unbelegt"; Zellen außerhalb des
+    Staatsgebiets melden `CellState.OCCUPIED`. Damit greift die Grenze überall,
+    wo schon nach „frei" gefragt wurde – auch bei `is_area_free` und `occupy`.
+  - `reset_grid()` lässt die aktive Fläche bewusst stehen: beim Laden steht das
+    Gebiet vor dem Wiederaufbau (HT-116), ein Reset würde die geladenen Gebäude
+    außerhalb landen lassen.
+- **`LandStageData`** (`Scripts/World/LandStageData.gd`, HT-113) – eine
+  Ausbaustufe als reine Daten: `id`, `display_name`, `required_town_hall_level`,
+  `area_size` (Kantenlänge des mittigen Quadrats) und `map_scene` (die Plattform
+  dieser Stufe). Dazu die reinen, statischen Helfer `stage_for_level(stages,
+  level)` (die letzte erfüllte Stufe) und `area_for_level(stages, level,
+  fallback)` (aufs Grid geklemmt).
+  - Balancing steht explizit je `.tres` in `Data/LandStages/` – keine Formel:
+
+    | Stufe | ab Rathaus-Stufe | Fläche | Plattform |
+    | --- | --- | --- | --- |
+    | `stage_start` „Staatsgebiet" | 1 | 12 × 12 | `citybuildkarte.glb` |
+    | `stage_expanded` „Erweitertes Staatsgebiet" | 5 | 16 × 16 | noch keine |
+    | `stage_metropolis` „Großes Staatsgebiet" | 10 | 20 × 20 | noch keine |
+
+  - Die größte Stufe füllt das Grid genau aus, die erste ist genau die
+    Startfläche – beides prüft `LandStageTest`, damit Daten und Grid nicht
+    auseinanderlaufen.
+  - **Offen:** das Rathaus hat derzeit `max_level = 6`; die dritte Stufe greift
+    also erst, wenn seine Ausbaustufen bis 10 reichen.
+- **`LandStageManager`** (Autoload, `Scripts/World/LandStageManager.gd`,
+  `class_name LandStageLedger`) – rechnet aus der Rathaus-Stufe die Fläche aus
+  und überträgt sie ans Grid. `get_all()`, `get_current()`,
+  `next_town_hall_level()` (Ausblick fürs UI), `refresh()`,
+  `apply_for_town_hall_level(level)` und `restore_for_town_hall_level(level)`
+  (dasselbe ohne Meldung, fürs Laden).
+  - Die Rathaus-Stufe kommt aus dem Grid über `ProgressionCore.town_hall_level()`
+    – dieselbe Quelle wie beim Staatslevel, damit es dafür nicht zwei
+    Auslegungen gibt. Angestoßen wird die Rechnung von `cell_changed` und
+    `building_changed`.
+  - Signale: `stage_changed(stage)` bei jedem Wechsel (auch beim Laden) und
+    `stage_reached(stage)` nur beim echten Aufstieg im laufenden Spiel.
+  - Der Zustand ist vollständig **abgeleitet** und steht darum nicht im
+    Spielstand.
+- **`StateMap`** (`Scripts/World/StateMap.gd`, Node `CityMap` in `World.tscn`) –
+  hält immer genau eine Plattform und tauscht sie bei `stage_changed`. Bringt
+  eine Stufe keine eigene `map_scene` mit, bleibt die bisherige stehen und der
+  `StateGround` legt ringsum seine schlichte Fläche in der neuen Größe darunter
+  (knapp tiefer, damit nichts flackert). So ist neues Bauland sofort sichtbar
+  und bebaubar, auch bevor es die größere `.glb` gibt.
+  - In beiden Fällen folgt der `StateGround` der bebaubaren Fläche: sein
+    Collider ist die Zieloberfläche aller Bau-Raycasts, außerhalb des
+    Staatsgebiets landet ein Tipp also gar nicht erst auf einer Zelle.
+- **`BuildController`** (HT-114): neuer Platzier-Zustand
+  `PLACEMENT_LOCKED_LAND` – ein eigener Grund und kein „belegt". Er trifft vor
+  allem Mehrfeld-Gebäude an der Kante; die Vorschau zeigt dafür das
+  Schloss-Symbol, die `PlacementBar` sagt „Hier endet der Staat – ein größeres
+  Rathaus schafft Platz."
+- **`GameUi`** macht aus dem Aufstieg einen Moment (`stage_reached`): derselbe
+  Vollbild-Akzent wie beim Level-Aufstieg (HT-149) plus eine Karte im
+  Benachrichtigungs-Zentrum („Neues Bauland · Erweitertes Staatsgebiet · 16 × 16
+  Felder").
+- **Kamera** (HT-115): `CameraRig.get_pan_bounds()` folgt `active_bounds()` und
+  wird bei jeder Änderung neu gesetzt – die Ansicht wächst mit dem Staat.
+- **Spielstand** (HT-116): die Fläche steht **nicht** im Spielstand, sie folgt
+  aus dem Rathaus. Beim Laden liest `SaveLedger.town_hall_level_in(entries,
+  registry)` die Rathaus-Stufe aus den Gebäude-Einträgen, setzt darüber das
+  Gebiet und baut **erst danach** die Gebäude auf. `new_game()` setzt auf
+  Rathaus-Stufe 1 und damit auf die Startfläche zurück.
+  - Weil das Grid für dieses Epic von 12 auf 20 gewachsen und um den Ursprung
+    zentriert ist, meint dieselbe Zellkoordinate seitdem einen anderen Ort:
+    `SAVE_VERSION = 2`, und `migrate_building_cells()` rückt die Gebäude älterer
+    Spielstände um die halbe Differenz nach innen.
+
+Bildschirmfotos: `Docs/Screenshots/HT-E29/`.
+
+Tests: `LandStageTest` (Katalog, Passung zum Grid, `stage_for_level` /
+`area_for_level`, Wachstum samt Meldung, stilles Wiederherstellen),
+`GridAreaTest` (aktive Fläche), `TouchInputTest` (mitwachsende Pan-Grenze),
+`SaveManagerTest` (Zell-Migration, Rathaus-Stufe aus den Einträgen),
+`SaveRoundTripTest` (Rathaus ausbauen, neue Fläche bebauen, laden, Neugründung).
 
 ### Gebäude als Datensystem (HT-E5)
 
@@ -2998,7 +3111,13 @@ Streak). Alle drei werden nach demselben Muster atomar geschrieben.
     Haltedauern, erfüllt/abgeholt – siehe Epic HT-E32).
     Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
-    Laden über `GridManager.cell_changed` von selbst wieder ab.
+    Laden über `GridManager.cell_changed` von selbst wieder ab. Dazu gehört seit
+    Epic HT-E29 auch die **Größe des Staatsgebiets**: sie hängt an der
+    Rathaus-Stufe und steht deshalb nicht im Spielstand – nur die Reihenfolge
+    ist wichtig (erst die Fläche, dann die Gebäude darauf, HT-116).
+  - `SAVE_VERSION = 2` seit Epic HT-E29: das Grid ist gewachsen, und weil es um
+    den Ursprung zentriert ist, rückt `migrate_building_cells()` die Gebäude
+    älterer Spielstände um die halbe Differenz nach innen.
   - API: `has_save()`, `save_game()`, `load_game()`, `new_game()`,
     `delete_save()`, `register_world(world)`.
   - **Auto-Save:** `_ready()` startet einen `Timer`
@@ -3080,9 +3199,11 @@ Streak). Alle drei werden nach demselben Muster atomar geschrieben.
 - **`project.godot`** – Autoloads `SaveManager`, `PauseMenu`, `MetaManager`,
   `MissionManager`, `MetaPerkPanel`.
 
-Tests: `SaveManagerTest` (reine Serialisierung) und `SaveRoundTripTest`
+Tests: `SaveManagerTest` (reine Serialisierung, dazu Formatversion und
+Zell-Migration aus Epic HT-E29) und `SaveRoundTripTest`
 (speichern → Zustand verändern → laden gegen die echte `World.tscn`: Grid,
-Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart –
+Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills und das mit dem
+Rathaus gewachsene Staatsgebiet; dazu der Neustart –
 inklusive der Zusagen aus Epic HT-E31/HT-E32: die Verfassungspunkte überleben
 „Neues Spiel", der Auftrags-Fortschritt fängt von vorne an, und eine
 Neugründung schreibt genau den vorher gezeigten Gewinn genau einmal gut).
@@ -3229,7 +3350,18 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
 - `Tests/GridAreaTest.gd` – Mehrfeld-Belegung (HT-E17): `cells_in_area`,
   `area_to_world` (mittiges 2×2 → Weltursprung), `is_area_free` inkl.
   Randüberlauf, `occupy_area` (alle 4 Zellen, alles-oder-nichts),
-  `get_all_buildings()`-Entdopplung und `free_area`.
+  `get_all_buildings()`-Entdopplung und `free_area`. Dazu die aktive Fläche
+  (HT-112, Epic HT-E29): die mittige Startfläche im größeren Grid, „außerhalb
+  ist nie frei" (auch für `occupy` und halb überstehende Bereiche),
+  `set_active_area` (mittig, wachsend, aufs Grid geklemmt), `set_zone_active`
+  samt Signal nur bei echter Änderung, `active_bounds` als Grundlage des
+  Rathaus-Startplatzes und der Weg zurück über `reset_active_cells`.
+- `Tests/LandStageTest.gd` – Ausbaustufen des Staatsgebiets (Epic HT-E29):
+  Katalog und Reihenfolge der `.tres`, die Passung zum Grid (erste Stufe =
+  Startfläche, größte Stufe = Grid), die reinen Regeln `stage_for_level` und
+  `area_for_level` inkl. Rändern, das Wachsen der Fläche mit der Rathaus-Stufe
+  samt genau einer Meldung – und dass ein wiederhergestellter Spielstand die
+  Fläche setzt, ohne zu melden.
 - `Tests/SynergyRulesTest.gd` – Nachbarschafts-Synergien (HT-E14/#64/#65 und
   HT-91/#116): Vollzähligkeit und Rollen-Plausibilität der 5 Regeln
   (Schule/Krankenhaus heben die Happiness, Fabrik senkt sie; Schule hebt die

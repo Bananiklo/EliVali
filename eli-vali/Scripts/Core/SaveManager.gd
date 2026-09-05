@@ -29,7 +29,10 @@ class_name SaveLedger
 ##   - der Zeitpunkt des Speicherns (`saved_at_unix`, HT-92) als Grundlage für
 ##     den Offline-Fortschritt.
 ## Alles andere (Einkommensrate, Wohnkapazität, Staatskapazität …) leiten die
-## Fach-Manager nach dem Laden von selbst wieder aus dem Grid ab.
+## Fach-Manager nach dem Laden von selbst wieder aus dem Grid ab. Dazu gehört
+## seit Epic HT-E29 auch die **Größe des Staatsgebiets**: sie hängt an der Stufe
+## des Rathauses und steht deshalb nicht im Spielstand – nur die Reihenfolge ist
+## wichtig (erst die Fläche, dann die Gebäude darauf).
 ##
 ## Offline-Fortschritt (HT-E25): direkt nach dem Wiederaufbau rechnet
 ## `_apply_offline_progress()` aus den frisch abgeleiteten Raten und der
@@ -51,7 +54,17 @@ const SAVE_PATH_TMP: String = "user://savegame.json.tmp"
 
 ## Formatversion des Spielstands. Bei inkompatiblen Änderungen hochzählen und
 ## `load_game()` einen Migrationspfad geben.
-const SAVE_VERSION: int = 1
+##
+## 2 (Epic HT-E29): das Grid ist von 12×12 auf `GridState.GRID_SIZE` gewachsen,
+## damit das Staatsgebiet später größer werden kann. Weil das Grid um den
+## Ursprung zentriert ist, meint dieselbe Zellkoordinate seitdem einen anderen
+## Ort – ältere Spielstände werden beim Laden verschoben
+## (`migrate_building_cells`).
+const SAVE_VERSION: int = 2
+
+## Kantenlänge des Grids in Spielständen der Version 1. Grundlage der
+## Zell-Migration und sonst nirgends von Bedeutung.
+const LEGACY_GRID_SIZE: int = 12
 
 ## Abstand zwischen zwei automatischen Speicherungen (Sekunden). Bewusst als
 ## klar benannte Konstante, damit sich das Intervall leicht anpassen lässt.
@@ -205,8 +218,19 @@ func load_game() -> bool:
 	# darum liegt er im Spielstand und nicht im Meta-Save.
 	_apply_missions(payload.get("missions", {}))
 
+	# Staatsgebiet (HT-116) unmittelbar vor dem Wiederaufbau: ein großer Staat
+	# steht zum Teil auf Fläche, die es erst ab einer Rathaus-Stufe gibt, und
+	# eine Zelle außerhalb des Gebiets nimmt kein Gebäude an. Erst die Fläche,
+	# dann was darauf steht.
+	#
+	# Die Ausbaustufe steht **nicht** im Spielstand: sie folgt aus dem Rathaus,
+	# und dessen Stufe steht in den Gebäude-Einträgen. Ein abgeleiteter Zustand
+	# soll auch abgeleitet bleiben – sonst gäbe es zwei Wahrheiten.
+	var entries: Array = migrate_building_cells(payload.get("buildings", []), payload_version(payload))
+	_apply_land_stage(town_hall_level_in(entries, _building_catalog()))
+
 	if _world != null and _world.has_method("rebuild_from_save"):
-		_world.rebuild_from_save(payload.get("buildings", []))
+		_world.rebuild_from_save(entries)
 
 	# Entdeckte Gebäudetypen (HT-193) erst nach dem Wiederaufbau: ein Spielstand
 	# ohne das Feld leitet den Zustand aus den bereits stehenden Gebäuden ab, und
@@ -268,6 +292,11 @@ func new_game() -> void:
 	# Tages bleibt dieselbe (sie hängt am Datum), nur die Balken stehen wieder
 	# auf null (HT-126).
 	_apply_missions({})
+	# Staatsgebiet ebenso (HT-116): eine Neugründung fängt wieder auf der
+	# Startfläche an – das neue Rathaus steht auf Stufe 1. Muss **vor**
+	# `reset_to_new_game()` laufen, denn das Rathaus stellt sich in die Mitte der
+	# dann aktiven Fläche.
+	_apply_land_stage(1)
 
 	if _world != null and _world.has_method("reset_to_new_game"):
 		_world.reset_to_new_game()
@@ -460,6 +489,15 @@ func _apply_missions(data: Dictionary) -> void:
 		missions.restore_state(data)
 
 
+## Setzt das Staatsgebiet auf die Ausbaustufe, die zu dieser Rathaus-Stufe gehört
+## (HT-116) – ohne Meldung, denn ein wiederhergestelltes Gebiet ist kein
+## Ereignis. Ohne Ausbaustufen-Katalog bleibt es bei der Startfläche.
+func _apply_land_stage(town_hall_level: int) -> void:
+	var stages := _land_stage_ledger()
+	if stages != null:
+		stages.restore_for_town_hall_level(town_hall_level)
+
+
 func _apply_achievements(ids: Array) -> void:
 	var achievements := _achievement_ledger()
 	if achievements != null:
@@ -563,6 +601,52 @@ static func building_entry(id: StringName, origin: Vector2i, level: int) -> Dict
 	return {"id": String(id), "cell": [origin.x, origin.y], "level": level}
 
 
+## Formatversion eines Spielstands, 1 wenn das Feld fehlt oder kaputt ist.
+static func payload_version(payload: Dictionary) -> int:
+	var raw: Variant = payload.get("version", 1)
+	return int(raw) if (raw is float or raw is int) else 1
+
+
+## Verschiebt die Zellen älterer Spielstände in das gewachsene Grid (Version 1 →
+## 2, Epic HT-E29). Das Grid ist um den Ursprung zentriert: eine größere
+## Kantenlänge schiebt jede alte Zelle um die halbe Differenz nach innen, damit
+## der Staat an derselben Stelle in der Welt wieder aufgebaut wird. Aktuelle
+## Spielstände laufen unverändert durch.
+static func migrate_building_cells(entries: Array, version: int) -> Array:
+	if version >= SAVE_VERSION:
+		return entries
+
+	var offset: int = (GridState.GRID_SIZE - LEGACY_GRID_SIZE) / 2
+	if offset == 0:
+		return entries
+
+	var moved: Array = []
+	for entry in entries:
+		var copy: Dictionary = (entry as Dictionary).duplicate()
+		var origin: Vector2i = entry_origin(copy) + Vector2i(offset, offset)
+		copy["cell"] = [origin.x, origin.y]
+		moved.append(copy)
+	return moved
+
+
+## Die Stufe des Regierungssitzes in einer Liste von Gebäude-Einträgen, 0 wenn
+## keiner dabei ist. Der Spielstand kennt nur Typ-ids – welcher Typ der
+## Regierungssitz ist, sagt der Katalog (`BuildingData.is_supply_building()`),
+## dieselbe Quelle wie bei Staatskapazität und Staatslevel. Der Katalog kommt als
+## Parameter, damit die Rechnung ohne Autoloads prüfbar bleibt.
+static func town_hall_level_in(entries: Array, registry: BuildingCatalog) -> int:
+	if registry == null:
+		return 0
+
+	var best: int = 0
+	for entry in entries:
+		var data := registry.get_data(StringName(entry.get("id", "")))
+		if data == null or not data.is_supply_building():
+			continue
+		best = maxi(best, int(entry.get("level", 1)))
+	return best
+
+
 ## Ursprungszelle eines Gebäude-Eintrags (verträgt fehlende/kaputte Werte).
 static func entry_origin(entry: Dictionary) -> Vector2i:
 	var cell: Array = entry.get("cell", [0, 0])
@@ -609,3 +693,12 @@ func _wonder_ledger() -> WonderLedger:
 
 func _mission_ledger() -> MissionLedger:
 	return get_node_or_null("/root/MissionManager") as MissionLedger
+
+
+
+func _land_stage_ledger() -> LandStageLedger:
+	return get_node_or_null("/root/LandStageManager") as LandStageLedger
+
+
+func _building_catalog() -> BuildingCatalog:
+	return get_node_or_null("/root/BuildingRegistry") as BuildingCatalog

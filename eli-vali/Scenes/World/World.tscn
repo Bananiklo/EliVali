@@ -5,7 +5,7 @@
 [ext_resource type="Script" uid="uid://bq0ndk5bktqqw" path="res://Scripts/World/BuildController.gd" id="3_build"]
 [ext_resource type="PackedScene" uid="uid://p1ivv8d32l6c" path="res://Scenes/Buildings/Building.tscn" id="4_building"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/GameUi.tscn" id="5_ui"]
-[ext_resource type="PackedScene" uid="uid://dd1t4a2ektuq2" path="res://Scenes/World/citybuildkarte.glb" id="6_map"]
+[ext_resource type="Script" path="res://Scripts/World/StateMap.gd" id="6_map"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
 sky_top_color = Color(0.38, 0.45, 0.55, 1)
@@ -32,7 +32,9 @@ environment = SubResource("Environment_world")
 transform = Transform3D(0.819152, 0.439385, -0.368688, 0, 0.642788, 0.766044, 0.573576, -0.627507, 0.526541, 0, 0, 0)
 shadow_enabled = true
 
-[node name="CityMap" parent="." unique_id=1840303322 instance=ExtResource("6_map")]
+[node name="CityMap" type="Node3D" parent="." unique_id=1840303322]
+script = ExtResource("6_map")
+ground_path = NodePath("../StateGround")
 
 [node name="StateGround" parent="." unique_id=26696604 instance=ExtResource("1_ground")]
 area_size = 12.0

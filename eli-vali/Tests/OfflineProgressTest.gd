@@ -19,11 +19,12 @@ extends SceneTree
 const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
 
 # Ein kleiner Staat mit allen drei Ertragsquellen: Wohnraum (Zuzug), Büro
-# (Einkommen) und Schule (Wissen). Alle Zellen weit weg vom Rathaus (2×2 mittig).
-const HOUSE_A: Vector2i = Vector2i(0, 0)
-const HOUSE_B: Vector2i = Vector2i(1, 0)
-const OFFICE_CELL: Vector2i = Vector2i(0, 2)
-const SCHOOL_CELL: Vector2i = Vector2i(2, 0)
+# (Einkommen) und Schule (Wissen). Alle Zellen liegen im Start-Bauland (HT-112),
+# weit weg vom Rathaus (2×2 mittig).
+const HOUSE_A: Vector2i = Vector2i(4, 4)
+const HOUSE_B: Vector2i = Vector2i(5, 4)
+const OFFICE_CELL: Vector2i = Vector2i(4, 6)
+const SCHOOL_CELL: Vector2i = Vector2i(6, 4)
 
 ## Simulierte Abwesenheit: deutlich über der Berichtsschwelle, deutlich unter dem
 ## Cap – so lässt sich beides getrennt prüfen.

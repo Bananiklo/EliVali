@@ -40,10 +40,14 @@ class_name GameUi
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
+var _land_stages: LandStageLedger
 
 
 func _ready() -> void:
 	_skill_tree = get_node_or_null("/root/SkillTree") as SkillTreeUI
+	_land_stages = get_node_or_null("/root/LandStageManager") as LandStageLedger
+	if _land_stages != null:
+		_land_stages.stage_reached.connect(_on_land_stage_reached)
 
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
@@ -233,6 +237,32 @@ func _on_demolish_requested() -> void:
 func _on_skills_pressed() -> void:
 	if _skill_tree != null:
 		_skill_tree.toggle()
+
+
+# --- Bauland-Expansion (Epic HT-E29) ---------------------------------------
+
+## Der Staat ist gewachsen: das Rathaus hat eine Stufe erreicht, die mehr Fläche
+## bringt. Das ist ein Moment und keine Randnotiz – er bekommt darum denselben
+## Vollbild-Akzent wie ein Level-Aufstieg (HT-149) und dazu eine Karte im
+## Benachrichtigungs-Zentrum, die sagt, was jetzt anders ist.
+##
+## Die Fläche selbst hat der `LandStageManager` längst gesetzt; hier steht nur,
+## was der Spieler davon zu sehen bekommt.
+func _on_land_stage_reached(stage: LandStageData) -> void:
+	if stage == null:
+		return
+
+	var celebration := get_node_or_null("/root/Celebration") as CelebrationLayer
+	if celebration != null:
+		celebration.celebrate(CelebrationLayer.KIND_STATE_LEVEL)
+
+	var toast := get_node_or_null("/root/Toast") as ToastLayer
+	if toast != null:
+		toast.show_notice(
+			&"state_capacity",
+			"Neues Bauland",
+			"%s · %d × %d Felder" % [stage.display_name, stage.area_size, stage.area_size]
+		)
 
 
 # --- Offline-Bericht (HT-94) ------------------------------------------------

@@ -22,12 +22,12 @@ extends SceneTree
 
 const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
 
-# Freie Zellen weit weg vom Rathaus (das mittig 2×2 belegt) und dicht genug
-# beieinander, um Nachbarn zu sein (8er-Nachbarschaft).
-const FREE_CELL: Vector2i = Vector2i(0, 0)
-const NEIGHBOUR_CELL: Vector2i = Vector2i(1, 0)
-const FAR_CELL: Vector2i = Vector2i(0, 11)
-const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
+# Freie Zellen im Start-Bauland (HT-112), weit weg vom Rathaus (das mittig 2×2
+# belegt) und dicht genug beieinander, um Nachbarn zu sein (8er-Nachbarschaft).
+const FREE_CELL: Vector2i = Vector2i(4, 4)
+const NEIGHBOUR_CELL: Vector2i = Vector2i(5, 4)
+const FAR_CELL: Vector2i = Vector2i(4, 11)
+const TOWN_HALL_CELL: Vector2i = Vector2i(9, 9)
 
 var _failures: int = 0
 var _frames: int = 0

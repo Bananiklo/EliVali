@@ -19,9 +19,9 @@ const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
 const LIBRARY: StringName = &"great_library"
 const EXCHANGE: StringName = &"trade_exchange"
 
-## Freie Ecke des Grids – weit weg vom Rathaus in der Mitte (5,5).
-const LIBRARY_CELL: Vector2i = Vector2i(0, 0)
-const SECOND_CELL: Vector2i = Vector2i(3, 0)
+## Freie Ecken des Start-Baulands (HT-112) – weit weg vom Rathaus in der Mitte.
+const LIBRARY_CELL: Vector2i = Vector2i(4, 4)
+const SECOND_CELL: Vector2i = Vector2i(4, 9)
 
 var _failures: int = 0
 var _frames: int = 0

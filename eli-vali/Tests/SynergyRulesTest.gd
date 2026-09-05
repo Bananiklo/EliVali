@@ -149,6 +149,7 @@ func _test_sum_effect_for_pairs(catalog: SynergyCatalog) -> void:
 ## Nachbar von beiden, Fabrik und Schule sind es nicht (Abstand 2).
 func _test_collect_adjacent_type_pairs(catalog: SynergyCatalog) -> void:
 	var grid := GridState.new()
+	_open_whole_grid(grid)
 	grid.occupy(Vector2i(3, 5), _make_building(&"factory"))
 	grid.occupy(Vector2i(4, 5), _make_building(&"house"))
 	grid.occupy(Vector2i(5, 5), _make_building(&"school"))
@@ -172,6 +173,7 @@ func _test_collect_adjacent_type_pairs(catalog: SynergyCatalog) -> void:
 ## aber keinen Effekt).
 func _test_house_neighbours_house_has_no_effect(catalog: SynergyCatalog) -> void:
 	var grid := GridState.new()
+	_open_whole_grid(grid)
 	grid.occupy(Vector2i(4, 5), _make_building(&"house"))
 	grid.occupy(Vector2i(4, 6), _make_building(&"house"))
 
@@ -190,6 +192,7 @@ func _test_house_neighbours_house_has_no_effect(catalog: SynergyCatalog) -> void
 ## darf nicht als sein eigener Nachbar in den Paaren auftauchen.
 func _test_multi_cell_building_is_not_its_own_neighbour(catalog: SynergyCatalog) -> void:
 	var grid := GridState.new()
+	_open_whole_grid(grid)
 	grid.occupy_area(Vector2i(5, 5), Vector2i(2, 2), _make_building(&"town_hall"))
 
 	var pairs := SynergyCatalog.collect_adjacent_type_pairs(grid)
@@ -234,6 +237,7 @@ func _test_productivity_effect_is_separate_from_happiness(catalog: SynergyCatalo
 ## das Büro Nachbar von beiden, Schule und Fabrik sind es nicht (Abstand 2).
 func _test_productivity_pairs_feed_the_income_factor(catalog: SynergyCatalog) -> void:
 	var grid := GridState.new()
+	_open_whole_grid(grid)
 	grid.occupy(Vector2i(3, 7), _make_building(&"school"))
 	grid.occupy(Vector2i(4, 7), _make_building(&"office"))
 	grid.occupy(Vector2i(5, 7), _make_building(&"factory"))
@@ -267,3 +271,10 @@ func _has_pair(pairs: Array, a: StringName, b: StringName) -> bool:
 		if (pair[0] == a and pair[1] == b) or (pair[0] == b and pair[1] == a):
 			return true
 	return false
+
+
+## Diese Prüfungen gelten den Synergie-Regeln und nicht dem Staatsgebiet: das
+## ganze Grid wird darum bebaubar gemacht (HT-112), damit die Test-Gebäude auf
+## ihren gewohnten Zellen stehen können.
+func _open_whole_grid(grid: GridState) -> void:
+	grid.set_active_area(GridState.GRID_SIZE)

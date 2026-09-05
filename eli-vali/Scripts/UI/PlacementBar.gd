@@ -390,6 +390,11 @@ func _status_text(status: StringName) -> String:
 			return "Feld gewählt – bereit zum Bauen."
 		BuildController.PLACEMENT_OCCUPIED:
 			return "Dieses Feld ist schon belegt."
+		BuildController.PLACEMENT_LOCKED_LAND:
+			# Kein „geht nicht", sondern der Weg dorthin (HT-114): das Feld ist
+			# frei, es gehört nur noch nicht zum Staat – und das ändert der
+			# nächste Rathaus-Ausbau (Epic HT-E29).
+			return "Hier endet der Staat – ein größeres Rathaus schafft Platz."
 		BuildController.PLACEMENT_LOCKED:
 			# Ein Großprojekt (HT-129) hängt nicht nur am Staatslevel, sondern an
 			# einer eigenen Bedingung – es soll den Grund nennen, den es hat.

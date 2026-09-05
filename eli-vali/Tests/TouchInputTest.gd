@@ -78,6 +78,7 @@ func _process(_delta: float) -> bool:
 	_test_right_drag_keeps_placement()
 	_test_touch_tap_selects()
 	_test_drag_does_not_select()
+	_test_pan_bounds_follow_the_land()
 
 	if _failures == 0:
 		print("TouchInputTest: alle Checks bestanden.")
@@ -339,10 +340,23 @@ func _check_rotation_settled() -> void:
 		"das Rig kreist um die Mitte der Bauflaeche (%s statt %s)"
 			% [rig.global_position, expected]
 	)
+	# Der Anschlag ist seit HT-115 die bebaubare Fläche und nicht mehr der feste
+	# Kartenrahmen: zu Spielbeginn also das mittige Start-Bauland.
+	var bounds := rig.get_pan_bounds()
 	_check(
-		absf(rig.global_position.x) <= rig.area_extent + 0.001
-			and absf(rig.global_position.z) <= rig.area_extent + 0.001,
-		"und bleibt dabei im Gebiet"
+		bounds.position.x >= -GridState.half_extent() - 0.001
+			and bounds.end.x <= GridState.half_extent() + 0.001,
+		"die Pan-Grenze bleibt innerhalb der Karte (%s)" % bounds
+	)
+	_check(
+		is_equal_approx(bounds.size.x, float(GridState.START_AREA_SIZE) * GridState.CELL_SIZE)
+			and is_equal_approx(bounds.size.y, float(GridState.START_AREA_SIZE) * GridState.CELL_SIZE),
+		"und ist genau so gross wie das Start-Bauland (%s)" % bounds.size
+	)
+	_check(
+		bounds.has_point(Vector2(rig.global_position.x, rig.global_position.z)),
+		"das Rig bleibt dabei im Gebiet (%s in %s)"
+			% [rig.global_position, bounds]
 	)
 
 
@@ -443,7 +457,7 @@ func _test_touch_tap_selects() -> void:
 	var controller := _controller()
 	controller.deselect()
 
-	var screen := _screen_of_cell(Vector2i(5, 5))
+	var screen := _screen_of_cell(Vector2i(9, 9))
 	_touch(0, screen, true)
 	_touch(0, screen, false)
 
@@ -460,9 +474,37 @@ func _test_drag_does_not_select() -> void:
 	var controller := _controller()
 	controller.deselect()
 
-	var screen := _screen_of_cell(Vector2i(5, 5))
+	var screen := _screen_of_cell(Vector2i(9, 9))
 	_touch(0, screen, true)
 	_drag(0, screen, screen + Vector2(120.0, 0.0))
 	_touch(0, screen + Vector2(120.0, 0.0), false)
 
 	_check(controller.get_selected_building() == null, "ein Drag waehlt nichts aus")
+
+
+## Freigeschaltetes Bauland vergroessert den Pan-Bereich (HT-115): die Ansicht
+## waechst mit dem Staat, ohne dass jemand die Kamera anfassen muesste.
+func _test_pan_bounds_follow_the_land() -> void:
+	var rig := _rig()
+	var grid := root.get_node("GridManager") as GridState
+	var before := rig.get_pan_bounds()
+
+	# Die Flaeche von Hand vergroessern – wann sie waechst, entscheidet der
+	# `LandStageManager`; hier zaehlt allein, dass die Kamera dem Grid folgt.
+	grid.set_zone_active(GridState.cells_in_area(Vector2i(0, 0), Vector2i(GridState.GRID_SIZE, 2)))
+	var after := rig.get_pan_bounds()
+
+	_check(
+		after.position.y < before.position.y - 0.001,
+		"die Grenze reicht weiter nach Norden (%.2f -> %.2f)" % [before.position.y, after.position.y]
+	)
+	_check(
+		is_equal_approx(after.size.x, float(GridState.GRID_SIZE) * GridState.CELL_SIZE),
+		"und ueber die ganze Breite der neuen Zone (%.2f)" % after.size.x
+	)
+
+	grid.reset_active_cells()
+	_check(
+		rig.get_pan_bounds().is_equal_approx(before),
+		"nach dem Zuruecksetzen gilt wieder das Start-Bauland"
+	)

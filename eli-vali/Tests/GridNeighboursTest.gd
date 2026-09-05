@@ -15,6 +15,12 @@ var _dummy_buildings: Array[Node] = []
 
 func _initialize() -> void:
 	var grid := GridState.new()
+	# Hier geht es um die Ränder des **Grids** und nicht um das Bauland: das
+	# ganze Grid wird darum freigeschaltet (HT-112), sonst ließe sich in einer
+	# Eckzelle gar kein Nachbar mehr aufstellen.
+	grid.set_zone_active(
+		GridState.cells_in_area(Vector2i.ZERO, Vector2i(GridState.GRID_SIZE, GridState.GRID_SIZE))
+	)
 
 	_test_empty_grid_has_no_neighbours(grid)
 	_test_center_cell_full_neighbourhood(grid)

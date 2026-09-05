@@ -10,10 +10,26 @@ class_name GridState
 ## Der GridManager hält ausschließlich Zellzustände (frei / belegt inkl.
 ## Referenz auf das platzierte Gebäude) und meldet Änderungen per Signal. Er
 ## instanziiert oder zerstört selbst nichts – das übernimmt der BuildController.
+##
+## Seit der Bauland-Expansion (HT-112, Epic HT-E29) trägt jede Zelle einen
+## zweiten, davon unabhängigen Zustand: **aktiv oder gesperrt**. Das Grid ist so
+## groß wie das **größte** Staatsgebiet, das es je geben kann; bebaubar ist davon
+## immer nur ein mittiges Quadrat. Zu Beginn ist das die ganze Startplattform
+## (`START_AREA_SIZE`), später ein größeres – wann, entscheidet die Ausbaustufe
+## des Rathauses (`LandStageData`). „Frei" heißt darum ab jetzt „aktiv **und**
+## unbelegt" – wer nur wissen will, ob dort etwas steht, fragt `get_building()`.
 
-## Kantenlänge des quadratischen Grids in Zellen. Passt zur Baufläche der
-## `citybuildkarte.glb` (BuildBorder/BuildTiles reichen von -6 bis +6).
-const GRID_SIZE: int = 12
+## Kantenlänge des quadratischen Grids in Zellen: die **Obergrenze**, nicht die
+## Startgröße. Sie muss zur größten Plattform aus `Data/LandStages/` passen; die
+## Zellkoordinaten hängen daran, eine Änderung verschiebt also bestehende
+## Spielstände (siehe `SaveLedger.SAVE_VERSION`).
+const GRID_SIZE: int = 20
+
+## Kantenlänge des mittigen Start-Baulands in Zellen (HT-112) – die
+## Startplattform (`citybuildkarte.glb`, -6 bis +6). Zugleich die Rückfallebene,
+## wenn es keine Ausbaustufen gibt: ein Grid ohne `LandStageManager` (Tests,
+## Werkzeuge) steht damit genau auf der Startfläche.
+const START_AREA_SIZE: int = 12
 
 ## Kantenlänge einer Zelle in Welt-Einheiten. Passt zur Bodenfläche in
 ## `StateGround` (area_size = GRID_SIZE * CELL_SIZE).
@@ -64,13 +80,35 @@ signal cell_changed(cell: Vector2i, state: CellState)
 ## daraufhin ihre Summen neu, genau wie bei `cell_changed`.
 signal building_changed(cell: Vector2i)
 
+## Die bebaubare Fläche hat sich geändert (HT-112): eine Bauland-Zone ist
+## dazugekommen oder der Start-Zustand wurde wiederhergestellt. Kamera-Clamp und
+## Overlay hängen sich hier ein, statt die Zonen selbst zu beobachten.
+signal active_cells_changed()
+
 # cell (Vector2i) -> platziertes Gebäude (Node). Fehlt der Schlüssel, ist die
 # Zelle frei. Der Zellzustand ist damit immer aus den Daten ableitbar.
 var _occupants: Dictionary = {}
 
+# cell (Vector2i) -> true für jede bebaubare Zelle (HT-112). Ein Dictionary und
+# kein Rechteck: freigeschaltete Zonen müssen zusammen keine rechteckige Fläche
+# ergeben, und die Frage „ist diese Zelle aktiv?" fällt beim Bauen ständig an.
+var _active: Dictionary = {}
+
+
+## Die aktive Fläche steht schon **vor** dem Baum bereit: Tests erzeugen den
+## Manager direkt über `GridState.new()`, und auch dort muss ohne weiteres Zutun
+## das Start-Bauland gelten (in `_ready()` gesetzt käme es dort nie an).
+func _init() -> void:
+	reset_active_cells()
+
 
 ## Setzt das komplette Grid zurück (z. B. für einen Neustart). Entfernt die
 ## Gebäude NICHT aus der Szene – dafür ist der Aufrufer zuständig.
+##
+## Die freigeschaltete Fläche bleibt dabei bewusst stehen: beim Laden eines
+## Spielstands sind die Zonen vor dem Wiederaufbau schon aktiviert (HT-116), und
+## ein Reset hier würde die geladenen Gebäude auf gesperrtem Land landen lassen.
+## Für den Weg zurück aufs Start-Set gibt es `reset_active_cells()`.
 func reset_grid() -> void:
 	var previously_occupied: Array = _occupants.keys()
 	_occupants.clear()
@@ -122,13 +160,113 @@ static func area_to_world(origin: Vector2i, size: Vector2i) -> Vector3:
 	return (cell_to_world(origin) + cell_to_world(far)) * 0.5
 
 
-## Ist die Zelle gültig und unbelegt?
+# --- Aktive Fläche (Bauland-Expansion, HT-112) ------------------------------
+# Zweiter, von der Belegung unabhängiger Zellzustand: aktiv = Staatsgebiet,
+# gesperrt = Land außerhalb. Woran das Wachstum hängt, weiß dieser Manager
+# nicht – er kennt nur die Fläche, die ihm der `LandStageManager` überträgt.
+
+## Kleinste Zelle des Start-Baulands – das Quadrat liegt mittig im Grid.
+static func start_origin() -> Vector2i:
+	return Vector2i(GRID_SIZE - START_AREA_SIZE, GRID_SIZE - START_AREA_SIZE) / 2
+
+
+## Die Zellen des Start-Baulands (mittiges `START_AREA_SIZE`-Quadrat).
+static func start_cells() -> Array[Vector2i]:
+	return cells_in_area(start_origin(), Vector2i(START_AREA_SIZE, START_AREA_SIZE))
+
+
+## Setzt die bebaubare Fläche aufs Start-Bauland zurück (Neugründung, HT-116).
+## Belegte Zellen bleiben unberührt – die räumt der Aufrufer über `reset_grid()`.
+func reset_active_cells() -> void:
+	set_active_area(START_AREA_SIZE)
+
+
+## Setzt die bebaubare Fläche auf ein mittiges Quadrat dieser Kantenlänge – der
+## Weg, auf dem die Ausbaustufen (HT-113) das Staatsgebiet setzen. Ersetzt die
+## bisherige Fläche vollständig und meldet nur eine echte Änderung.
+func set_active_area(size: int) -> void:
+	var edge: int = clampi(size, 0, GRID_SIZE)
+	if edge == get_active_area_size() and _active.size() == edge * edge:
+		return
+
+	_active.clear()
+	var origin := Vector2i(GRID_SIZE - edge, GRID_SIZE - edge) / 2
+	for cell in cells_in_area(origin, Vector2i(edge, edge)):
+		_active[cell] = true
+	active_cells_changed.emit()
+
+
+## Kantenlänge der aktuell bebaubaren Fläche in Zellen (0 ohne aktive Zelle).
+func get_active_area_size() -> int:
+	return active_bounds().size.x
+
+
+## Ist die Zelle gültig und freigeschaltet?
+func is_active_cell(cell: Vector2i) -> bool:
+	return is_valid_cell(cell) and _active.has(cell)
+
+
+## Schaltet die Zellen einer Bauland-Zone frei. Ungültige und bereits aktive
+## Zellen werden übersprungen; `active_cells_changed` feuert höchstens einmal je
+## Aufruf und nur, wenn wirklich Fläche dazugekommen ist.
+func set_zone_active(cells: Array[Vector2i]) -> void:
+	var changed: bool = false
+	for cell in cells:
+		if not is_valid_cell(cell) or _active.has(cell):
+			continue
+		_active[cell] = true
+		changed = true
+	if changed:
+		active_cells_changed.emit()
+
+
+## Alle bebaubaren Zellen (Kopie, Reihenfolge nicht garantiert).
+func get_active_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for cell in _active:
+		cells.append(cell)
+	return cells
+
+
+## Anzahl bebaubarer Zellen – Grundlage für „x von y Feldern" im Freischalt-Dialog.
+func get_active_count() -> int:
+	return _active.size()
+
+
+## Sind alle Zellen des Bereichs freigeschaltet? Die Frage vor dem Bauen eines
+## Mehrfeld-Gebäudes: ein 2×2 darf nicht halb auf gesperrtem Land stehen.
+func is_area_active(origin: Vector2i, size: Vector2i) -> bool:
+	for cell in cells_in_area(origin, size):
+		if not is_active_cell(cell):
+			return false
+	return true
+
+
+## Umschließendes Rechteck der aktiven Fläche in Zellen. Grundlage für den
+## Kamera-Clamp (HT-115) und den Rathaus-Startplatz: beide sollen der wirklich
+## bebaubaren Fläche folgen und nicht dem 12×12-Rahmen. Ohne aktive Zelle ein
+## leeres Rechteck.
+func active_bounds() -> Rect2i:
+	if _active.is_empty():
+		return Rect2i()
+	var lowest := Vector2i(GRID_SIZE, GRID_SIZE)
+	var highest := Vector2i(-1, -1)
+	for cell in _active:
+		lowest.x = mini(lowest.x, cell.x)
+		lowest.y = mini(lowest.y, cell.y)
+		highest.x = maxi(highest.x, cell.x)
+		highest.y = maxi(highest.y, cell.y)
+	return Rect2i(lowest, highest - lowest + Vector2i.ONE)
+
+
+## Ist die Zelle bebaubar, also freigeschaltet und unbelegt? Gesperrtes Bauland
+## ist nie frei – sonst ließe sich außerhalb des Staates bauen (HT-112).
 func is_free(cell: Vector2i) -> bool:
-	return is_valid_cell(cell) and not _occupants.has(cell)
+	return is_active_cell(cell) and not _occupants.has(cell)
 
 
-## Zustand einer Zelle. Ungültige Zellen gelten als BELEGT, damit dort nie
-## gebaut wird.
+## Zustand einer Zelle. Ungültige und gesperrte Zellen gelten als BELEGT, damit
+## dort nie gebaut wird.
 func get_cell_state(cell: Vector2i) -> CellState:
 	return CellState.FREE if is_free(cell) else CellState.OCCUPIED
 

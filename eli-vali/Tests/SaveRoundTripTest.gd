@@ -1,7 +1,8 @@
 extends SceneTree
 ## Round-Trip-Test des Spielstands (Epic HT-E20 / HT-77 + HT-78): speichern,
 ## Zustand verändern, laden – und prüfen, dass Grid, Gebäude-Level, Ressourcen,
-## Einkommensrate und gekaufte Skills wieder stimmen. Zusätzlich der Neustart
+## Einkommensrate, gekaufte Skills und das gewachsene Staatsgebiet (HT-116)
+## wieder stimmen. Zusätzlich der Neustart
 ## (`SaveManager.new_game()`, HT-80) und dass die Leaderboard-Bestwerte (HT-86)
 ## sowohl das Laden als auch den Neustart überstehen.
 ##
@@ -15,14 +16,19 @@ extends SceneTree
 
 const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
 
-const HOUSE_A: Vector2i = Vector2i(0, 0)
-const HOUSE_B: Vector2i = Vector2i(1, 0)
-const TOWN_HALL_CELL: Vector2i = Vector2i(5, 5)
+const HOUSE_A: Vector2i = Vector2i(4, 4)
+const HOUSE_B: Vector2i = Vector2i(5, 4)
+const TOWN_HALL_CELL: Vector2i = Vector2i(9, 9)
 const SKILL_ID: StringName = &"trade_efficiency"
 ## Ein Großprojekt im Bau (HT-132): sein Fertigstellungs-Zeitpunkt muss den
 ## Spielstand überstehen, sonst finge die Bauzeit beim Laden von vorne an.
 const WONDER_ID: StringName = &"great_library"
-const WONDER_CELL: Vector2i = Vector2i(0, 2)
+const WONDER_CELL: Vector2i = Vector2i(4, 6)
+## Ein gewachsenes Staatsgebiet (HT-116) samt einem Haus darauf: die Fläche folgt
+## der Rathaus-Stufe und steht selbst nicht im Spielstand – sie muss beim Laden
+## trotzdem vor den Gebäuden stehen, sonst fällt dieses Haus aus dem Grid.
+const GROWN_TOWN_HALL_LEVEL: int = 5
+const GROWN_HOUSE_CELL: Vector2i = Vector2i(2, 2)
 
 var _failures: int = 0
 var _frames: int = 0
@@ -38,6 +44,7 @@ var _economy: EconomyLedger
 var _skills: SkillLedger
 var _save: SaveLedger
 var _wonders: WonderLedger
+var _stages: LandStageLedger
 var _leaderboard: LeaderboardLedger
 var _achievements: AchievementLedger
 var _meta: MetaLedger
@@ -72,6 +79,7 @@ func _initialize() -> void:
 	_skills = root.get_node("SkillManager") as SkillLedger
 	_save = root.get_node("SaveManager") as SaveLedger
 	_wonders = root.get_node("WonderManager") as WonderLedger
+	_stages = root.get_node("LandStageManager") as LandStageLedger
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 	_achievements = root.get_node("AchievementManager") as AchievementLedger
 	_meta = root.get_node("MetaManager") as MetaLedger
@@ -213,6 +221,24 @@ func _setup_and_save() -> void:
 		_wonder_remaining_before = _wonders.remaining_seconds(WONDER_ID)
 		_check(_wonder_remaining_before > 0.0, "das Grossprojekt ist im Bau")
 
+	# Das Rathaus so weit ausbauen, dass das Staatsgebiet waechst (Epic HT-E29) –
+	# und die neue Flaeche gleich bebauen.
+	_check(not _grid.is_active_cell(GROWN_HOUSE_CELL), "die neue Flaeche ist anfangs gesperrt")
+	_controller.select_building_at(TOWN_HALL_CELL)
+	for step in GROWN_TOWN_HALL_LEVEL - 1:
+		_check(_controller.upgrade_selected(), "Rathaus auf Stufe %d ausgebaut" % (step + 2))
+	_controller.deselect()
+
+	_check(
+		_grid.get_active_area_size() > GridState.START_AREA_SIZE,
+		"das Staatsgebiet ist mit dem Rathaus gewachsen (ist %d)" % _grid.get_active_area_size()
+	)
+	_check(_grid.is_active_cell(GROWN_HOUSE_CELL), "die neue Flaeche ist jetzt bebaubar")
+	_controller.start_placement(house)
+	_controller.set_target_cell(GROWN_HOUSE_CELL)
+	_check(_controller.confirm_placement(), "Haus auf dem neuen Bauland gebaut")
+	_controller.cancel_placement()
+
 	# Skill direkt als gekauft setzen (die Kauf-API braucht Wissen; hier zählt
 	# nur, dass der Effekt-Multiplikator den Round-Trip übersteht).
 	_skills.restore_purchased([SKILL_ID])
@@ -233,8 +259,8 @@ func _setup_and_save() -> void:
 	_knowledge_before = _game_state.knowledge
 
 	_check(
-		_buildings_before == 4,
-		"Rathaus + 2 Haeuser + Grossprojekt stehen (ist %d)" % _buildings_before
+		_buildings_before == 5,
+		"Rathaus + 3 Haeuser + Grossprojekt stehen (ist %d)" % _buildings_before
 	)
 	_check(_level_before == 2, "das ausgebaute Haus ist auf Stufe 2 (ist %d)" % _level_before)
 	_check(_multiplier_before > 1.0, "der Skill hebt den Einkommens-Multiplikator (ist %.3f)" % _multiplier_before)
@@ -251,11 +277,20 @@ func _perturb_and_load() -> void:
 	_check(_controller.demolish_selected(), "zweites Haus abgerissen (Stoerung)")
 	_controller.deselect()
 
-	_check(_grid.get_all_buildings().size() == 3, "nach der Stoerung stehen nur noch 3 Gebaeude")
+	_check(_grid.get_all_buildings().size() == 4, "nach der Stoerung stehen nur noch 4 Gebaeude")
 	_check(not _skills.is_purchased(SKILL_ID), "nach der Stoerung ist der Skill weg")
 
 	_wonders.reset()
 	_check(not _wonders.is_placed(WONDER_ID), "nach der Stoerung laeuft kein Grossprojekt mehr")
+
+	# Das Staatsgebiet zurueck auf die Startflaeche (HT-116): so wie es in einem
+	# frischen Prozess waere, der den Spielstand noch nicht gelesen hat.
+	_stages.restore_for_town_hall_level(1)
+	_check(
+		_grid.get_active_area_size() == GridState.START_AREA_SIZE,
+		"nach der Stoerung gilt wieder die Startflaeche"
+	)
+	_check(not _grid.is_active_cell(GROWN_HOUSE_CELL), "und die neue Flaeche ist gesperrt")
 
 	# Freischaltungen zuletzt leeren, direkt vor dem Laden: im echten Spiel wird
 	# ein Spielstand in einem **frischen Prozess** geladen, der noch keinen Erfolg
@@ -283,7 +318,7 @@ func _check_roundtrip_restored() -> void:
 
 	# Rathaus als 2x2: seine vier Zellen sind belegt.
 	var town_hall_cells := 0
-	for cell in [Vector2i(5, 5), Vector2i(6, 5), Vector2i(5, 6), Vector2i(6, 6)]:
+	for cell in [Vector2i(9, 9), Vector2i(10, 9), Vector2i(9, 10), Vector2i(10, 10)]:
 		if not _grid.is_free(cell):
 			town_hall_cells += 1
 	_check(town_hall_cells == 4, "das Rathaus belegt wieder 2x2 Zellen (ist %d)" % town_hall_cells)
@@ -309,6 +344,19 @@ func _check_roundtrip_restored() -> void:
 	_check(
 		wonder_building != null and wonder_building.is_under_construction(),
 		"es steht als Baustelle in der Welt"
+	)
+
+	# Staatsgebiet (HT-116): die Flaeche ist wieder da – abgeleitet aus der
+	# Rathaus-Stufe im Spielstand – und das Haus darauf steht wieder. Genau die
+	# Reihenfolge, die `load_game()` einhalten muss.
+	_check(
+		_grid.get_active_area_size() > GridState.START_AREA_SIZE,
+		"das gewachsene Staatsgebiet ist wiederhergestellt (ist %d)" % _grid.get_active_area_size()
+	)
+	_check(_grid.is_active_cell(GROWN_HOUSE_CELL), "die neue Flaeche ist wieder bebaubar")
+	_check(
+		_grid.get_building(GROWN_HOUSE_CELL) != null,
+		"das Haus auf dem neuen Bauland steht wieder"
 	)
 
 	_check(_skills.is_purchased(SKILL_ID), "der gekaufte Skill ist wiederhergestellt")
@@ -353,6 +401,13 @@ func _check_new_game_reset() -> void:
 		"'Neues Spiel' laesst das Grossprojekt neu bauen"
 	)
 	_check(is_equal_approx(_game_state.money, GameState.START_MONEY), "das Geld ist auf dem Startwert")
+	# Staatsgebiet (HT-116): eine Neugruendung faengt wieder auf der Startflaeche
+	# an – das neue Rathaus steht auf Stufe 1.
+	_check(
+		_grid.get_active_area_size() == GridState.START_AREA_SIZE,
+		"'Neues Spiel' setzt das Staatsgebiet zurueck (ist %d)" % _grid.get_active_area_size()
+	)
+	_check(not _grid.is_active_cell(GROWN_HOUSE_CELL), "die Erweiterung ist wieder gesperrt")
 	_check(not _skills.is_purchased(SKILL_ID), "nach 'Neues Spiel' ist kein Skill gekauft")
 	_check(is_equal_approx(_economy.income_multiplier, 1.0), "der Einkommens-Multiplikator ist wieder neutral")
 	_check(not _save.has_save(), "'Neues Spiel' hat den Spielstand geloescht")

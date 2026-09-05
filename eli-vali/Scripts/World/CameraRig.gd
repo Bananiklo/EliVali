@@ -111,11 +111,22 @@ const FLATTEST_PITCH_DEG: float = -45.0
 
 ## Halbe Kantenlänge des begrenzenden Gebiets. Wird beim Start automatisch vom
 ## `StateGround` übernommen (halbe `area_size`, bei der aktuellen Map 6.0).
+##
+## Seit der Bauland-Expansion (HT-115) ist das nur noch die **Rückfallebene**:
+## gibt es einen `GridManager`, folgt der Pan-Clamp der wirklich bebaubaren
+## Fläche (`get_pan_bounds()`) und nicht mehr dem festen Rahmen der Karte.
 @export var area_extent: float = 6.0
 
 var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
+
+# Grid für den Pan-Clamp (HT-115); `null` in Szenen ohne Autoloads.
+var _grid: GridState = null
+
+# Erlaubter Bereich des Zielpunkts in der XZ-Ebene, aus der aktiven Fläche
+# abgeleitet. Wird bei jeder Freischaltung neu gesetzt.
+var _pan_bounds: Rect2 = Rect2()
 
 # Drehung um die Mitte der Baufläche im Bogenmaß. `_yaw` zieht geglättet zum
 # `_target_yaw` nach; beide wandern immer gemeinsam (siehe `_update_rotation`).
@@ -145,6 +156,15 @@ func _ready() -> void:
 	var ground := get_tree().get_first_node_in_group("state_ground")
 	if ground != null and ground.has_method("get_area_extent"):
 		area_extent = ground.get_area_extent()
+
+	# Der eigentliche Anschlag ist die bebaubare Fläche (HT-115): der Staat
+	# beginnt kleiner als die Karte und wächst über freigeschaltete Bauland-Zonen.
+	# Die Ansicht wächst mit – dass sich die Grenze bewegt, ist Teil des
+	# Fortschritts.
+	_grid = get_node_or_null("/root/GridManager") as GridState
+	if _grid != null:
+		_grid.active_cells_changed.connect(_on_active_cells_changed)
+	_refresh_pan_bounds()
 
 	_clamp_to_area()
 
@@ -526,6 +546,42 @@ func _far_pitch_deg() -> float:
 
 func _clamp_to_area() -> void:
 	var pos := global_position
-	pos.x = clampf(pos.x, -area_extent, area_extent)
-	pos.z = clampf(pos.z, -area_extent, area_extent)
+	pos.x = clampf(pos.x, _pan_bounds.position.x, _pan_bounds.end.x)
+	pos.z = clampf(pos.z, _pan_bounds.position.y, _pan_bounds.end.y)
 	global_position = pos
+
+
+# --- Pan-Grenze (HT-115) ----------------------------------------------------
+
+## Der erlaubte Bereich des Zielpunkts in der XZ-Ebene (x/y des `Rect2` sind
+## Welt-x/z). Öffentlich, damit sich der Anschlag prüfen lässt, ohne die Kamera
+## an ihn heranzufahren.
+func get_pan_bounds() -> Rect2:
+	return _pan_bounds
+
+
+## Leitet die Grenze aus der bebaubaren Fläche ab. Ohne Grid bleibt es beim
+## quadratischen Rahmen aus `area_extent` – so bleibt eine Szene ohne Autoloads
+## (Kit-Demo, Werkzeuge) bedienbar.
+func _refresh_pan_bounds() -> void:
+	var bounds: Rect2i = _grid.active_bounds() if _grid != null else Rect2i()
+	if bounds.size == Vector2i.ZERO:
+		_pan_bounds = Rect2(
+			-area_extent, -area_extent, area_extent * 2.0, area_extent * 2.0
+		)
+		return
+
+	# Von der Mitte der Eckzellen auf ihre Außenkanten: die Ansicht darf bis an
+	# den Rand des Baulands, nicht nur bis zur letzten Zellmitte.
+	var half: float = GridState.CELL_SIZE * 0.5
+	var lowest: Vector3 = GridState.cell_to_world(bounds.position)
+	var highest: Vector3 = GridState.cell_to_world(bounds.end - Vector2i.ONE)
+	_pan_bounds = Rect2(
+		Vector2(lowest.x - half, lowest.z - half),
+		Vector2(highest.x - lowest.x + GridState.CELL_SIZE, highest.z - lowest.z + GridState.CELL_SIZE)
+	)
+
+
+func _on_active_cells_changed() -> void:
+	_refresh_pan_bounds()
+	_clamp_to_area()

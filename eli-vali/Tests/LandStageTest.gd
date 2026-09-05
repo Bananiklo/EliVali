@@ -1,0 +1,202 @@
+extends SceneTree
+## Selbsttest der Ausbaustufen des Staatsgebiets (Epic HT-E29).
+##
+## Zwei Fragen: Passen die Stufen in `Data/LandStages/` zum Grid – Startfläche,
+## Reihenfolge, größte Stufe? Und wächst die bebaubare Fläche wirklich mit der
+## Stufe des Rathauses, ohne dass ein geladener Spielstand dabei eine Meldung
+## auslöst?
+##
+## Ausführen:
+##   Godot --headless --script res://Tests/LandStageTest.gd
+## Exit-Code 0 = alle Checks bestanden, 1 = mindestens ein Fehler.
+
+var _failures: int = 0
+var _frames: int = 0
+
+# Vom Signal `stage_reached` gezählte Meldungen.
+var _reached: int = 0
+
+
+## Gearbeitet wird gegen die echten Autoloads: der `LandStageManager` überträgt
+## seine Fläche an den `GridManager`, und diese Kopplung ist der halbe
+## Ticket-Inhalt. Erst nach einer Runde Hauptschleife stehen beide bereit.
+func _process(_delta: float) -> bool:
+	_frames += 1
+	if _frames < 2:
+		return false
+
+	var grid := root.get_node("GridManager") as GridState
+	var stages := root.get_node("LandStageManager") as LandStageLedger
+
+	_test_catalog(stages)
+	_test_stages_fit_the_grid(stages)
+	_test_stage_for_level(stages)
+	_test_area_for_level(stages)
+	_test_apply_grows_the_area(grid, stages)
+	_test_restore_is_silent(grid, stages)
+
+	stages.restore_for_town_hall_level(1)
+
+	if _failures == 0:
+		print("LandStageTest: alle Checks bestanden.")
+		quit(0)
+	else:
+		printerr("LandStageTest: %d Fehler." % _failures)
+		quit(1)
+	return true
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("  FEHLGESCHLAGEN: ", message)
+
+
+## Der Katalog lädt alle `.tres` aus `Data/LandStages/`, aufsteigend nach der
+## verlangten Rathaus-Stufe.
+func _test_catalog(stages: LandStageLedger) -> void:
+	var all := stages.get_all()
+	_check(all.size() >= 2, "es gibt mindestens zwei Ausbaustufen (sind %d)" % all.size())
+
+	var previous: LandStageData = null
+	for stage in all:
+		_check(stage.id != &"", "jede Stufe hat eine id")
+		_check(not stage.display_name.is_empty(), "Stufe '%s' hat einen Anzeigenamen" % stage.id)
+		_check(stage.required_town_hall_level >= 1, "Stufe '%s' verlangt eine gueltige Rathaus-Stufe" % stage.id)
+		if previous != null:
+			_check(
+				stage.required_town_hall_level > previous.required_town_hall_level,
+				"'%s' kommt nach '%s'" % [stage.id, previous.id]
+			)
+			_check(
+				stage.area_size > previous.area_size,
+				"'%s' bringt mehr Flaeche als '%s'" % [stage.id, previous.id]
+			)
+		previous = stage
+
+
+## Die Stufen und das Grid müssen zueinander passen: die erste ist die
+## Startfläche, die letzte füllt das Grid genau aus.
+func _test_stages_fit_the_grid(stages: LandStageLedger) -> void:
+	var all := stages.get_all()
+	if all.is_empty():
+		return
+
+	var first: LandStageData = all[0]
+	_check(first.required_town_hall_level == 1, "die erste Stufe gilt ab Rathaus-Stufe 1")
+	_check(
+		first.area_size == GridState.START_AREA_SIZE,
+		"und ist genau die Startflaeche des Grids (%d statt %d)"
+			% [first.area_size, GridState.START_AREA_SIZE]
+	)
+	_check(first.map_scene != null, "die Startflaeche bringt ihre Plattform mit")
+
+	var last: LandStageData = all[all.size() - 1]
+	_check(
+		last.area_size == GridState.GRID_SIZE,
+		"die groesste Stufe fuellt das Grid genau aus (%d statt %d)"
+			% [last.area_size, GridState.GRID_SIZE]
+	)
+
+
+## `stage_for_level` liefert die letzte erfüllte Stufe – die reine Regel dahinter.
+func _test_stage_for_level(stages: LandStageLedger) -> void:
+	var all := stages.get_all()
+	var first: LandStageData = all[0]
+	var second: LandStageData = all[1]
+
+	_check(LandStageData.stage_for_level(all, 0) == null, "ohne Rathaus gilt keine Stufe")
+	_check(LandStageData.stage_for_level(all, 1) == first, "Stufe 1 -> Startflaeche")
+	_check(
+		LandStageData.stage_for_level(all, second.required_town_hall_level - 1) == first,
+		"eine Stufe vor der Erweiterung gilt noch die Startflaeche"
+	)
+	_check(
+		LandStageData.stage_for_level(all, second.required_town_hall_level) == second,
+		"genau auf der verlangten Stufe greift die Erweiterung"
+	)
+	_check(
+		LandStageData.stage_for_level(all, 999) == all[all.size() - 1],
+		"ueber allen Bedingungen gilt die groesste Stufe"
+	)
+	_check(
+		LandStageData.stage_for_level([] as Array[LandStageData], 5) == null,
+		"ohne Katalog gibt es keine Stufe"
+	)
+
+
+## `area_for_level` klemmt aufs Grid und fällt ohne Stufe auf die Startfläche.
+func _test_area_for_level(stages: LandStageLedger) -> void:
+	var all := stages.get_all()
+	_check(
+		LandStageData.area_for_level(all, 0, GridState.START_AREA_SIZE) == GridState.START_AREA_SIZE,
+		"ohne erfuellte Stufe gilt die Startflaeche"
+	)
+	_check(
+		LandStageData.area_for_level(all, 1, 0) == all[0].area_size,
+		"mit Stufe gilt ihre Kantenlaenge"
+	)
+	_check(
+		LandStageData.area_for_level(all, 999, 0) <= GridState.GRID_SIZE,
+		"und nie mehr, als das Grid hergibt"
+	)
+
+
+## Der Kern des Epics: eine höhere Rathaus-Stufe vergrößert das Staatsgebiet,
+## und der Aufstieg meldet sich genau einmal.
+func _test_apply_grows_the_area(grid: GridState, stages: LandStageLedger) -> void:
+	stages.restore_for_town_hall_level(1)
+	var before: int = grid.get_active_area_size()
+	_check(
+		before == GridState.START_AREA_SIZE,
+		"mit Rathaus-Stufe 1 gilt die Startflaeche (ist %d)" % before
+	)
+
+	var second: LandStageData = stages.get_all()[1]
+	_check(
+		stages.next_town_hall_level() == second.required_town_hall_level,
+		"der naechste Ausbau steht an (Rathaus-Stufe %d)" % stages.next_town_hall_level()
+	)
+
+	_reached = 0
+	var handler := func(_stage: LandStageData) -> void: _reached += 1
+	stages.stage_reached.connect(handler)
+
+	stages.apply_for_town_hall_level(second.required_town_hall_level)
+	_check(
+		grid.get_active_area_size() == second.area_size,
+		"das Staatsgebiet waechst auf %d (ist %d)" % [second.area_size, grid.get_active_area_size()]
+	)
+	_check(stages.get_current() == second, "und die Stufe gilt als erreicht")
+	_check(_reached == 1, "der Aufstieg meldet sich genau einmal (ist %d)" % _reached)
+
+	stages.apply_for_town_hall_level(second.required_town_hall_level)
+	_check(_reached == 1, "dieselbe Stufe noch einmal meldet sich nicht")
+
+	# Die neue Flaeche ist auch wirklich bebaubar.
+	var margin: int = (GridState.GRID_SIZE - second.area_size) / 2
+	_check(grid.is_active_cell(Vector2i(margin, margin)), "die neue Ecke ist bebaubar")
+
+	stages.stage_reached.disconnect(handler)
+
+
+## Ein geladener Spielstand ist kein Ereignis: die Fläche steht, die Meldung
+## bleibt aus (HT-116).
+func _test_restore_is_silent(grid: GridState, stages: LandStageLedger) -> void:
+	stages.restore_for_town_hall_level(1)
+
+	_reached = 0
+	var handler := func(_stage: LandStageData) -> void: _reached += 1
+	stages.stage_reached.connect(handler)
+
+	var last: LandStageData = stages.get_all()[stages.get_all().size() - 1]
+	stages.restore_for_town_hall_level(last.required_town_hall_level)
+
+	_check(
+		grid.get_active_area_size() == last.area_size,
+		"das Laden setzt die Flaeche der gespeicherten Stufe (ist %d)" % grid.get_active_area_size()
+	)
+	_check(_reached == 0, "und meldet dabei nichts (sind %d Meldungen)" % _reached)
+	_check(stages.next_town_hall_level() == 0, "auf der letzten Stufe steht kein Ausbau mehr an")
+
+	stages.stage_reached.disconnect(handler)

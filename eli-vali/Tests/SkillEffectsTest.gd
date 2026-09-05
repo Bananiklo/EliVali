@@ -25,14 +25,15 @@ const WORLD_SCENE: String = "res://Scenes/World/World.tscn"
 const PLENTY_MONEY: float = 500000.0
 const PLENTY_KNOWLEDGE: float = 50000.0
 
-## Zellen für die Test-Gebäude. Weit weg vom Rathaus (mittig 2×2), und die drei
-## Büros stehen bewusst zusammen – der Verbund-Bonus (HT-164) braucht das.
-const OFFICE_CELLS: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)]
-const HOUSE_CELL: Vector2i = Vector2i(0, 3)
-const SCHOOL_CELL: Vector2i = Vector2i(2, 3)
+## Zellen für die Test-Gebäude. Im Start-Bauland (HT-112) und weit weg vom
+## Rathaus (mittig 2×2); die drei Büros stehen bewusst zusammen – der
+## Verbund-Bonus (HT-164) braucht das.
+const OFFICE_CELLS: Array[Vector2i] = [Vector2i(4, 4), Vector2i(5, 4), Vector2i(6, 4)]
+const HOUSE_CELL: Vector2i = Vector2i(4, 7)
+const SCHOOL_CELL: Vector2i = Vector2i(6, 7)
 ## Zwei Zellen neben dem Haus: außerhalb der normalen Nachbarschaft, innerhalb
 ## der um eine Zelle erweiterten (`synergy_range_bonus`).
-const HOSPITAL_CELL: Vector2i = Vector2i(0, 5)
+const HOSPITAL_CELL: Vector2i = Vector2i(4, 9)
 
 var _failures: int = 0
 var _frames: int = 0

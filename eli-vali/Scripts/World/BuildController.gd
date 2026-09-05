@@ -67,6 +67,11 @@ const PLACEMENT_OK: StringName = &"ok"
 const PLACEMENT_NO_TARGET: StringName = &"no_target"
 ## Die gewählte Zelle ist belegt.
 const PLACEMENT_OCCUPIED: StringName = &"occupied"
+## Die gewählte Fläche ragt über das Staatsgebiet hinaus (HT-114). Ein eigener
+## Zustand und kein „belegt": dort steht nichts, es gehört nur noch nicht zum
+## Staat. Das Gebiet wächst mit dem Rathaus (Epic HT-E29) – der Zustand ist also
+## ein Hinweis auf den nächsten Ausbau und keine Absage.
+const PLACEMENT_LOCKED_LAND: StringName = &"locked_land"
 ## Der Gebäudetyp braucht ein höheres Staatslevel (HT-E15).
 const PLACEMENT_LOCKED: StringName = &"locked"
 ## Das Geld reicht nicht (HT-E6).
@@ -246,9 +251,13 @@ func _build_markers() -> void:
 
 # --- Rathaus (HT-E17) ------------------------------------------------------
 
-## Stellt das einzigartige Rathaus beim Spielstart mittig ins Grid. Ohne
+## Stellt das einzigartige Rathaus beim Spielstart mittig ins Start-Bauland. Ohne
 ## Baukosten und ohne Kapazitätsprüfung – es ist die Quelle der Staatskapazität.
 ## Wie viele Zellen es belegt, sagen seine Daten (HT-156).
+##
+## Die Mitte kommt seit HT-115 aus der **aktiven** Fläche und nicht mehr aus der
+## Grid-Größe: seit der Bauland-Expansion ist das Grid größer als der Staat, und
+## das Rathaus stünde sonst auf gesperrtem Land.
 func _place_initial_town_hall() -> void:
 	if building_scene == null:
 		push_warning("BuildController: building_scene fehlt – kein Rathaus.")
@@ -260,7 +269,7 @@ func _place_initial_town_hall() -> void:
 		return
 
 	var size := data.get_footprint()
-	var origin := Vector2i(GridState.GRID_SIZE / 2, GridState.GRID_SIZE / 2) - size / 2
+	var origin := start_town_hall_origin(_grid.active_bounds(), size)
 
 	# Eigene Kopie wie beim normalen Platzieren (Level/Upgrades, HT-E16).
 	var town_hall := _spawn_building(data.duplicate(), origin, size)
@@ -274,6 +283,14 @@ func _place_initial_town_hall() -> void:
 	# entdeckt (HT-193), sonst waere die einzige Silhouette ein Gebaeude, das der
 	# Spieler laengst vor sich sieht.
 	_game_state.discover_building(TOWN_HALL_ID)
+
+
+## Ursprungszelle des Start-Rathauses in einer bebaubaren Fläche (HT-115): so
+## mittig wie es geht, bei ungerader Restbreite eine Zelle nach links/oben.
+## Statisch und seiteneffektfrei, damit die Rechnung ohne Szenenbaum prüfbar
+## bleibt.
+static func start_town_hall_origin(bounds: Rect2i, size: Vector2i) -> Vector2i:
+	return bounds.position + (bounds.size - size) / 2
 
 
 # --- Spielstand (HT-E20) ---------------------------------------------------
@@ -682,6 +699,12 @@ func get_status_for_cell(cell: Vector2i) -> StringName:
 		return PLACEMENT_NO_TARGET
 	# Die Zielzelle ist die kleinste Ecke: geprüft wird der ganze Grundriss
 	# (HT-156), sonst ließe sich ein 2×2 halb über den Rand setzen.
+	#
+	# Der Rand des Staatsgebiets (HT-114) zuerst: das ist ein anderer Grund als
+	# „belegt" und er soll auch so benannt werden – er löst sich nicht durch eine
+	# Nachbarzelle, sondern durch den nächsten Rathaus-Ausbau.
+	if not _grid.is_area_active(cell, _placement_data.get_footprint()):
+		return PLACEMENT_LOCKED_LAND
 	if not _grid.is_area_free(cell, _placement_data.get_footprint()):
 		return PLACEMENT_OCCUPIED
 	# Großprojekte (HT-129) haben zwei zusätzliche Nein: es steht schon eines,
@@ -954,6 +977,8 @@ func _notify_placement_blocked(status: StringName) -> void:
 	match status:
 		PLACEMENT_OCCUPIED:
 			_toast.show_message("Dieses Feld ist schon belegt")
+		PLACEMENT_LOCKED_LAND:
+			_toast.show_message("Hier endet der Staat – ein größeres Rathaus schafft Platz")
 		PLACEMENT_LOCKED:
 			_toast.show_message(
 				"%s braucht Staatslevel %d"
