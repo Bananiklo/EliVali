@@ -982,6 +982,17 @@ genau so viel vor; bei halber Geschwindigkeit ist sie negativ und schiebt ihn
 nach hinten. Ein Totband von 5 % hält das Rauschen geglätteter Frame-Zeiten
 draußen, damit sich bei normaler Geschwindigkeit nichts aufsummiert.
 
+**Test-Knopf im HUD.** Neben der Einwohnerzahl steht ein Icon-Knopf, der jede
+laufende Bauzeit sofort abschließt – kein Spielinhalt, sondern ein Werkzeug:
+sonst ließe sich eine Bauzeit nur durch Warten prüfen. Der Knopf sitzt bewusst
+oben im HUD und nicht im Debug-Overlay (F3), weil man beim Ausprobieren die Welt
+im Blick behalten will; er ist grau, solange kein Bauarbeiter gebunden ist. Die
+Arbeit macht `ConstructionLedger.finish_all()`, das es für die Selbsttests
+ohnehin gibt: jedes Gebäude geht dabei durch dieselbe Fertigstellung wie im
+Spiel (`construction_finished`), es bleibt also nichts aus. Der Weg führt über
+`GameHud.skip_construction_pressed` → `GameUi`, damit das HUD weiterhin nur
+liest und nie schreibt.
+
 **Drei Bauarbeiter** (`BuildTimes.BUILDER_COUNT`) begrenzen, wie viel
 gleichzeitig laufen darf – Neubau wie Ausbau, jeder Schritt bindet einen. Der
 `ConstructionManager` (Autoload, `class_name ConstructionLedger`) führt dafür
@@ -4331,7 +4342,9 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   wird), die Ausbau-Vorschau im Gebäude-Panel (der Pfeil nennt den Wert der
   nächsten Stufe und verschwindet auf der Höchststufe, HT-210), das
   Benachrichtigungs-Zentrum (eine Haupt-Meldung,
-  Stapel dahinter, aufgeklappte Liste) und dass HUD, Baukatalog,
+  Stapel dahinter, aufgeklappte Liste), den Test-Knopf neben der Einwohnerzahl
+  (gesperrt ohne Baustelle, frei während eines Ausbaus, ein Druck schließt ihn
+  sofort ab und sperrt den Knopf wieder) und dass HUD, Baukatalog,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
   Frame, weil `_ready` in einem `SceneTree`-Skript erst nach `_initialize`

@@ -17,6 +17,10 @@ class_name GameHud
 ## Blick auf den Staat bleibt dadurch frei, und die Kopfzeile wirkt wie die
 ## Statusleiste einer App statt wie eine Werkzeugleiste.
 ##
+## Neben der Einwohnerzahl steht zusätzlich ein **Test-Knopf**, der jede laufende
+## Bauzeit sofort abschließt (`skip_construction_pressed`). Kein Spielinhalt –
+## ein Werkzeug, damit sich eine Bauzeit nicht nur durch Warten prüfen lässt.
+##
 ## Das HUD schreibt nichts – es liest den `GameManager` und die Fach-Manager und
 ## hängt sich an deren `*_changed`-Signale. Werte kommen ausschließlich über
 ## `UiFormat` in den Text, Farben ausschließlich aus den `UiTokens`.
@@ -38,6 +42,11 @@ signal wonders_pressed()
 
 ## Öffnet das Auftrags-Panel (HT-128).
 signal missions_pressed()
+
+## Schließt jeden laufenden Bau sofort ab – **Test-Knopf**, kein Spielinhalt.
+## Der Weg über ein Signal statt über einen Griff zum `ConstructionManager` ist
+## Absicht: das HUD schreibt nichts (siehe Kopf der Datei), `GameUi` verteilt.
+signal skip_construction_pressed()
 
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
@@ -64,6 +73,9 @@ var _knowledge_chip: KitStatChip
 var _happiness_chip: KitStatChip
 var _capacity_chip: KitStatChip
 var _builder_chip: KitStatChip
+
+# Test-Knopf neben der Einwohnerzahl (siehe `skip_construction_pressed`).
+var _skip_build_button: KitIconButton
 
 var _construction: ConstructionLedger
 
@@ -146,6 +158,18 @@ func _build_left_column() -> VBoxContainer:
 	_population_chip.name = "PopulationChip"
 	row.add_child(_money_chip)
 	row.add_child(_population_chip)
+
+	# Test-Knopf: schließt jeden laufenden Bau sofort ab. Bewusst hier oben
+	# neben den Kernressourcen und nicht im Debug-Overlay (F3), weil man beim
+	# Ausprobieren einer Bauzeit die Welt im Blick behalten will – der Knopf muss
+	# ohne Umweg erreichbar sein. Er ist grau, solange nichts gebaut wird: so
+	# sagt er von selbst, ob es gerade etwas zu überspringen gibt.
+	_skip_build_button = UiBuild.icon_button(&"builder")
+	_skip_build_button.name = "SkipBuildButton"
+	_skip_build_button.tooltip_text = "Test: alle Bauzeiten sofort abschließen"
+	_skip_build_button.disabled = true
+	_skip_build_button.pressed.connect(func() -> void: skip_construction_pressed.emit())
+	row.add_child(_skip_build_button)
 
 	# Raten-Anzeige (HT-63) direkt unter den Kernressourcen – dieselbe Spalte,
 	# damit der Blick nicht springt.
@@ -329,6 +353,11 @@ func _on_builders_changed(free: int, total: int) -> void:
 		_builder_chip.set_value_color(UiTokens.COLOR_WARNING)
 	else:
 		_builder_chip.clear_value_color()
+
+	# Ein gebundener Bauarbeiter heißt: irgendwo wird gerade gebaut. Genau dann
+	# hat der Test-Knopf etwas zu tun.
+	if _skip_build_button != null:
+		_skip_build_button.disabled = free >= total
 
 
 func _on_state_level_changed(value: int) -> void:

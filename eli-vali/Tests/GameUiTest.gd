@@ -103,6 +103,7 @@ func _process(_delta: float) -> bool:
 		_test_mission_panel()
 		_test_toasts()
 		_test_safe_area()
+		_test_skip_build_button()
 
 		# Der Skill-Tree wird hier nur geoeffnet. Ein Overlay wird erst
 		# ausgelegt, wenn es sichtbar ist - seine Zeichenflaeche bekommt ihre
@@ -738,6 +739,43 @@ func _test_context_menu() -> void:
 	_check(_grid.is_free(FREE_CELL), "Kontextmenue reisst das Gebaeude ab")
 	_check(not _context_menu.visible, "das Kontextmenue schliesst nach dem Abriss")
 	_check(not _building_panel.visible, "und der Abriss laesst kein Panel stehen")
+	_controller.deselect()
+
+
+## Der Test-Knopf neben der Einwohnerzahl: schließt jede laufende Bauzeit sofort
+## ab (kein Spielinhalt, sondern Werkzeug).
+##
+## Geprüft wird beides – dass er wirklich fertigstellt **und** dass er grau
+## bleibt, solange es nichts zu überspringen gibt. Ein Knopf, der immer klickbar
+## aussieht und meistens nichts tut, wäre beim Testen die schlechtere Auskunft.
+func _test_skip_build_button() -> void:
+	var button := _hud.find_child("SkipBuildButton", true, false) as Button
+	_check(button != null, "das HUD hat den Test-Knopf neben der Einwohnerzahl")
+	if button == null:
+		return
+
+	_construction.finish_all()
+	_check(button.disabled, "ohne Baustelle ist der Knopf gesperrt")
+
+	# Das Rathaus steht immer und laesst sich immer ausbauen – anders als das
+	# Testhaus, das das Kontextmenue vorher abgerissen hat.
+	_controller.select_building_at(TOWN_HALL_CELL)
+	var building := _controller.get_selected_building()
+	_check(building != null, "das Rathaus steht fuer den Ausbau bereit")
+	if building == null:
+		return
+
+	_game_state.money = 100000.0
+	var level_before: int = building.data.level
+	_check(_controller.upgrade_selected(), "der Ausbau des Rathauses startet")
+	_check(building.is_under_construction(), "und ist eine Baustelle")
+	_check(not button.disabled, "waehrend des Baus ist der Knopf frei")
+
+	button.pressed.emit()
+	_check(not building.is_under_construction(), "der Knopf schliesst den Bau sofort ab")
+	_check(building.data.level == level_before + 1, "die Stufe ist danach gestiegen")
+	_check(button.disabled, "und der Knopf ist wieder gesperrt")
+
 	_controller.deselect()
 
 

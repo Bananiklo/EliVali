@@ -67,6 +67,7 @@ func _ready() -> void:
 	_hud.achievements_pressed.connect(_achievement_panel.toggle)
 	_hud.wonders_pressed.connect(_wonder_panel.toggle)
 	_hud.missions_pressed.connect(_mission_panel.toggle)
+	_hud.skip_construction_pressed.connect(_on_skip_construction_pressed)
 
 	# Platz für die Schublade (HT-196): die Kopfzeile rückt nach links, damit die
 	# Schublade sie nicht verdeckt. Die Kamera bleibt dabei bewusst fix – die
@@ -338,6 +339,36 @@ func _on_demolish_requested() -> void:
 func _on_skills_pressed() -> void:
 	if _skill_tree != null:
 		_skill_tree.toggle()
+
+
+# --- Test-Werkzeug ----------------------------------------------------------
+
+## Test-Knopf im HUD: schließt jeden laufenden Bau sofort ab.
+##
+## Kein Spielinhalt, sondern ein Werkzeug – eine Bauzeit ließe sich sonst nur
+## durch Warten prüfen. Die Arbeit macht `ConstructionLedger.finish_all()`, das
+## es für die Selbsttests ohnehin schon gibt; die Fertigstellung läuft dabei über
+## denselben Weg wie im Spiel (`construction_finished` je Gebäude), es bleibt
+## also nichts aus: die Fach-Manager rechnen neu, Großprojekte werden wirksam,
+## der Klang spielt.
+func _on_skip_construction_pressed() -> void:
+	var construction := get_node_or_null("/root/ConstructionManager") as ConstructionLedger
+	if construction == null:
+		return
+
+	var busy: int = construction.busy_builders()
+	if busy <= 0:
+		return
+
+	construction.finish_all()
+
+	var toast := get_node_or_null("/root/Toast") as ToastLayer
+	if toast != null:
+		toast.show_notice(
+			&"builder",
+			"Bauzeit übersprungen",
+			"%d %s sofort fertiggestellt" % [busy, "Bau" if busy == 1 else "Bauten"]
+		)
 
 
 # --- Bauland-Expansion (Epic HT-E29) ---------------------------------------
