@@ -29,8 +29,9 @@ var _grid: GridState
 var _ground: StateGround
 
 # Die eingehängte Plattform, die Szene, aus der sie stammt, und die Kantenlänge,
-# für die sie gebaut ist. Letztere entscheidet, ob der Boden ringsum aushelfen
-# muss.
+# die sie wirklich abdeckt. Letztere entscheidet, ob der Boden ringsum aushelfen
+# muss – und sie wird **gemessen** und nicht aus der Stufe übernommen, siehe
+# `_covered_area()`.
 var _platform: Node3D = null
 var _platform_scene: PackedScene = null
 var _platform_area: int = 0
@@ -82,11 +83,26 @@ func _apply_stage(stage: LandStageData) -> void:
 	if _platform != null:
 		_platform.queue_free()
 	_platform_scene = scene
-	_platform_area = stage.area_size
 	_platform = scene.instantiate() as Node3D
 	_platform.name = "Platform"
 	add_child(_platform)
 	center_platform(_platform)
+	_platform_area = _covered_area(_platform, stage.area_size)
+
+
+## Wie viele Felder die Plattform wirklich abdeckt – gemessen an ihrem
+## Kachelfeld, nicht an `LandStageData.area_size`.
+##
+## Der Unterschied zählt genau dann, wenn etwas nicht stimmt: eine Karte, die
+## kleiner ist als die Stufe behauptet (oder gar keine Kacheln mitbringt), würde
+## sonst als volle Abdeckung gelten – und weil der `StateGround` sich dann
+## versteckt, stünde der Staat auf gar nichts mehr. Gemessen fällt der Boden in
+## dem Fall wieder ein und man sieht wenigstens, wo gebaut werden darf.
+static func _covered_area(platform: Node3D, fallback: int) -> int:
+	var bounds: AABB = tiles_bounds(platform)
+	if bounds.size == Vector3.ZERO:
+		return fallback
+	return int(roundf(minf(bounds.size.x, bounds.size.z) / GridState.CELL_SIZE))
 
 
 ## Rückt eine eingehängte Plattform so, dass die Mitte ihres Kachelfelds auf dem

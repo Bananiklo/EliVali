@@ -257,6 +257,12 @@ mehr Spielraum im Puzzle.
   - In beiden Fällen folgt der `StateGround` der bebaubaren Fläche: sein
     Collider ist die Zieloberfläche aller Bau-Raycasts, außerhalb des
     Staatsgebiets landet ein Tipp also gar nicht erst auf einer Zelle.
+  - Wie viel die Plattform abdeckt, wird **gemessen** und nicht aus
+    `LandStageData.area_size` geglaubt (`_covered_area()`). Der Unterschied
+    zählt genau dann, wenn etwas nicht stimmt: eine Karte, die kleiner ist als
+    die Stufe behauptet, würde sonst als volle Abdeckung gelten – und weil der
+    `StateGround` sich dann versteckt, stünde der Staat auf gar nichts mehr.
+    Gemessen fällt der Boden in dem Fall wieder ein.
   - **Jede Karte wird beim Einhängen zentriert** (`center_platform()`): die
     `.glb`s der Stufen sind in Blender nebeneinander modelliert
     (`citybuildkarte2.glb` mit +32 auf X, `citybuildkarte3.glb` mit +70), damit
