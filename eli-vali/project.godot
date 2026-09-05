@@ -35,10 +35,13 @@ Toast="*res://Scenes/UI/Toast.tscn"
 Celebration="*res://Scenes/UI/Celebration.tscn"
 SkillManager="*res://Scripts/Progression/SkillManager.gd"
 WonderManager="*res://Scripts/Progression/WonderManager.gd"
+MetaManager="*res://Scripts/Progression/MetaManager.gd"
+MissionManager="*res://Scripts/Progression/MissionManager.gd"
 SkillTree="*res://Scenes/UI/SkillTree.tscn"
 SynergyRegistry="*res://Scripts/Core/SynergyRegistry.gd"
 SaveManager="*res://Scripts/Core/SaveManager.gd"
 PauseMenu="*res://Scenes/UI/PauseMenu.tscn"
+MetaPerkPanel="*res://Scenes/UI/MetaPerkPanel.tscn"
 
 [display]
 

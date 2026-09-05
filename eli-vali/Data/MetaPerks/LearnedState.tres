@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_learned_state"]
+script = ExtResource("2_effect")
+effect_type = &"knowledge_multiplier"
+effect_value = 0.10
+
+[resource]
+script = ExtResource("1_data")
+id = &"learned_state"
+display_name = "Gelehrter Staat"
+description = "Deine Bevölkerung erzeugt dauerhaft mehr Wissen."
+icon = &"knowledge"
+sort_order = 40
+cost = 4
+requires = Array[StringName]([&"civic_memory"])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_learned_state")])

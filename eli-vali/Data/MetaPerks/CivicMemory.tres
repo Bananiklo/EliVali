@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_civic_memory"]
+script = ExtResource("2_effect")
+effect_type = &"start_knowledge"
+effect_value = 150.0
+
+[resource]
+script = ExtResource("1_data")
+id = &"civic_memory"
+display_name = "Staatsarchiv"
+description = "Das Wissen des alten Staates geht nicht verloren."
+icon = &"knowledge"
+sort_order = 30
+cost = 2
+requires = Array[StringName]([])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_civic_memory")])

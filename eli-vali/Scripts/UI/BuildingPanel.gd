@@ -8,6 +8,11 @@ class_name BuildingPanel
 ## inklusive Level-Skalierung) und die beiden Aktionen Ausbauen (HT-67) und
 ## Abreißen (HT-68).
 ##
+## Hinter jedem Kennwert, den der nächste Ausbau ändert, steht zusätzlich sein
+## künftiger Wert („12 → 18"): grün, wenn der Ausbau ihn verbessert, orange beim
+## steigenden Kapazitätsbedarf. Ohne diese Vorschau nennt der Ausbau-Knopf nur
+## einen Preis, und der Spieler müsste ausbauen, um zu sehen, wofür.
+##
 ## Gezeigt werden nur Zeilen mit einem Wert ungleich 0 – ein Haus hat kein
 ## Einkommen, und eine Nullzeile ist nur Rauschen.
 ##
@@ -46,6 +51,11 @@ const ICON_SIZE: int = 20
 
 ## Maße eines Stufen-Segments in der Kopfzeile.
 const SEGMENT_SIZE: Vector2 = Vector2(18, 6)
+
+## Zeichen zwischen dem heutigen Wert und dem der nächsten Ausbaustufe. Bewusst
+## ein Pfeil und kein Wort: die Zeile ist schmal, und „12 → 18" liest sich ohne
+## Erklärung.
+const PREVIEW_ARROW: String = "→"
 
 ## Ab so vielen Stufen wird auf Segmente verzichtet (nur noch „3 / 12") – eine
 ## Reihe aus zwanzig Strichen liest niemand mehr.
@@ -307,40 +317,72 @@ func _make_segment(filled: bool) -> Panel:
 
 ## Nur Kennwerte, die dieses Gebäude tatsächlich liefert. Alle Werte kommen aus
 ## den `get_*`-Gettern und tragen damit die Ausbaustufe schon in sich (HT-E16).
+##
+## Lässt sich das Gebäude noch ausbauen, steht hinter jedem Wert, der sich dabei
+## ändert, zusätzlich der Wert der **nächsten** Stufe („12 → 18"). Ohne diese
+## Vorschau ist „Ausbauen · 400" eine Preisangabe ohne Gegenwert – der Spieler
+## müsste ausbauen, um zu sehen, wofür.
 func _refresh_stats(data: BuildingData) -> void:
 	_clear(_stats)
 
+	# Die Stufe, gegen die verglichen wird. Ohne möglichen Ausbau ist es die
+	# aktuelle, und dann fällt jede Vorschau von selbst weg (kein Unterschied).
+	var next_level: int = data.level + 1 if data.can_upgrade() else data.level
+
 	var income: float = data.get_income()
 	if not is_zero_approx(income):
-		_add_stat(&"money", "Einkommen", UiFormat.rate_per_minute(income), UiTokens.COLOR_POSITIVE)
+		_add_stat(
+			&"money", "Einkommen", UiFormat.rate_per_minute(income), UiTokens.COLOR_POSITIVE,
+			_preview_rate(income, data.income_at(next_level))
+		)
 
 	var jobs: int = data.get_jobs()
 	if jobs != 0:
-		_add_stat(&"jobs", "Arbeitsplätze", str(jobs))
+		_add_stat(
+			&"jobs", "Arbeitsplätze", str(jobs), UiTokens.COLOR_TEXT,
+			_preview_int(jobs, data.jobs_at(next_level))
+		)
 
 	var housing: int = data.get_population_capacity()
 	if housing != 0:
-		_add_stat(&"population", "Wohnraum", str(housing))
+		_add_stat(
+			&"population", "Wohnraum", str(housing), UiTokens.COLOR_TEXT,
+			_preview_int(housing, data.population_capacity_at(next_level))
+		)
 
 	var knowledge: float = data.get_knowledge()
 	if not is_zero_approx(knowledge):
-		_add_stat(&"knowledge", "Wissen", UiFormat.rate_per_minute(knowledge), UiTokens.COLOR_POSITIVE)
+		_add_stat(
+			&"knowledge", "Wissen", UiFormat.rate_per_minute(knowledge), UiTokens.COLOR_POSITIVE,
+			_preview_rate(knowledge, data.knowledge_at(next_level))
+		)
 
 	var happiness: float = data.get_happiness()
 	if not is_zero_approx(happiness):
 		_add_stat(
 			&"happiness", "Zufriedenheit", UiFormat.compact_signed(happiness),
-			UiTokens.COLOR_POSITIVE if happiness > 0.0 else UiTokens.COLOR_NEGATIVE
+			UiTokens.COLOR_POSITIVE if happiness > 0.0 else UiTokens.COLOR_NEGATIVE,
+			_preview_signed(happiness, data.happiness_at(next_level))
 		)
 
 	# Versorgungsbauten (Rathaus) liefern Kapazität, alle anderen verbrauchen sie.
 	var supply: int = data.get_state_capacity_supply()
 	if supply > 0:
-		_add_stat(&"state_capacity", "Staatskapazität", "+%d" % supply, UiTokens.COLOR_POSITIVE)
+		_add_stat(
+			&"state_capacity", "Staatskapazität", "+%d" % supply, UiTokens.COLOR_POSITIVE,
+			_preview_int(supply, data.state_capacity_supply_at(next_level), "+%d")
+		)
 
 	var capacity_cost: int = BuildingCosts.capacity_cost(data)
 	if capacity_cost != 0:
-		_add_stat(&"state_capacity", "Kapazitätsbedarf", str(capacity_cost))
+		# Der einzige Kennwert, bei dem „mehr" schlechter ist: ein Ausbau macht
+		# das Gebäude hungriger, und genau das soll man vorher sehen.
+		_add_stat(
+			&"state_capacity", "Kapazitätsbedarf", str(capacity_cost), UiTokens.COLOR_TEXT,
+			_preview_int(
+				capacity_cost, BuildingCosts.capacity_cost_at(data, next_level), "%d", false
+			)
+		)
 
 	# Die Grundfläche steht nur da, wenn sie überhaupt etwas aussagt (HT-156):
 	# bei 1×1 wäre sie eine Selbstverständlichkeit, bei 2×2 der Grund, warum das
@@ -351,8 +393,63 @@ func _refresh_stats(data: BuildingData) -> void:
 		_add_stat(&"", "Grundfläche", "%d × %d" % [footprint.x, footprint.y])
 
 
-func _add_stat(icon_id: StringName, caption: String, value: String, color: Color = UiTokens.COLOR_TEXT) -> void:
-	_stats.add_child(UiBuild.stat_row(icon_id, caption, value, color))
+## Eine Kennwert-Zeile, optional mit der Ausbau-Vorschau hinter dem Wert.
+## `preview` ist das Ergebnis eines der `_preview_*`-Helfer (leer = keine
+## Vorschau, weil der Ausbau an diesem Kennwert nichts ändert).
+func _add_stat(
+	icon_id: StringName,
+	caption: String,
+	value: String,
+	color: Color = UiTokens.COLOR_TEXT,
+	preview: Dictionary = {}
+) -> void:
+	var row := UiBuild.stat_row(icon_id, caption, value, color)
+	if not preview.is_empty():
+		var next_label := UiBuild.label(String(preview["text"]))
+		next_label.name = "Next"
+		next_label.add_theme_color_override("font_color", preview["color"])
+		row.add_child(next_label)
+	_stats.add_child(row)
+
+
+# --- Ausbau-Vorschau (HT-E16) ----------------------------------------------
+# Drei Helfer statt einem, weil jeder Kennwert seine eigene Schreibweise hat
+# (Rate, ganze Zahl, vorzeichenbehaftete Punkte). Alle liefern dasselbe: den
+# Text der nächsten Stufe samt Farbe – oder nichts, wenn der Ausbau an diesem
+# Kennwert nichts ändert. Eine Zeile „12 → 12" wäre nur Rauschen.
+
+## Vorschau einer Rate ("12 /min" -> "→ 18 /min").
+func _preview_rate(current: float, next: float) -> Dictionary:
+	if is_equal_approx(current, next):
+		return {}
+	return _preview(UiFormat.rate_per_minute(next), next > current)
+
+
+## Vorschau einer ganzen Zahl. `format` schreibt sie so, wie der Wert davor
+## steht (z. B. "+%d" bei der gelieferten Staatskapazität); `higher_is_better`
+## entscheidet über die Farbe – beim Kapazitätsbedarf ist mehr schlechter.
+func _preview_int(
+	current: int, next: int, format: String = "%d", higher_is_better: bool = true
+) -> Dictionary:
+	if next == current:
+		return {}
+	return _preview(format % next, (next > current) == higher_is_better)
+
+
+## Vorschau eines vorzeichenbehafteten Wertes (Zufriedenheit).
+func _preview_signed(current: float, next: float) -> Dictionary:
+	if is_equal_approx(current, next):
+		return {}
+	return _preview(UiFormat.compact_signed(next), next > current)
+
+
+## Der Vorschau-Eintrag: Pfeil plus Wert, grün wenn der Ausbau ihn verbessert,
+## orange wenn er ihn verschlechtert.
+func _preview(text: String, better: bool) -> Dictionary:
+	return {
+		"text": "%s %s" % [PREVIEW_ARROW, text],
+		"color": UiTokens.COLOR_POSITIVE if better else UiTokens.COLOR_WARNING,
+	}
 
 
 ## Leert einen Container sofort. `queue_free()` allein reicht nicht: die Knoten

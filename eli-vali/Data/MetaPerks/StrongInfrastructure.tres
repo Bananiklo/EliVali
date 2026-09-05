@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_strong_infrastructure"]
+script = ExtResource("2_effect")
+effect_type = &"state_capacity_multiplier"
+effect_value = 0.15
+
+[resource]
+script = ExtResource("1_data")
+id = &"strong_infrastructure"
+display_name = "Verfassungsordnung"
+description = "Eine erprobte Verwaltung trägt mehr Gebäude."
+icon = &"state_capacity"
+sort_order = 70
+cost = 5
+requires = Array[StringName]([])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_strong_infrastructure")])

@@ -21,6 +21,8 @@ class_name SaveLedger
 ##   - die Leaderboard-Bestwerte (HT-86) und die freigeschalteten Erfolge
 ##     (HT-145) – beide überleben bewusst auch `new_game()` und bilden damit den
 ##     „Meta"-Teil des Spielstands,
+##   - die laufenden Aufträge samt Fortschritt (HT-126): welche Aufträge heute
+##     bzw. diese Woche gelten, wie weit sie sind und was schon abgeholt wurde,
 ##   - die Großprojekte (HT-132): welche fertig sind und wann ein laufender Bau
 ##     fertig wird – als **absoluter** Zeitpunkt, damit er auch während der
 ##     Abwesenheit weiterläuft (wie die Forschungsprojekte),
@@ -137,7 +139,8 @@ func save_game() -> bool:
 		_capture_achievements(),
 		_capture_research(),
 		_game_state().get_discovered_buildings(),
-		_capture_wonders()
+		_capture_wonders(),
+		_capture_missions()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -198,6 +201,9 @@ func load_game() -> bool:
 	_apply_leaderboard(payload.get("leaderboard", {}))
 	# Vor dem Wiederaufbau: die Gebäude fragen hier nach ihrer Restbauzeit.
 	_apply_wonders(payload.get("wonders", {}))
+	# Aufträge (HT-126): der Zustand gehört diesem Staat, nicht dem Spieler –
+	# darum liegt er im Spielstand und nicht im Meta-Save.
+	_apply_missions(payload.get("missions", {}))
 
 	if _world != null and _world.has_method("rebuild_from_save"):
 		_world.rebuild_from_save(payload.get("buildings", []))
@@ -258,9 +264,21 @@ func new_game() -> void:
 	# Großprojekte sind Fortschritt **dieses** Staates, kein Meta-Fortschritt wie
 	# Erfolge und Bestwerte: eine Neugründung fängt ohne sie an (HT-132).
 	_apply_wonders({})
+	# Aufträge ebenso: der Fortschritt gehört dem alten Staat. Die Auswahl des
+	# Tages bleibt dieselbe (sie hängt am Datum), nur die Balken stehen wieder
+	# auf null (HT-126).
+	_apply_missions({})
 
 	if _world != null and _world.has_method("reset_to_new_game"):
 		_world.reset_to_new_game()
+
+	# Startboni der gekauften Meta-Perks (HT-123): ein frischer Staat fängt mit
+	# ihnen an, sonst wäre der Perk-Baum erst ab der übernächsten Gründung zu
+	# spüren. Läuft nach dem Reset, weil `reset_state()` das Geld sonst wieder
+	# auf den Startwert zöge.
+	var meta := get_node_or_null("/root/MetaManager") as MetaLedger
+	if meta != null:
+		meta.apply_start_bonuses()
 
 	_loading = false
 
@@ -388,6 +406,13 @@ func _capture_wonders() -> Dictionary:
 	return wonders.capture_state()
 
 
+func _capture_missions() -> Dictionary:
+	var missions := _mission_ledger()
+	if missions == null:
+		return {}
+	return missions.capture_state()
+
+
 # --- Zustand anwenden -------------------------------------------------------
 
 func _apply_game_state(data: Dictionary) -> void:
@@ -425,6 +450,14 @@ func _apply_wonders(data: Dictionary) -> void:
 	var wonders := _wonder_ledger()
 	if wonders != null:
 		wonders.restore_state(data)
+
+
+## Stellt die laufenden Aufträge samt Fortschritt wieder her (HT-126). Ein
+## leeres Dictionary (Neustart, Spielstand vor HT-E32) zieht frisch für heute.
+func _apply_missions(data: Dictionary) -> void:
+	var missions := _mission_ledger()
+	if missions != null:
+		missions.restore_state(data)
 
 
 func _apply_achievements(ids: Array) -> void:
@@ -478,7 +511,8 @@ static func build_payload(
 	achievements: Array = [],
 	research: Dictionary = {},
 	discovered: Array = [],
-	wonders: Dictionary = {}
+	wonders: Dictionary = {},
+	missions: Dictionary = {}
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -491,6 +525,7 @@ static func build_payload(
 		"research": research,
 		"discovered": discovered,
 		"wonders": wonders,
+		"missions": missions,
 	}
 
 
@@ -570,3 +605,7 @@ func _progression_core() -> ProgressionCore:
 
 func _wonder_ledger() -> WonderLedger:
 	return get_node_or_null("/root/WonderManager") as WonderLedger
+
+
+func _mission_ledger() -> MissionLedger:
+	return get_node_or_null("/root/MissionManager") as MissionLedger

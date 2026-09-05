@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"daily_buildings"
+display_name = "Bauboom"
+description = "Halte 20 fertige Gebäude in deinem Staat."
+icon = &"town_hall"
+sort_order = 60
+period = &"daily"
+condition = &"buildings"
+target = &""
+threshold = 20.0
+hold_seconds = 0.0
+reward_type = &"money"
+reward_value = 2000.0

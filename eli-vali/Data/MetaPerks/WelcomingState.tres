@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_welcoming_state"]
+script = ExtResource("2_effect")
+effect_type = &"growth_multiplier"
+effect_value = 0.10
+
+[resource]
+script = ExtResource("1_data")
+id = &"welcoming_state"
+display_name = "Offener Staat"
+description = "Dein Ruf eilt dir voraus – Zuzug fällt dauerhaft leichter."
+icon = &"population"
+sort_order = 60
+cost = 3
+requires = Array[StringName]([])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_welcoming_state")])

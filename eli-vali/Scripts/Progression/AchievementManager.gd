@@ -44,6 +44,13 @@ const CONDITION_BUILDINGS: StringName = &"buildings"
 ## Anzahl der Gebäude eines Typs – `AchievementData.target` nennt die id.
 const CONDITION_BUILDING_TYPE: StringName = &"building_type"
 
+## Zufriedenheit in Punkten (`GameManager.happiness`, 0..100). Seit HT-125 im
+## Katalog, weil die Auftragskarten sie als Bedingung brauchen – die
+## Bedingungs-Sprache gehört diesem Ledger und soll nicht zweimal existieren.
+const CONDITION_HAPPINESS: StringName = &"happiness"
+## Gesamteinkommen je Minute (`EconomyManager.get_total_income_per_minute()`).
+const CONDITION_INCOME_PER_MINUTE: StringName = &"income_per_minute"
+
 ## Alle bekannten Bedingungen – der Katalog warnt beim Laden bei allem anderen.
 const CONDITIONS: Array[StringName] = [
 	CONDITION_POPULATION,
@@ -52,6 +59,8 @@ const CONDITIONS: Array[StringName] = [
 	CONDITION_STATE_LEVEL,
 	CONDITION_BUILDINGS,
 	CONDITION_BUILDING_TYPE,
+	CONDITION_HAPPINESS,
+	CONDITION_INCOME_PER_MINUTE,
 ]
 
 ## Wie eine Bedingung im Fließtext heißt (`condition_text()`). Hier und nicht in
@@ -64,6 +73,8 @@ const CONDITION_LABELS: Dictionary = {
 	CONDITION_KNOWLEDGE: "Wissen",
 	CONDITION_STATE_LEVEL: "Staatslevel",
 	CONDITION_BUILDINGS: "Gebäude",
+	CONDITION_HAPPINESS: "Zufriedenheit",
+	CONDITION_INCOME_PER_MINUTE: "Einkommen je Minute",
 }
 
 # --- Belohnungs-Schlüssel (`AchievementData.reward_type`) --------------------
@@ -234,8 +245,18 @@ func collect_stats() -> Dictionary:
 		CONDITION_STATE_LEVEL: float(_game_state.state_level),
 		# Gezählt wird, was steht – eine Baustelle ist noch kein Gebäude (HT-E33).
 		CONDITION_BUILDINGS: float(_grid.get_active_buildings().size()),
+		CONDITION_HAPPINESS: _game_state.happiness,
+		CONDITION_INCOME_PER_MINUTE: _income_per_minute(),
 		STAT_BUILDING_COUNTS: ProgressionCore.count_buildings_by_id(_grid.get_active_buildings()),
 	}
+
+
+## Das Gesamteinkommen je Minute, 0 ohne laufenden `EconomyManager`. Bewusst
+## frisch geholt statt gemerkt: dieser Ledger hält keinen fremden Autoload über
+## seine Lebenszeit hinaus fest.
+func _income_per_minute() -> float:
+	var economy := get_node_or_null("/root/EconomyManager") as EconomyLedger
+	return economy.get_total_income_per_minute() if economy != null else 0.0
 
 
 # --- Freischalten -----------------------------------------------------------
@@ -381,8 +402,12 @@ static func condition_text(
 	var label: String = String(CONDITION_LABELS.get(condition, ""))
 	if label.is_empty():
 		return ""
-	if condition == CONDITION_STATE_LEVEL:
+	# Staatslevel und Zufriedenheit sind Skalenwerte, keine Mengen: sie stehen
+	# hinter ihrem Namen ("Staatslevel 3"), nicht davor ("3 Staatslevel").
+	if condition == CONDITION_STATE_LEVEL or condition == CONDITION_HAPPINESS:
 		return "%s %d" % [label, int(threshold)]
+	if condition == CONDITION_INCOME_PER_MINUTE:
+		return UiFormat.rate_per_minute(threshold)
 	return "%s %s" % [UiFormat.compact_number(threshold), label]
 
 

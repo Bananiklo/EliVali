@@ -6,7 +6,7 @@ class_name GameHud
 ## (Geld, Bevölkerung) groß und kontrastreich, rechts die Sekundärwerte
 ## (Staatslevel, Wissen, Zufriedenheit, Staatskapazität) klein und gedämpft, dazu
 ## die Einstiege in Steuern (HT-69), Skill-Tree (HT-70), Bestenliste (HT-88),
-## Erfolge (HT-146) und Großprojekte (HT-131). Darunter hängt
+## Erfolge (HT-146), Großprojekte (HT-131) und Aufträge (HT-128). Darunter hängt
 ## die Raten-Anzeige (`RateStrip`, HT-63).
 ##
 ## Die Hierarchie ist Absicht: der Spieler soll im Vorbeischauen Geld und
@@ -35,6 +35,9 @@ signal achievements_pressed()
 
 ## Öffnet das Großprojekt-Panel (HT-131).
 signal wonders_pressed()
+
+## Öffnet das Auftrags-Panel (HT-128).
+signal missions_pressed()
 
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
@@ -201,6 +204,14 @@ func _build_right_column() -> VBoxContainer:
 	wonders_button.tooltip_text = "Großprojekte"
 	wonders_button.pressed.connect(func() -> void: wonders_pressed.emit())
 	actions.add_child(wonders_button)
+
+	# Aufträge (HT-128) stehen als letzter Einstieg in der Reihe: sie sind das
+	# Tagesziel und werden am häufigsten geöffnet.
+	var missions_button := UiBuild.icon_button(&"check")
+	missions_button.name = "MissionsButton"
+	missions_button.tooltip_text = "Aufträge"
+	missions_button.pressed.connect(func() -> void: missions_pressed.emit())
+	actions.add_child(missions_button)
 
 	return column
 

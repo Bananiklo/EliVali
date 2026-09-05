@@ -24,8 +24,10 @@ class_name StateEffects
 ## festhalten. Ohne laufende Szene (Unit-Tests) sind alle Summen 0.
 
 ## Autoload-Namen der Quellen, in denen Modifikatoren entstehen. Reihenfolge ist
-## bedeutungslos – die Summen addieren sich.
-const SOURCES: Array[StringName] = [&"SkillManager", &"WonderManager"]
+## bedeutungslos – die Summen addieren sich. Seit HT-123 ist der `MetaManager`
+## die dritte Quelle: gekaufte Meta-Perks wirken wie ein Skill oder ein
+## Großprojekt, nur über die Neugründung hinweg.
+const SOURCES: Array[StringName] = [&"SkillManager", &"WonderManager", &"MetaManager"]
 
 
 ## Summe eines Effekt-Typs über **alle** Quellen. `target` grenzt auf einen

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_treasury_reserve"]
+script = ExtResource("2_effect")
+effect_type = &"start_money"
+effect_value = 3000.0
+
+[resource]
+script = ExtResource("1_data")
+id = &"treasury_reserve"
+display_name = "Staatsreserve"
+description = "Eine gefüllte Kasse zum Start – genug für die ersten Ausbaustufen."
+icon = &"money"
+sort_order = 20
+cost = 3
+requires = Array[StringName]([&"founding_capital"])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_treasury_reserve")])

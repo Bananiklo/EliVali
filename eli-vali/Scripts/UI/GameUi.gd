@@ -5,8 +5,8 @@ class_name GameUi
 ## Eine einzige Stelle, an der HUD (HT-62/63), Baukatalog (HT-E48),
 ## Großprojekt-Panel (HT-131),
 ## Platzier-Leiste (HT-65), Gebäude-Panel (HT-66/67/68), Steuer-Panel (HT-69),
-## Leaderboard-Panel (HT-88), der Offline-Bericht (HT-94) und das Erfolge-Panel
-## (HT-146) zusammenkommen und
+## Leaderboard-Panel (HT-88), der Offline-Bericht (HT-94), das Erfolge-Panel
+## (HT-146) und das Auftrags-Panel (HT-128) zusammenkommen und
 ## mit dem `BuildController` verbunden werden. Die Panels
 ## kennen einander dadurch nicht – sie melden Wünsche, die `GameUi` verteilt sie.
 ##
@@ -35,6 +35,7 @@ class_name GameUi
 @onready var _offline_report: OfflineReportPanel = $OfflineReport
 @onready var _achievement_panel: AchievementPanel = $AchievementPanel
 @onready var _wonder_panel: WonderPanel = $WonderPanel
+@onready var _mission_panel: MissionPanel = $MissionPanel
 @onready var _floating_text: FloatingTextLayer = $FloatingText
 
 var _controller: BuildController
@@ -49,6 +50,7 @@ func _ready() -> void:
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
 	_hud.achievements_pressed.connect(_achievement_panel.toggle)
 	_hud.wonders_pressed.connect(_wonder_panel.toggle)
+	_hud.missions_pressed.connect(_mission_panel.toggle)
 
 	# Platz für die Schublade (HT-196): die Kopfzeile rückt nach links, damit die
 	# Schublade sie nicht verdeckt. Die Kamera bleibt dabei bewusst fix – die

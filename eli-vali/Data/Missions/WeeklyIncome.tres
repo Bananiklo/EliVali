@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"weekly_income"
+display_name = "Blühende Wirtschaft"
+description = "Bring dein Einkommen auf 1.500 je Minute."
+icon = &"tax"
+sort_order = 130
+period = &"weekly"
+condition = &"income_per_minute"
+target = &""
+threshold = 1500.0
+hold_seconds = 0.0
+reward_type = &"constitution"
+reward_value = 1.0

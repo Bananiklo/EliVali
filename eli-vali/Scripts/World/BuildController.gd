@@ -225,6 +225,12 @@ func _ready() -> void:
 		save.load_game()
 	else:
 		_place_initial_town_hall()
+		# Erststart ohne Spielstand: die Startboni der gekauften Meta-Perks
+		# (HT-123) gehören auch hierher – bei einer Neugründung bucht sie
+		# `SaveLedger.new_game()`.
+		var meta := get_node_or_null("/root/MetaManager") as MetaLedger
+		if meta != null:
+			meta.apply_start_bonuses()
 
 
 func _build_markers() -> void:

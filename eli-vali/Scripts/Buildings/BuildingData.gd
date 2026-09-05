@@ -228,61 +228,103 @@ func get_cost() -> float:
 
 ## Laufendes Einkommen auf der aktuellen Ausbaustufe.
 func get_income() -> float:
-	var lvl := level_data(level)
-	if lvl != null:
-		return lvl.income
-	_warn_formula_fallback()
-	return scaled_by_level(income, level, level_stat_growth)
+	return income_at(level)
 
 
 ## Arbeitsplätze auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
 func get_jobs() -> int:
-	var lvl := level_data(level)
-	if lvl != null:
-		return lvl.jobs
-	_warn_formula_fallback()
-	return int(round(scaled_by_level(jobs, level, level_stat_growth)))
+	return jobs_at(level)
 
 
 ## Wohnkapazität auf der aktuellen Ausbaustufe (kaufmännisch gerundet).
 func get_population_capacity() -> int:
-	var lvl := level_data(level)
-	if lvl != null:
-		return lvl.population_capacity
-	_warn_formula_fallback()
-	return int(round(scaled_by_level(population_capacity, level, level_stat_growth)))
+	return population_capacity_at(level)
 
 
 ## Wissensproduktion auf der aktuellen Ausbaustufe.
 func get_knowledge() -> float:
-	var lvl := level_data(level)
-	if lvl != null:
-		return lvl.knowledge
-	_warn_formula_fallback()
-	return scaled_by_level(knowledge, level, level_stat_growth)
+	return knowledge_at(level)
 
 
 ## Verbrauch an Staatskapazität auf der aktuellen Ausbaustufe (kaufmännisch
 ## gerundet). Ein Upgrade macht ein Gebäude also nicht nur stärker, sondern auch
 ## „hungriger" – bewusst ein Teil des Puzzles.
 func get_state_capacity_cost() -> int:
-	var lvl := level_data(level)
-	if lvl != null:
-		return lvl.state_capacity_cost
-	_warn_formula_fallback()
-	return int(round(scaled_by_level(state_capacity_cost, level, level_stat_growth)))
+	return state_capacity_cost_at(level)
 
 
 ## Gelieferte Staatskapazität auf der aktuellen Ausbaustufe (HT-E19): aus der
 ## Tabelle (`levels[level-1].state_capacity_supply`), sonst aus der Alt-Liste
 ## `state_capacity_per_level` (HT-E13). 0 bei Nicht-Versorgungsbauten.
 func get_state_capacity_supply() -> int:
-	var lvl := level_data(level)
+	return state_capacity_supply_at(level)
+
+
+# --- Kennwerte einer **beliebigen** Ausbaustufe (HT-E16) --------------------
+# Dieselben Werte wie die `get_*`-Getter oben, nur für eine frei genannte Stufe.
+# Gebraucht werden sie für die Ausbau-Vorschau im Gebäude-Panel („was bringt die
+# nächste Stufe?"): sie darf `level` nicht kurz hochsetzen, um die Antwort zu
+# bekommen – dieselbe Überlegung wie bei `model_scene_for()`.
+#
+# Eine Stufe über der Tabelle liefert deren letzten Eintrag (`level_data()`
+# klemmt), die Vorschau zeigt dann also keinen Unterschied mehr – richtig so,
+# denn über der Höchststufe gibt es keinen Ausbau.
+
+## Laufendes Einkommen auf einer beliebigen Ausbaustufe.
+func income_at(building_level: int) -> float:
+	var lvl := level_data(building_level)
+	if lvl != null:
+		return lvl.income
+	_warn_formula_fallback()
+	return scaled_by_level(income, building_level, level_stat_growth)
+
+
+## Arbeitsplätze auf einer beliebigen Ausbaustufe (kaufmännisch gerundet).
+func jobs_at(building_level: int) -> int:
+	var lvl := level_data(building_level)
+	if lvl != null:
+		return lvl.jobs
+	_warn_formula_fallback()
+	return int(round(scaled_by_level(jobs, building_level, level_stat_growth)))
+
+
+## Wohnkapazität auf einer beliebigen Ausbaustufe (kaufmännisch gerundet).
+func population_capacity_at(building_level: int) -> int:
+	var lvl := level_data(building_level)
+	if lvl != null:
+		return lvl.population_capacity
+	_warn_formula_fallback()
+	return int(round(scaled_by_level(population_capacity, building_level, level_stat_growth)))
+
+
+## Wissensproduktion auf einer beliebigen Ausbaustufe.
+func knowledge_at(building_level: int) -> float:
+	var lvl := level_data(building_level)
+	if lvl != null:
+		return lvl.knowledge
+	_warn_formula_fallback()
+	return scaled_by_level(knowledge, building_level, level_stat_growth)
+
+
+## Verbrauch an Staatskapazität auf einer beliebigen Ausbaustufe.
+func state_capacity_cost_at(building_level: int) -> int:
+	var lvl := level_data(building_level)
+	if lvl != null:
+		return lvl.state_capacity_cost
+	_warn_formula_fallback()
+	return int(round(scaled_by_level(state_capacity_cost, building_level, level_stat_growth)))
+
+
+## Gelieferte Staatskapazität auf einer beliebigen Ausbaustufe.
+func state_capacity_supply_at(building_level: int) -> int:
+	var lvl := level_data(building_level)
 	if lvl != null:
 		return lvl.state_capacity_supply
 	if state_capacity_per_level.is_empty():
 		return 0
-	return state_capacity_per_level[clampi(level - 1, 0, state_capacity_per_level.size() - 1)]
+	return state_capacity_per_level[
+		clampi(building_level - 1, 0, state_capacity_per_level.size() - 1)
+	]
 
 
 ## Ist dieses Gebäude ein Versorgungsbau (liefert also überhaupt
@@ -300,7 +342,12 @@ func is_supply_building() -> bool:
 ## automatisch je Stufe – die Nachbarschafts-Synergien (HT-E14) sollen lesbar
 ## bleiben; in der Tabelle lässt sich pro Stufe trotzdem ein eigener Wert setzen.
 func get_happiness() -> float:
-	var lvl := level_data(level)
+	return happiness_at(level)
+
+
+## Beitrag zur Zufriedenheit auf einer beliebigen Ausbaustufe (Ausbau-Vorschau).
+func happiness_at(building_level: int) -> float:
+	var lvl := level_data(building_level)
 	if lvl != null:
 		return lvl.happiness
 	_warn_formula_fallback()

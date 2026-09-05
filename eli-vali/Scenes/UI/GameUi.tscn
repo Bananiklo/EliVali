@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://Scripts/UI/GameUi.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/Hud.tscn" id="2_hud"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://Scenes/UI/OfflineReport.tscn" id="9_offline"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/AchievementPanel.tscn" id="10_achievements"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/WonderPanel.tscn" id="11_wonders"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/MissionPanel.tscn" id="13_missions"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/FloatingText.tscn" id="12_floating"]
 
 [node name="GameUi" type="Node"]
@@ -35,5 +36,7 @@ script = ExtResource("1_ui")
 [node name="AchievementPanel" parent="." instance=ExtResource("10_achievements")]
 
 [node name="WonderPanel" parent="." instance=ExtResource("11_wonders")]
+
+[node name="MissionPanel" parent="." instance=ExtResource("13_missions")]
 
 [node name="FloatingText" parent="." instance=ExtResource("12_floating")]

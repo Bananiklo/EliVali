@@ -162,8 +162,12 @@ func _check_effect(id: StringName, label: String, measure: Callable, expect_up: 
 # --- Katalog ----------------------------------------------------------------
 
 ## Jeder Effekt-Typ, den die Daten nennen, steht im Katalog – und umgekehrt wird
-## jeder Katalog-Eintrag von mindestens einem Skill benutzt. Ohne die zweite
+## jeder Katalog-Eintrag von mindestens einer Quelle benutzt. Ohne die zweite
 ## Richtung sammelt sich toter Code an.
+##
+## Quellen sind seit HT-123 drei: Skills, Großprojekte (`WonderData.effects`)
+## und Meta-Perks (`MetaPerkData.effects`). Sie teilen sich denselben Katalog,
+## also zählt auch jede von ihnen als Verwendung.
 func _test_effect_catalog() -> void:
 	var used: Dictionary = {}
 	for data in _skills.get_all():
@@ -173,8 +177,23 @@ func _test_effect_catalog() -> void:
 			"'%s' nennt einen bekannten effect_type ('%s')" % [data.id, data.effect_type]
 		)
 
+	for wonder in _registry.get_wonders():
+		for effect in wonder.effects:
+			if effect != null:
+				used[effect.effect_type] = true
+
+	var meta := root.get_node_or_null(^"MetaManager") as MetaLedger
+	if meta != null:
+		for perk in meta.get_all():
+			for effect in perk.effects:
+				if effect != null:
+					used[effect.effect_type] = true
+
 	for effect_type in SkillEffects.all_types():
-		_check(used.has(effect_type), "der Effekt '%s' wird von einem Skill benutzt" % effect_type)
+		_check(
+			used.has(effect_type),
+			"der Effekt '%s' wird von Skill, Großprojekt oder Perk benutzt" % effect_type
+		)
 
 
 # --- Die drei ältesten Multiplikatoren (HT-42) ------------------------------

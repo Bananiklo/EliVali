@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"daily_treasury"
+display_name = "Volle Kasse"
+description = "Häufe 25.000 Geld an."
+icon = &"money"
+sort_order = 70
+period = &"daily"
+condition = &"money"
+target = &""
+threshold = 25000.0
+hold_seconds = 0.0
+reward_type = &"knowledge"
+reward_value = 150.0

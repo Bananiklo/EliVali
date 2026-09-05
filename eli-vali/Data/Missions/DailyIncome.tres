@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"daily_income"
+display_name = "Wirtschaft ankurbeln"
+description = "Bring dein Einkommen auf 400 je Minute."
+icon = &"tax"
+sort_order = 50
+period = &"daily"
+condition = &"income_per_minute"
+target = &""
+threshold = 400.0
+hold_seconds = 0.0
+reward_type = &"knowledge"
+reward_value = 100.0

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"daily_schools"
+display_name = "Bildungsoffensive"
+description = "Stell drei Schulen in deinen Staat."
+icon = &"school"
+sort_order = 40
+period = &"daily"
+condition = &"building_type"
+target = &"school"
+threshold = 3.0
+hold_seconds = 0.0
+reward_type = &"money"
+reward_value = 3000.0

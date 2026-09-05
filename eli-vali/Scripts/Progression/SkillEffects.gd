@@ -70,6 +70,18 @@ const CAPACITY_FREE_BUILDING: StringName = &"capacity_free_building"
 const LEVEL_THRESHOLD_MULTIPLIER: StringName = &"level_threshold_multiplier"
 const UNLOCK_LEVEL_BONUS: StringName = &"unlock_level_bonus"
 
+# --- Neugründung / Meta-Perks (HT-123) --------------------------------------
+# Diese beiden wirken nicht laufend, sondern **einmal beim Start eines frischen
+# Staates**: der `MetaLedger` bucht sie in `apply_start_bonuses()` auf das
+# Startguthaben. Sie stehen trotzdem in diesem Katalog und nicht in einem
+# eigenen, weil es genau einen Effekt-Katalog geben soll – ein Meta-Perk nutzt
+# dieselbe `EffectData` wie ein Großprojekt.
+
+## Zusätzliches Startgeld einer Neugründung (absolute Summe).
+const START_MONEY: StringName = &"start_money"
+## Zusätzliches Startwissen einer Neugründung (absolute Summe).
+const START_KNOWLEDGE: StringName = &"start_knowledge"
+
 
 ## Alle bekannten Effekt-Typen mit ihrer Lesart.
 ##  - `label`: der Kennwert, auf den der Effekt wirkt (Karten-Text).
@@ -168,6 +180,14 @@ const TYPES: Dictionary = {
 	UNLOCK_LEVEL_BONUS: {
 		"label": "Staatsstufe früher freigeschaltet", "kind": KIND_FLAT, "target": false,
 		"where": "BuildingCosts.unlock_level",
+	},
+	START_MONEY: {
+		"label": "Startgeld", "kind": KIND_FLAT, "target": false,
+		"where": "MetaLedger.apply_start_bonuses",
+	},
+	START_KNOWLEDGE: {
+		"label": "Startwissen", "kind": KIND_FLAT, "target": false,
+		"where": "MetaLedger.apply_start_bonuses",
 	},
 }
 

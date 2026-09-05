@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"weekly_population"
+display_name = "Große Gemeinde"
+description = "Bring 600 Einwohner in deinem Staat unter."
+icon = &"population"
+sort_order = 120
+period = &"weekly"
+condition = &"population"
+target = &""
+threshold = 600.0
+hold_seconds = 0.0
+reward_type = &"constitution"
+reward_value = 1.0

@@ -60,9 +60,19 @@ static func upgrade_cost(data: BuildingData) -> float:
 static func capacity_cost(data: BuildingData) -> int:
 	if data == null:
 		return 0
+	return capacity_cost_at(data, data.level)
+
+
+## Dieselbe Kapazitätskosten-Rechnung für eine **beliebige** Ausbaustufe – die
+## Ausbau-Vorschau im Gebäude-Panel braucht sie, um „was kostet die nächste
+## Stufe an Kapazität?" zu beantworten, ohne `data.level` anzufassen. Ein
+## befreiter Gebäudetyp bleibt auf jeder Stufe befreit.
+static func capacity_cost_at(data: BuildingData, building_level: int) -> int:
+	if data == null:
+		return 0
 	if StateEffects.has(SkillEffects.CAPACITY_FREE_BUILDING, data.id):
 		return 0
-	return data.get_state_capacity_cost()
+	return data.state_capacity_cost_at(building_level)
 
 
 ## Anteil der Baukosten, den ein Abriss erstattet: der im `BuildController`

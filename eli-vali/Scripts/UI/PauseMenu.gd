@@ -14,6 +14,10 @@ class_name PauseMenuUI
 ##   - **Speichern & Beenden** – schreibt den Spielstand und schließt das Spiel.
 ##   - **Neues Spiel** – nach einer ausdrücklichen Bestätigung: löscht den
 ##     Spielstand und startet frisch (`SaveManager.new_game()`).
+##   - **Staat neu gründen** (HT-124) – der Prestige-Weg: zeigt erst, wie viele
+##     Verfassungspunkte der Staat einbringt, danach dieselbe zweistufige
+##     Bestätigung wie oben, dann Reset samt Gutschrift und ein direkter
+##     Einstieg in den Meta-Perk-Baum (`MetaPerkPanel`).
 ## Ein weiterer Escape-Druck wirkt wie **Weiter**; in der Bestätigung wirkt er
 ## wie **Abbrechen**.
 ##
@@ -185,6 +189,11 @@ func _show_main_menu() -> void:
 
 	# Nur der Einstieg – gefragt wird erst im nächsten Schritt, also hier die
 	# zurückhaltende Form mit rotem Text.
+	# Neugründung (HT-124) vor "Neues Spiel": sie ist der Weg, den der Spieler
+	# nehmen soll – ein Reset mit Gegenwert. Das rohe "Neues Spiel" bleibt
+	# darunter für alle, die wirklich nur löschen wollen.
+	_add_founding_entry()
+
 	var new_game_button := UiBuild.danger_text_button("Neues Spiel")
 	new_game_button.pressed.connect(_show_new_game_confirm)
 	_content_box.add_child(new_game_button)
@@ -242,3 +251,121 @@ func _show_new_game_confirm() -> void:
 	var confirm_button := UiBuild.danger_button("Spielstand löschen & neu starten")
 	confirm_button.pressed.connect(_on_new_game_confirmed)
 	_content_box.add_child(confirm_button)
+
+
+# --- Neugründung / Prestige (HT-124, Epic HT-E31) ---------------------------
+# Der zweite Weg aus einem Staat heraus: statt ihn nur zu löschen, gibt man ihn
+# ab und bekommt Verfassungspunkte dafür (HT-121/HT-122). Der Ablauf ist
+# absichtlich derselbe wie bei "Neues Spiel" – Einstieg, Bestätigung, Aktion –,
+# nur dass die Bestätigung zeigt, was der Staat einbringt.
+
+## Hängt den Einstieg in die Neugründung unter die Hauptaktionen: der aktuelle
+## Punktestand plus der Gewinn, den eine Neugründung jetzt brächte. Ohne
+## `MetaManager` (Unit-Test ohne Autoloads) entfällt der Block.
+func _add_founding_entry() -> void:
+	var meta := _meta()
+	if meta == null:
+		return
+
+	_content_box.add_child(UiBuild.divider())
+
+	var status := UiBuild.stat_row(
+		&"state_level", "Verfassungspunkte", str(meta.get_points()), UiTokens.COLOR_ACCENT
+	)
+	_content_box.add_child(status)
+
+	var found_button := UiBuild.secondary_button("Staat neu gründen")
+	found_button.pressed.connect(_show_founding_confirm)
+	_content_box.add_child(found_button)
+
+	var perks_button := UiBuild.secondary_button("Verfassung & Perks")
+	perks_button.pressed.connect(_open_perks)
+	_content_box.add_child(perks_button)
+
+
+## Bestätigungsschritt der Neugründung: was sie einbringt, was sie kostet. Wie
+## bei "Neues Spiel" ist das der zweite Schritt – gefragt wird erst hier.
+func _show_founding_confirm() -> void:
+	_confirming_new_game = true
+	_clear_content()
+	_add_header("Staat neu gründen")
+
+	var meta := _meta()
+	var gain: int = meta.preview_gain() if meta != null else 0
+
+	_content_box.add_child(UiBuild.stat_row(
+		&"state_level", "Du erhältst", "%d Punkte" % gain,
+		UiTokens.COLOR_ACCENT if gain > 0 else UiTokens.COLOR_TEXT_MUTED
+	))
+	_content_box.add_child(UiBuild.stat_row(
+		&"state_level", "Danach insgesamt",
+		str((meta.get_points() if meta != null else 0) + gain)
+	))
+
+	_content_box.add_child(UiBuild.wrapped_label(
+		"Dein Staat wird dabei aufgegeben: Gebäude, Geld, Wissen und Skills fangen "
+		+ "von vorne an. Verfassungspunkte, Perks, Erfolge und Bestwerte bleiben.",
+		320
+	))
+
+	# Ein Staat, der noch nichts einbringt, ist eine reine Löschung – dann sagt
+	# das Panel das auch, statt einen Gewinn vorzugaukeln.
+	if gain <= 0:
+		_content_box.add_child(UiBuild.wrapped_label(
+			"Dieser Staat ist noch zu klein für einen Verfassungspunkt. "
+			+ "Bau ihn weiter aus, bevor du ihn abgibst.",
+			320
+		))
+
+	var cancel_button := UiBuild.secondary_button("Abbrechen")
+	cancel_button.pressed.connect(_show_main_menu)
+	_content_box.add_child(cancel_button)
+
+	var confirm_button := UiBuild.danger_button("Staat abgeben & neu gründen")
+	confirm_button.pressed.connect(_on_founding_confirmed)
+	_content_box.add_child(confirm_button)
+
+
+## Führt die Neugründung aus und meldet den Gewinn. Danach bleibt das Menü offen
+## mit dem Einstieg in den Perk-Baum – dort will der Spieler als Nächstes hin.
+func _on_founding_confirmed() -> void:
+	var meta := _meta()
+	if meta == null:
+		return
+	var gain: int = meta.found_new_state()
+	_show_founding_done(gain)
+	_notify("Staat neu gegründet: +%d Verfassungspunkte" % gain)
+
+
+## Abschluss-Blatt: was es gab und der direkte Weg in den Perk-Baum.
+func _show_founding_done(gain: int) -> void:
+	_confirming_new_game = false
+	_clear_content()
+	_add_header("Neu gegründet")
+
+	var meta := _meta()
+	_content_box.add_child(UiBuild.stat_row(
+		&"state_level", "Erhalten", "%d Punkte" % gain, UiTokens.COLOR_ACCENT
+	))
+	_content_box.add_child(UiBuild.stat_row(
+		&"state_level", "Verfügbar", str(meta.get_points() if meta != null else 0)
+	))
+
+	var perks_button := UiBuild.primary_button("Perks freischalten")
+	perks_button.pressed.connect(_open_perks)
+	_content_box.add_child(perks_button)
+
+	var resume_button := UiBuild.secondary_button("Weiter")
+	resume_button.pressed.connect(resume)
+	_content_box.add_child(resume_button)
+
+
+## Öffnet den Meta-Perk-Baum (eigenes Autoload, HT-123) über dem Pause-Menü.
+func _open_perks() -> void:
+	var panel := get_node_or_null("/root/MetaPerkPanel") as MetaPerkPanelUI
+	if panel != null:
+		panel.open()
+
+
+func _meta() -> MetaLedger:
+	return get_node_or_null("/root/MetaManager") as MetaLedger

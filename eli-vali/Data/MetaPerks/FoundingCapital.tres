@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MetaPerkData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MetaPerkData.gd" id="1_data"]
+[ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="2_effect"]
+
+[sub_resource type="Resource" id="Effect_founding_capital"]
+script = ExtResource("2_effect")
+effect_type = &"start_money"
+effect_value = 750.0
+
+[resource]
+script = ExtResource("1_data")
+id = &"founding_capital"
+display_name = "Gründungskapital"
+description = "Jeder neue Staat startet mit zusätzlichem Geld in der Kasse."
+icon = &"money"
+sort_order = 10
+cost = 1
+requires = Array[StringName]([])
+effects = Array[ExtResource("2_effect")]([SubResource("Effect_founding_capital")])

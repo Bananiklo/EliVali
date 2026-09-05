@@ -1907,6 +1907,127 @@ Verifikationsscreenshot: `Docs/Screenshots/HT-146/achievement_panel_1280x720.png
 Kein Balancing-Anspruch: Schwellen und Belohnungen der 7 Erfolge sind
 Platzhalter in den `.tres`.
 
+### Prestige / Neugründung & Meta-Progression (Epic HT-E31)
+
+Passend zur Game-DNA „es gibt keine einzige Win-Condition": der Spieler kann
+seinen Staat **freiwillig aufgeben** und bekommt dafür **Verfassungspunkte**, die
+einen spielstand-übergreifenden Perk-Baum speisen. Damit ist die Kern-Schleife
+endlos – ein Neuanfang ist stärker als der vorige.
+
+- **`MetaManager`** (Autoload, `Scripts/Progression/MetaManager.gd`,
+  `class_name MetaLedger`, HT-121) – der Fortschritt, der **über einen Staat
+  hinausreicht**: Punkte, gekaufte Perks, Zahl der Neugründungen und der Streak
+  (HT-127).
+  - **Eigene Ablage:** `user://meta.json`, lesbares JSON, atomar über
+    `user://meta.json.tmp` geschrieben (dasselbe Muster wie Spielstand und
+    Einstellungen). Sie liegt bewusst **neben** dem Spielstand und wird von
+    `SaveManager.new_game()` nicht angefasst – genau das ist der Sinn der
+    Währung: sie überlebt die Neugründung, die sie erzeugt hat.
+  - API: `get_points()`, `can_afford_meta(amount)`, `earn_meta(amount)`,
+    `spend_meta(amount)`, Signal `points_changed(value)`. Geschrieben wird sofort
+    bei jeder Änderung (`_persist()`), nicht erst beim nächsten Autosave. Ein
+    frei stehender Ledger (Unit-Test) fasst die Datei bewusst nicht an.
+  - Heißt `has_meta_file()` und nicht `has_meta()`: so hieße schon
+    `Object.has_meta()`, und ein Überschreiben davon wäre ein Fehler.
+- **Umrechnung Score → Punkte** (HT-122) – rein und statisch, damit sie ohne
+  Autoloads prüfbar bleibt: `constitution_gain(snapshot)` misst den
+  **aktuellen** Overall-Score (HT-87, nicht den Bestwert – umgerechnet wird der
+  Staat, den man gerade aufgibt) und liest ihn über `gain_for_score()` aus einer
+  **ausgeschriebenen Tabelle** `GAIN_TABLE` ab. Bewusst keine Wurzel-Formel: hier
+  steht direkt, was ein Lauf einbringt, und jede Zeile lässt sich einzeln
+  anfassen. Jenseits der letzten Zeile kommt je `SCORE_PER_EXTRA_POINT` ein Punkt
+  dazu, damit ein sehr weit getriebener Staat nicht an einer Obergrenze hängt.
+  Die Funktion ist monoton steigend (in `MetaTest` über die ganze Spanne
+  geprüft). Fehlt der Overall-Score im Schnappschuss, rechnet ihn
+  `LeaderboardLedger.overall_score()` aus den Einzelwerten.
+- **Meta-Perks** (HT-123) – `MetaPerkData` (`Scripts/Progression/MetaPerkData.gd`)
+  als `.tres` in `Data/MetaPerks/`: `cost` in Punkten, `requires` für Ketten und
+  `effects: Array[EffectData]` – **dieselbe** Effekt-Resource, die auch ein
+  Großprojekt trägt (HT-132). Es gibt einen Effekt-Katalog (`SkillEffects`) und
+  eine Buchhaltung (`EffectTotals`), egal aus welcher Quelle ein Modifikator
+  kommt.
+  - Der `MetaManager` ist damit die **dritte Quelle** in `StateEffects.SOURCES`
+    (neben `SkillManager` und `WonderManager`): gekaufte Perks wirken sofort wie
+    ein Skill, nur über die Neugründung hinweg.
+  - Zwei neue Effekt-Typen im Katalog: `start_money` und `start_knowledge`
+    (`KIND_FLAT`). Sie wirken **nicht laufend**, sondern werden einmalig beim
+    Start eines frischen Staates gebucht – `MetaLedger.apply_start_bonuses()`,
+    aufgerufen von `SaveLedger.new_game()` (nach dem Reset, sonst zöge
+    `reset_state()` das Geld wieder auf den Startwert) und vom
+    `BuildController`, wenn es keinen Spielstand zu laden gibt.
+  - 7 Perks als Platzhalter-Balancing: Gründungskapital → Staatsreserve
+    (Startgeld), Staatsarchiv → Gelehrter Staat (Startwissen, Wissens-Multiplikator),
+    Handelstradition (Einkommen), Offener Staat (Zuzug), Verfassungsordnung
+    (Staatskapazität).
+- **Neugründungs-Flow** (HT-124) – im Pause-Menü unter den Hauptaktionen: eine
+  Zeile mit dem Punktestand, „Staat neu gründen" und „Verfassung & Perks".
+  `found_new_state()` rechnet den Gewinn **vor** dem Reset aus dem alten Zustand,
+  schreibt ihn gut und ruft dann `SaveManager.new_game()` – die Gutschrift
+  passiert damit genau einmal, ein zweiter Aufruf brächte nichts mehr (der Score
+  steht wieder auf Startniveau).
+  - Zweistufig wie „Neues Spiel" (HT-80): das Bestätigungs-Blatt nennt den
+    Gewinn und den Stand danach, sagt was bleibt (Punkte, Perks, Erfolge,
+    Bestwerte) und was nicht (Gebäude, Geld, Wissen, Skills). Ein Staat, der noch
+    keinen Punkt einbringt, bekommt das gesagt, statt einen Gewinn vorzugaukeln.
+    Abbrechen ändert nichts.
+  - Danach ein Abschluss-Blatt mit dem Erhaltenen und dem direkten Weg in den
+    Perk-Baum.
+
+### Auftragskarten & Streak (Epic HT-E32)
+
+Rotierende Kurzaufträge geben jeder Sitzung ein Ziel, ein Streak-Zähler belohnt
+regelmäßiges Spielen. Die Bedingungen greifen quer über alle fünf Säulen.
+
+- **`MissionData`** (`Scripts/Progression/MissionData.gd`, HT-125) als `.tres` in
+  `Data/Missions/`: `period` (täglich/wöchentlich), `condition` + `target` +
+  `threshold`, `hold_seconds` und die Belohnung (`reward_type` /
+  `reward_value`).
+  - Die Bedingung nutzt bewusst **dieselbe Sprache wie Erfolge und
+    Großprojekte** (`AchievementLedger.CONDITION_*`) – dieselbe Frage
+    („erreiche X von Y") soll nicht dreimal beantwortet werden. Dafür ist der
+    Katalog um `happiness` und `income_per_minute` gewachsen; beide stehen damit
+    auch Erfolgen und Wonder-Freischaltungen offen, und `collect_stats()` misst
+    sie mit.
+  - Neu ist allein die **Ausdauer**: `hold_seconds > 0` verlangt, dass die
+    Bedingung am Stück hält („halte die Zufriedenheit fünf Minuten über 75").
+    Der reine Evaluator (`is_holding`, `is_met`, `progress_ratio`) trennt dafür
+    zwei Abschnitte: bis zur Schwelle zeigt der Balken den Weg dorthin, danach
+    füllt ihn die gehaltene Zeit.
+  - 11 Aufträge als Platzhalter-Balancing (7 täglich, 4 wöchentlich).
+- **`MissionManager`** (Autoload, `Scripts/Progression/MissionManager.gd`,
+  `class_name MissionLedger`, HT-126) – Rotation, Fortschritt, Ausschüttung.
+  - **Deterministische Auswahl je Datum:** `day_key(unix)` / `week_key(unix)`
+    machen aus einem Zeitpunkt eine fortlaufende Zahl,
+    `pick_for_period(ids, slots, seed_value)` zieht daraus mit einer gesetzten
+    `RandomNumberGenerator`-Seed. Derselbe Tag ergibt immer dieselben Aufträge –
+    ein Neustart würfelt nichts neu, ein unliebsamer Auftrag lässt sich nicht
+    wegstarten. `pool_ids()` liefert die Auswahlgrundlage **sortiert**, damit sie
+    nicht an der Lese-Reihenfolge des Dateisystems hängt.
+  - Ein Tageswechsel räumt nur die Tages-Aufträge ab; der Wochen-Auftrag
+    überlebt ihn (sonst wäre er in einem Tag zu schaffen oder gar nicht).
+  - **Takt:** ein `Timer` (`TICK_SECONDS`, 1 s, `process_mode = ALWAYS`) prüft
+    die Rotation und schreibt über `check_all(elapsed)` die Haltedauern fort;
+    reißt eine Bedingung, fängt die Ausdauer bei null an.
+  - **Abholen statt automatisch buchen:** ein erfüllter Auftrag feuert
+    `mission_completed(id)` und legt die Belohnung bereit; erst `claim(id)` bucht
+    sie über die reguläre API des Fach-Managers (Geld, Wissen oder
+    Verfassungspunkte). So ist der Gewinn ein sichtbarer Moment und läuft nicht
+    nebenbei durch.
+  - **Zustand im Spielstand**, nicht im Meta-Save: aktive Aufträge, Haltedauern,
+    erfüllt/abgeholt und das Datum beschreiben **diesen** Staat
+    (`capture_state()` / `restore_state()`, Payload-Schlüssel `missions`). Ein
+    leeres Dictionary (Neustart, älterer Spielstand) zieht frisch für heute; ein
+    Spielstand von gestern rotiert beim Laden sofort.
+- **Streak** (HT-127) – gezählt werden **Tage mit mindestens einem erfüllten
+  Auftrag**, nicht Aufträge. Der reine Helfer
+  `MetaLedger.streak_after(prev, last_day, today)` kennt drei Fälle: derselbe Tag
+  ändert nichts, der Folgetag zählt hoch, eine Lücke (oder ein Tag in der
+  Vergangenheit bei verstellter Uhr) setzt auf 1 zurück. Der Streak liegt im
+  **Meta-Save** und überlebt damit die Neugründung.
+  - Die Staffel ist eine ausgeschriebene Tabelle `MissionLedger.STREAK_TIERS`
+    (1/3/7/14/30 Tage → ×1,0 bis ×2,0); `reward_with_streak()` hebt die Belohnung
+    beim Abholen an und rundet sie auf eine ganze Zahl.
+
 ## Anknüpfungspunkte für spätere Säulen
 
 - **Staatskapazität (HT-E13):** umgesetzt – siehe Abschnitt „Staatskapazität
@@ -2409,6 +2530,19 @@ sich bei der Auswahl eines Gebäudes (`BuildController.selection_changed`).
   Zufriedenheit, gelieferte Staatskapazität (Rathaus, über
   `ProgressionCore.capacity_for_level`) und Kapazitätsbedarf. **Nur Zeilen mit
   einem Wert ungleich 0** – eine Nullzeile ist nur Rauschen.
+- **Ausbau-Vorschau** (HT-210): hinter jedem Kennwert, den der nächste Ausbau
+  ändert, steht zusätzlich sein künftiger Wert („8 → 12"). Grün, wenn der Ausbau
+  ihn verbessert, orange beim steigenden Kapazitätsbedarf – der einzige
+  Kennwert, bei dem „mehr" schlechter ist. Zeilen ohne Veränderung bleiben ohne
+  Pfeil („12 → 12" wäre nur Rauschen), und auf der Höchststufe verschwindet die
+  Vorschau ganz. Ohne sie nennt der Ausbau-Knopf nur einen Preis, und der
+  Spieler müsste ausbauen, um zu sehen, wofür.
+  - Die Werte kommen aus den `*_at(building_level)`-Gettern der `BuildingData`
+    (`income_at`, `jobs_at`, `population_capacity_at`, `knowledge_at`,
+    `happiness_at`, `state_capacity_cost_at`, `state_capacity_supply_at`) und
+    aus `BuildingCosts.capacity_cost_at()`. Die alten `get_*`-Getter rufen nur
+    noch diese auf. So muss das Panel `level` nicht kurz hochsetzen, um an die
+    Antwort zu kommen – dieselbe Überlegung wie bei `model_scene_for()`.
 - **Ausbauen** (HT-67): `PrimaryButton` mit Preis
   (`get_next_upgrade_cost()`); die Zeile darunter sagt, warum er gesperrt ist
   („Nicht genug Geld.", „Nicht genug Staatskapazität (+n).") bzw. was der Ausbau
@@ -2649,6 +2783,43 @@ oder das Kreuz schließen.
 
 Kein Balancing-Anspruch – reine Präsentation der HT-86/HT-87-Werte.
 
+### Auftragskarten-Panel (HT-128, Epic HT-E32)
+
+**`Scenes/UI/MissionPanel.tscn`** + **`Scripts/UI/MissionPanel.gd`** – Modal wie
+Erfolge-, Steuer- und Leaderboard-Panel (Ebene 20, abdunkelnde Fläche, Tipp
+daneben / Kreuz / Escape schließen), erreichbar über einen eigenen HUD-Knopf
+(`missions_pressed`, Icon `check`).
+
+- Eine Karte je laufendem Auftrag, Tages- vor Wochen-Aufträgen (die
+  Wochen-Karte trägt „Woche:" im Titel). Jede zeigt Icon, Name, den Stand gegen
+  das Ziel (`Bedingung · aktuell / Ziel`, bei Ausdauer stattdessen „noch 2:30"),
+  die Belohnung und den Fortschrittsbalken.
+- Ein erfüllter Auftrag tauscht den Balken gegen den **Abhol-Knopf**; nach dem
+  Abholen steht dort „Abgeholt". Die Karten werden bei jeder Rotation neu gebaut
+  (es sind eine Handvoll), die Werte dagegen nur nachgezogen – sie ändern sich
+  im Sekundentakt.
+- In der Kopfzeile der **Streak** mit seinem Belohnungs-Faktor („Streak 5 Tage ·
+  ×1,25"). Er ist der Grund, morgen wiederzukommen, und steht deshalb an der
+  auffälligsten Stelle; ohne Streak steht dort der Hinweis, statt einer Lücke.
+
+### Meta-Perk-Panel (HT-123/HT-124, Epic HT-E31)
+
+**`Scenes/UI/MetaPerkPanel.tscn`** + **`Scripts/UI/MetaPerkPanel.gd`**
+(`class_name MetaPerkPanelUI`) – der Baum, in dem die Verfassungspunkte
+ausgegeben werden.
+
+- **Autoload wie der Skill-Tree**, nicht Teil der `GameUi`: der Einstieg liegt
+  im Pause-Menü, und das ist selbst ein Autoload – ein Panel in der Welt-Szene
+  käme dort nicht heran. Ebene 90 (über dem Pause-Menü, unter den Toasts),
+  `process_mode = ALWAYS`, damit es im angehaltenen Spiel bedienbar bleibt.
+- Eine Zeile je Perk in `sort_order`-Reihenfolge: Icon, Name, Wirkung
+  (`MetaPerkData.effect_text()`, geschrieben wie derselbe Effekt auf einer
+  Skill-Karte), Preis und Kauf-Knopf. Gekaufte Perks stehen in Akzentfarbe und
+  ohne Knopf.
+- Ein **gesperrter** Perk nennt auf dem Knopf, was ihm fehlt („Braucht:
+  Gründungskapital") statt nur „Freischalten" – der Baum soll lesbar sein, bevor
+  man ihn sich leisten kann. Zu teuer heißt: Knopf sichtbar, aber `disabled`.
+
 ### Spiel-Feedback & Moment-Design (Epic HT-E38)
 
 Eine quer liegende Schicht über den vorhandenen Systemen: sie ändert **keine
@@ -2796,9 +2967,17 @@ Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Abla
 
 Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, den
 **Einstellungs-Schaltern** (HT-153: „Direkt bauen", „Reduzierte Bewegung"),
-**Jetzt speichern**, **Speichern & Beenden** und **Neues Spiel**. Der Spielstand liegt als lesbares
+**Jetzt speichern**, **Speichern & Beenden**, **Staat neu gründen** samt
+**Verfassung & Perks** (HT-124, siehe Epic HT-E31) und **Neues Spiel**. Der
+Spielstand liegt als lesbares
 JSON, wird in festem Takt automatisch geschrieben und beim nächsten Start
 automatisch geladen – das Spiel läuft dann echt weiter.
+
+Drei getrennte Ablagen unter `user://`, weil sie verschiedenen Dingen gehören:
+`savegame.json` beschreibt **den Staat** und wird von „Neues Spiel" gelöscht,
+`settings.json` **den Spieler** (HT-153) und `meta.json` seinen
+**staats­übergreifenden Fortschritt** (HT-121: Verfassungspunkte, Perks,
+Streak). Alle drei werden nach demselben Muster atomar geschrieben.
 
 - **`SaveManager`** (Autoload, `Scripts/Core/SaveManager.gd`,
   `class_name SaveLedger`) – Serialisierung, kennt die Szene nicht.
@@ -2813,8 +2992,10 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     Leaderboard-Bestwerte, seit HT-92 `saved_at_unix` (Speicherzeitpunkt in
     UTC, Grundlage des Offline-Fortschritts), seit HT-142 die laufenden
     Forschungsprojekte (id → Fertigstellungs-Zeitpunkt), seit HT-145 die
-    freigeschalteten Erfolge und seit HT-193 die **entdeckten Gebäudetypen**
-    (`discovered`, jeder Typ der in diesem Staat schon einmal gebaut wurde).
+    freigeschalteten Erfolge, seit HT-193 die **entdeckten Gebäudetypen**
+    (`discovered`, jeder Typ der in diesem Staat schon einmal gebaut wurde) und
+    seit HT-126 die **laufenden Aufträge** (`missions`: Datum, gezogene Aufträge,
+    Haltedauern, erfüllt/abgeholt – siehe Epic HT-E32).
     Alles Abgeleitete
     (Einkommensrate, Kapazitäten, Wohnraum …) leiten die Fach-Manager nach dem
     Laden über `GridManager.cell_changed` von selbst wieder ab.
@@ -2852,8 +3033,15 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     (über `reset_state()`), die **Einstellungen** aber ausdrücklich nicht:
     `delete_save()` + `GameState.reset_state()` +
     `_apply_skills([])` (Multiplikatoren zurück auf 1.0) +
+    `_apply_wonders({})` + `_apply_missions({})` (der Auftrags-Fortschritt gehört
+    dem aufgegebenen Staat; die Auswahl des Tages bleibt, sie hängt am Datum) +
     `BuildController.reset_to_new_game()`. Danach ist der Zustand identisch zu
     einem echten Erststart ohne Spielstand.
+    Zum Schluss `MetaLedger.apply_start_bonuses()`: die Startboni der gekauften
+    Meta-Perks (HT-123) gehören zu einem frischen Staat, und sie werden **nach**
+    dem Reset gebucht, weil `reset_state()` das Geld sonst wieder auf den
+    Startwert zöge. Der Meta-Fortschritt selbst (`user://meta.json`) wird nicht
+    angefasst – er überlebt die Neugründung, die ihn erzeugt hat.
   - Reine, seiteneffektfreie Helfer (in `SaveManagerTest`): `build_payload`,
     `encode_payload` / `decode_payload` (JSON, verträgt kaputte Eingaben),
     `building_entry`, `entry_origin`.
@@ -2884,11 +3072,22 @@ automatisch geladen – das Spiel läuft dann echt weiter.
     einen Warnhinweis mit **Abbrechen** / **Spielstand löschen & neu starten**;
     erst dieser zweite Klick ruft `SaveManager.new_game()`. Escape wirkt in der
     Bestätigung wie „Abbrechen".
-- **`project.godot`** – Autoloads `SaveManager`, `PauseMenu`.
+  - **Staat neu gründen** (HT-124) geht denselben zweistufigen Weg, zeigt aber
+    zusätzlich den Punkte-Gewinn und den Stand danach; ausgeführt wird
+    `MetaLedger.found_new_state()`. Darüber steht der aktuelle Punktestand, und
+    daneben führt **Verfassung & Perks** ins `MetaPerkPanel` – siehe Epic
+    HT-E31.
+- **`project.godot`** – Autoloads `SaveManager`, `PauseMenu`, `MetaManager`,
+  `MissionManager`, `MetaPerkPanel`.
 
 Tests: `SaveManagerTest` (reine Serialisierung) und `SaveRoundTripTest`
 (speichern → Zustand verändern → laden gegen die echte `World.tscn`: Grid,
-Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart).
+Gebäude-Level, Ressourcen, Einkommensrate, gekaufte Skills; dazu der Neustart –
+inklusive der Zusagen aus Epic HT-E31/HT-E32: die Verfassungspunkte überleben
+„Neues Spiel", der Auftrags-Fortschritt fängt von vorne an, und eine
+Neugründung schreibt genau den vorher gezeigten Gewinn genau einmal gut).
+`SaveRoundTripTest` sichert den Meta-Fortschritt des Spielers zu Beginn und legt
+ihn am Ende zurück – ein Testlauf darf keinen echten Fortschritt kosten.
 
 Kein Balancing-Anspruch – reines Infrastruktur-Feature.
 
@@ -3159,7 +3358,14 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   ohne Ertrag still, zeigt oberhalb Dauer und alle drei Zuwächse, „Weiter"
   schließt, HT-94), das Erfolge-Panel (Fortschritt einer offenen Zeile,
   anonyme Darstellung des versteckten Erfolgs, Freischalt-Pfad mit Zähler,
-  Zeile und Toast, HT-146), das Benachrichtigungs-Zentrum (eine Haupt-Meldung,
+  Zeile und Toast, HT-146), das Auftrags-Panel (eine Karte je laufendem Auftrag
+  mit Name und Belohnung, Balken bei offenen Aufträgen, der Abhol-Knopf
+  erscheint erst beim erfüllten und bucht die Belohnung genau einmal, HT-128 –
+  findet sich im heutigen Satz kein Geld-Auftrag, dreht der Test die Rotation
+  auf spätere Tage weiter, damit der Abhol-Weg an jedem Kalendertag geprüft
+  wird), die Ausbau-Vorschau im Gebäude-Panel (der Pfeil nennt den Wert der
+  nächsten Stufe und verschwindet auf der Höchststufe, HT-210), das
+  Benachrichtigungs-Zentrum (eine Haupt-Meldung,
   Stapel dahinter, aufgeklappte Liste) und dass HUD, Baukatalog,
   Platzier-Leiste, Gebäude-Panel und Skill-Tree ihren Rand über einen
   `SafeAreaContainer` bauen (HT-84). Braucht einen verarbeiteten
@@ -3204,6 +3410,31 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   tut nichts, Signal kommt genau einmal) und der Meta-Save-Roundtrip
   (`capture_state`/`restore_state`, kein Signal beim Laden, unbekannte ids im
   Spielstand werden ignoriert).
+- `Tests/MetaTest.gd` – Meta-Fortschritt (Epic HT-E31 / HT-121–HT-123). Drei
+  Teile: die reine Umrechnung Score → Verfassungspunkte (jede Tabellenstufe, der
+  Bereich dazwischen, die lineare Fortsetzung jenseits der Tabelle und die
+  **Monotonie** über die ganze Spanne in 5.000er-Schritten), der Streak-Helfer
+  `streak_after` (erster Tag, Folgetag, derselbe Tag, Lücke, Uhr rückwärts) und
+  der geladene `.tres`-Perk-Pool über einen eigenen `MetaLedger`: Vollzähligkeit,
+  echte Preise, nur bekannte Effekt-Typen, bekannte Voraussetzungen, dazu der
+  Kauf-Pfad (gesperrt ohne Punkte, gesperrt bei offener Voraussetzung, Preis
+  wird genau einmal abgebucht, zweiter Kauf tut nichts), die Effekt-Summen und
+  der Round-Trip der Ablage inkl. fremdem JSON und leerem Stand.
+- `Tests/MissionTest.gd` – Auftragskarten (Epic HT-E32 / HT-125–HT-127). Drei
+  Teile: der reine Evaluator gegen selbst gebaute `MissionData` (`measure` je
+  Bedingung inkl. der neuen Zufriedenheit und Einkommen/min, die Ausdauer –
+  Erreichen allein reicht nicht, volle Haltedauer erfüllt, gerissene Bedingung
+  erfüllt trotz Zeit nicht –, der zweigeteilte Fortschritt und die
+  Belohnungstexte inkl. Ein-/Mehrzahl des Verfassungspunkts), die reinen Helfer
+  des Managers (Tages-/Wochennummer an den Grenzen, die **deterministische
+  Auswahl**: gleiche Nummer → gleiche Auswahl, keine Dopplung, nur aus dem Pool,
+  andere Tage ziehen anderes, mehr Plätze als Aufträge, keine Plätze; die
+  Streak-Staffel fällt nie und bleibt jenseits der letzten Stufe stehen) und der
+  geladene `.tres`-Pool über einen eigenen `MissionLedger`: Vollzähligkeit, nur
+  bekannte Bedingungen und Belohnungen, genug Aufträge für die Plätze, die
+  Rotation (erster Zug, derselbe Tag tauscht nichts, ein neuer Tag zieht neu,
+  der Wochen-Auftrag überlebt den Tageswechsel, ein Neustart am selben Tag
+  ergibt dieselben Aufträge) und der Spielstand-Round-Trip.
 - `Tests/UiKitTest.gd` – UI-Kit (HT-E18 / HT-59–HT-61): Token-Invarianten
   (streng aufsteigende Spacing-/Font-Skala, `TOUCH_MIN >= 44`, fünf
   unterscheidbare Kernfarben), das generierte Theme (lädt, hat Basis-Schriftgröße

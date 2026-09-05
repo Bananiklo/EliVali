@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"daily_population"
+display_name = "Zuzug organisieren"
+description = "Bring 150 Einwohner in deinem Staat unter."
+icon = &"population"
+sort_order = 10
+period = &"daily"
+condition = &"population"
+target = &""
+threshold = 150.0
+hold_seconds = 0.0
+reward_type = &"money"
+reward_value = 2500.0

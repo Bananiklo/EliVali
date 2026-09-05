@@ -40,6 +40,19 @@ var _save: SaveLedger
 var _wonders: WonderLedger
 var _leaderboard: LeaderboardLedger
 var _achievements: AchievementLedger
+var _meta: MetaLedger
+var _missions: MissionLedger
+
+# Der Meta-Fortschritt des Spielers, so wie er vor dem Testlauf war. Er liegt in
+# einer eigenen Datei (`user://meta.json`), und dieser Test schreibt hinein –
+# also wird er am Ende wiederhergestellt. Ein Testlauf darf keinen echten
+# Fortschritt kosten.
+var _meta_before: Dictionary = {}
+var _meta_points_before: int = 0
+
+# Gewinn der Neugruendung: erwartet (Vorschau) und tatsaechlich gutgeschrieben.
+var _founding_gain_expected: int = 0
+var _founding_gain: int = 0
 
 # Vor dem Speichern festgehaltene Sollwerte.
 var _buildings_before: int = 0
@@ -61,6 +74,10 @@ func _initialize() -> void:
 	_wonders = root.get_node("WonderManager") as WonderLedger
 	_leaderboard = root.get_node("LeaderboardManager") as LeaderboardLedger
 	_achievements = root.get_node("AchievementManager") as AchievementLedger
+	_meta = root.get_node("MetaManager") as MetaLedger
+	_missions = root.get_node("MissionManager") as MissionLedger
+
+	_meta_before = _meta.capture_state()
 
 	# Sauberer Start – ein Spielstand aus einem früheren Lauf darf nicht stören.
 	_save.delete_save()
@@ -87,12 +104,23 @@ func _process(_delta: float) -> bool:
 			if _phase_frame < 3:
 				return false
 			_check_roundtrip_restored()
+			# Verfassungspunkte (HT-121) müssen den Neustart überleben – deshalb
+			# vorher welche gutschreiben.
+			_meta_points_before = _meta.get_points() + 5
+			_meta.earn_meta(5)
 			_save.new_game()
 			_advance_phase()
 		2:
 			if _phase_frame < 3:
 				return false
 			_check_new_game_reset()
+			_check_meta_survives_new_game()
+			_do_founding()
+			_advance_phase()
+		3:
+			if _phase_frame < 3:
+				return false
+			_check_founding()
 			_finish()
 
 	return false
@@ -105,6 +133,9 @@ func _advance_phase() -> void:
 
 func _finish() -> void:
 	_save.delete_save()
+	# Den Meta-Fortschritt des Spielers zurücklegen, wie er vor dem Lauf war.
+	_meta.restore_state(_meta_before)
+	_meta.save_meta()
 	if _failures == 0:
 		print("SaveRoundTripTest: alle Checks bestanden.")
 		quit(0)
@@ -343,3 +374,68 @@ func _building_level(cell: Vector2i) -> int:
 	if building == null or building.data == null:
 		return 0
 	return building.data.level
+
+
+# --- Meta-Fortschritt & Neugruendung (Epic HT-E31) --------------------------
+
+## Verfassungspunkte und die laufenden Auftraege nach einem "Neues Spiel":
+## die Punkte gehoeren dem Spieler und bleiben, der Auftrags-Fortschritt gehoert
+## dem aufgegebenen Staat und faengt von vorne an.
+func _check_meta_survives_new_game() -> void:
+	_check(
+		_meta.get_points() == _meta_points_before,
+		"'Neues Spiel' laesst die Verfassungspunkte stehen (%d statt %d)"
+			% [_meta.get_points(), _meta_points_before]
+	)
+	_check(_meta.has_meta_file(), "der Meta-Fortschritt liegt in einer eigenen Datei")
+	_check(
+		not _missions.get_active().is_empty(),
+		"nach 'Neues Spiel' laufen wieder Auftraege"
+	)
+	for id in _missions.get_active():
+		_check(
+			not _missions.is_completed(id) and is_zero_approx(_missions.held_seconds(id)),
+			"der Auftrags-Fortschritt von '%s' faengt von vorne an" % id
+		)
+
+
+## Fuehrt eine Neugruendung aus einem Staat aus, der genug Score fuer Punkte
+## hat. Der Gewinn wird vor dem Reset berechnet, die Pruefung folgt im naechsten
+## Frame (der Wiederaufbau braucht ihn).
+func _do_founding() -> void:
+	_game_state.money = 120000.0
+	_meta_points_before = _meta.get_points()
+	_founding_gain_expected = _meta.preview_gain()
+	_check(
+		_founding_gain_expected > 0,
+		"ein grosser Staat bringt Verfassungspunkte (%d)" % _founding_gain_expected
+	)
+	_founding_gain = _meta.found_new_state()
+
+
+## Nach der Neugruendung: der Gewinn ist genau einmal gutgeschrieben und der
+## Staat steht wieder am Anfang.
+func _check_founding() -> void:
+	_check(
+		_founding_gain == _founding_gain_expected,
+		"die Neugruendung schreibt den vorher gezeigten Gewinn gut (%d statt %d)"
+			% [_founding_gain, _founding_gain_expected]
+	)
+	_check(
+		_meta.get_points() == _meta_points_before + _founding_gain,
+		"die Punkte sind genau einmal gutgeschrieben (%d statt %d)"
+			% [_meta.get_points(), _meta_points_before + _founding_gain]
+	)
+	_check(
+		is_equal_approx(_game_state.money, GameState.START_MONEY),
+		"nach der Neugruendung steht das Geld auf dem Startwert (ist %.0f)" % _game_state.money
+	)
+	_check(not _save.has_save(), "die Neugruendung hat den Spielstand geloescht")
+	_check(_meta.get_foundings() > 0, "die Neugruendung ist gezaehlt")
+
+	# Und ein zweiter Aufruf brächte nichts mehr: der Score ist zurueck auf
+	# Startniveau.
+	_check(
+		_meta.preview_gain() == 0,
+		"ein frisch gegruendeter Staat bringt sofort keine Punkte mehr"
+	)

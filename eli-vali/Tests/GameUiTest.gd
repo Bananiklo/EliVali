@@ -33,6 +33,8 @@ const UI_SCENES: Array[String] = [
 	"res://Scenes/UI/Leaderboard.tscn",
 	"res://Scenes/UI/OfflineReport.tscn",
 	"res://Scenes/UI/AchievementPanel.tscn",
+	"res://Scenes/UI/MissionPanel.tscn",
+	"res://Scenes/UI/MetaPerkPanel.tscn",
 ]
 
 # Eine freie Zelle weit weg vom Rathaus (das mittig 2×2 belegt).
@@ -55,6 +57,8 @@ var _leaderboard_panel: LeaderboardPanel
 var _offline_report: OfflineReportPanel
 var _achievement_panel: AchievementPanel
 var _achievements: AchievementLedger
+var _mission_panel: MissionPanel
+var _missions: MissionLedger
 
 var _game_state: GameState
 var _grid: GridState
@@ -94,6 +98,7 @@ func _process(_delta: float) -> bool:
 		_test_leaderboard_panel()
 		_test_offline_report()
 		_test_achievement_panel()
+		_test_mission_panel()
 		_test_toasts()
 		_test_safe_area()
 
@@ -262,6 +267,8 @@ func _collect_nodes() -> void:
 	_offline_report = ui.get_node("OfflineReport") as OfflineReportPanel
 	_achievement_panel = ui.get_node("AchievementPanel") as AchievementPanel
 	_achievements = root.get_node("AchievementManager") as AchievementLedger
+	_mission_panel = ui.get_node("MissionPanel") as MissionPanel
+	_missions = root.get_node("MissionManager") as MissionLedger
 
 	_check(_controller != null, "BuildController in der Welt")
 	_check(_offline_report != null, "Offline-Bericht in der GameUi")
@@ -661,6 +668,8 @@ func _test_building_panel() -> void:
 	_game_state.money = 1.0
 	_building_panel.refresh()
 	_check(upgrade.disabled, "ohne Geld ist der Ausbau gesperrt")
+
+	_test_upgrade_preview(building)
 
 	# Ausbau über das Panel geht denselben Weg wie die Taste U.
 	_game_state.money = 100000.0
@@ -1342,3 +1351,161 @@ func _find_safe_area_container(node: Node) -> SafeAreaContainer:
 		if found != null:
 			return found
 	return null
+
+
+## Auftragskarten (HT-128): dass die laufenden Auftraege als Karten dastehen,
+## dass ein offener Auftrag seinen Balken zeigt – und dass ein erfuellter
+## Auftrag den Abhol-Knopf bekommt, dessen Druck die Belohnung bucht.
+func _test_mission_panel() -> void:
+	_mission_panel.open()
+	_check(_mission_panel.visible, "Auftrags-Panel oeffnet")
+
+	var active: Array[StringName] = _missions.get_active()
+	_check(not active.is_empty(), "es laufen Auftraege")
+	if active.is_empty():
+		_mission_panel.close()
+		return
+
+	# Jeder laufende Auftrag hat seine Karte, mit Name und Belohnung.
+	for id in active:
+		var row := _mission_panel.find_child("Mission_%s" % id, true, false)
+		_check(row != null, "Karte fuer '%s' vorhanden" % id)
+		if row == null:
+			continue
+		var data := _missions.get_data(id)
+		var name_label := row.find_child("Name", true, false) as Label
+		_check(
+			name_label != null and name_label.text.contains(data.display_name),
+			"die Karte '%s' zeigt ihren Namen" % id
+		)
+		var reward_label := row.find_child("Reward", true, false) as Label
+		_check(
+			reward_label != null and reward_label.text == data.reward_text(),
+			"die Karte '%s' zeigt ihre Belohnung" % id
+		)
+
+	# Ein offener Auftrag: Balken sichtbar, Abhol-Knopf nicht.
+	var open_id: StringName = active[0]
+	var open_row := _mission_panel.find_child("Mission_%s" % open_id, true, false)
+	var open_bar := open_row.find_child("Progress", true, false) as ProgressBar
+	var open_claim := open_row.find_child("Claim", true, false) as Button
+	_check(open_bar != null and open_bar.visible, "ein offener Auftrag zeigt seinen Balken")
+	_check(
+		open_claim != null and not open_claim.visible,
+		"ein offener Auftrag hat noch keinen Abhol-Knopf"
+	)
+
+	_test_mission_claim()
+	_mission_panel.close()
+	_check(not _mission_panel.visible, "Auftrags-Panel schliesst")
+
+
+## Der Abhol-Weg: einen Auftrag ueber seine Bedingung erfuellen, den Knopf
+## druecken und pruefen, dass die Belohnung genau einmal gebucht wird.
+func _test_mission_claim() -> void:
+	var money_id := _find_money_mission()
+	_check(money_id != &"", "es gibt einen Auftrag, der ueber das Geld laeuft")
+	if money_id == &"":
+		return
+
+	var data := _missions.get_data(money_id)
+	# Die Bedingung erfuellen: reichlich Geld, dann eine Runde pruefen lassen.
+	_game_state.money = maxf(_game_state.money, data.threshold + 1000.0)
+	_missions.check_all(data.hold_seconds + 1.0)
+	_check(_missions.is_completed(money_id), "der erfuellte Auftrag '%s' schliesst ab" % money_id)
+	_check(_missions.is_claimable(money_id), "die Belohnung liegt zum Abholen bereit")
+
+	_mission_panel.refresh()
+	var row := _mission_panel.find_child("Mission_%s" % money_id, true, false)
+	var claim := row.find_child("Claim", true, false) as Button
+	_check(claim != null and claim.visible, "der erfuellte Auftrag zeigt den Abhol-Knopf")
+	var bar := row.find_child("Progress", true, false) as ProgressBar
+	_check(bar != null and not bar.visible, "der erfuellte Auftrag zeigt keinen Balken mehr")
+
+	var before: float = _game_state.money
+	claim.pressed.emit()
+	_check(_missions.is_claimed(money_id), "der Auftrag gilt als abgeholt")
+	_check(_game_state.money > before, "die Belohnung wurde gebucht")
+
+	var after: float = _game_state.money
+	_check(not _missions.claim(money_id), "ein zweites Abholen tut nichts")
+	_check(
+		is_equal_approx(_game_state.money, after),
+		"die Belohnung wird nicht doppelt gebucht"
+	)
+	_check(not claim.visible, "nach dem Abholen ist der Knopf weg")
+
+
+## Die id eines laufenden Auftrags, der sich ueber das Geld erfuellen laesst –
+## die einzige Bedingung, die der Test von aussen setzen kann, ohne die halbe
+## Welt umzubauen.
+##
+## Steht heute keiner im Satz, dreht der Test die Rotation so lange auf spaetere
+## Tage weiter, bis einer dabei ist: der Abhol-Weg soll an jedem Kalendertag
+## geprueft werden und nicht nur an den passenden.
+func _find_money_mission() -> StringName:
+	var today: int = MissionLedger.day_key(Time.get_unix_time_from_system())
+	for offset in range(0, 400):
+		_missions.refresh_rotation(float(today + offset) * float(MissionLedger.SECONDS_PER_DAY))
+		for id in _missions.get_active():
+			var data := _missions.get_data(id)
+			if data != null and data.condition == AchievementLedger.CONDITION_MONEY:
+				return id
+	return &""
+
+
+## Die Ausbau-Vorschau im Gebaeude-Panel: hinter jedem Kennwert, den die
+## naechste Stufe aendert, steht sein kuenftiger Wert. Auf der Hoechststufe gibt
+## es nichts vorherzusagen, dort verschwindet sie wieder.
+func _test_upgrade_preview(building: Building) -> void:
+	var data := building.data
+	if not data.can_upgrade():
+		_check(false, "das Testgebaeude laesst sich ausbauen (fuer die Vorschau)")
+		return
+
+	# Das Haus liefert Wohnraum, und der waechst mit der Stufe – also muss genau
+	# diese Zeile die Vorschau tragen.
+	var next_housing: int = data.population_capacity_at(data.level + 1)
+	_check(
+		next_housing != data.get_population_capacity(),
+		"der Ausbau aendert den Wohnraum (%d -> %d)"
+			% [data.get_population_capacity(), next_housing]
+	)
+
+	var preview: String = _stat_preview("Wohnraum")
+	_check(not preview.is_empty(), "die Wohnraum-Zeile zeigt eine Ausbau-Vorschau")
+	_check(
+		preview.contains(str(next_housing)),
+		"die Vorschau nennt den Wert der naechsten Stufe (ist '%s')" % preview
+	)
+	_check(
+		preview.contains(BuildingPanel.PREVIEW_ARROW),
+		"die Vorschau steht als Pfeil hinter dem heutigen Wert (ist '%s')" % preview
+	)
+
+	# Auf der Hoechststufe gibt es keine naechste Stufe – und damit auch keine
+	# Vorschau mehr.
+	var level_before: int = data.level
+	data.level = data.effective_max_level()
+	_building_panel.refresh()
+	_check(
+		_stat_preview("Wohnraum").is_empty(),
+		"auf der Hoechststufe steht keine Vorschau mehr da"
+	)
+	data.level = level_before
+	_building_panel.refresh()
+
+
+## Der Vorschau-Text einer Kennwert-Zeile ("→ 18"), leer wenn die Zeile keine
+## traegt oder es sie nicht gibt.
+func _stat_preview(caption: String) -> String:
+	var stats := _building_panel.find_child("Stats", true, false)
+	if stats == null:
+		return ""
+	for row in stats.get_children():
+		var label := row.get_child(1) as Label
+		if label == null or label.text != caption:
+			continue
+		var next_label := row.get_node_or_null(^"Next") as Label
+		return next_label.text if next_label != null else ""
+	return ""

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="MissionData" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/MissionData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"weekly_happiness"
+display_name = "Zufriedener Staat"
+description = "Halte die Zufriedenheit fünfzehn Minuten über 80."
+icon = &"happiness"
+sort_order = 140
+period = &"weekly"
+condition = &"happiness"
+target = &""
+threshold = 80.0
+hold_seconds = 900.0
+reward_type = &"constitution"
+reward_value = 2.0
