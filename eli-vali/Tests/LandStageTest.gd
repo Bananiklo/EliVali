@@ -65,6 +65,19 @@ func _test_catalog(stages: LandStageLedger) -> void:
 	var all := stages.get_all()
 	_check(all.size() >= 2, "es gibt mindestens zwei Ausbaustufen (sind %d)" % all.size())
 
+	# **Jede** Datei muss ankommen, nicht nur „genug" davon. Eine Stufe, die
+	# beim Laden wegfällt, ist sonst unsichtbar: der Katalog sieht gesund aus,
+	# die Regel rechnet sauber – und das Staatsgebiet hört einfach eine Stufe
+	# früher auf. Genau so ist die 20x20-Stufe verschwunden (eine `.tres` mit
+	# einer UID, die auf den alten Ort ihrer `.glb` zeigte: die Datei liess sich
+	# nicht laden und wurde stillschweigend uebersprungen).
+	var files: int = _stage_file_count()
+	_check(
+		all.size() == files,
+		"alle %d Dateien in %s sind geladen (sind %d)"
+			% [files, LandStageLedger.STAGES_DIR, all.size()]
+	)
+
 	var previous: LandStageData = null
 	for stage in all:
 		_check(stage.id != &"", "jede Stufe hat eine id")
@@ -303,4 +316,16 @@ func _test_maps_stay_centered(stages: LandStageLedger) -> void:
 			)
 
 		holder.free()
+
+
+## Anzahl der `.tres` im Stufen-Ordner – die Sollzahl für den Katalog.
+func _stage_file_count() -> int:
+	var dir := DirAccess.open(LandStageLedger.STAGES_DIR)
+	if dir == null:
+		return 0
+	var count: int = 0
+	for file_name in dir.get_files():
+		if file_name.trim_suffix(".remap").ends_with(".tres"):
+			count += 1
+	return count
 

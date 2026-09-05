@@ -225,6 +225,18 @@ mehr Spielraum im Puzzle.
     | `stage_expanded` „Erweitertes Staatsgebiet" | 5 | 16 × 16 | `citybuildkarte2.glb` |
     | `stage_metropolis` „Großes Staatsgebiet" | 10 | 20 × 20 | `citybuildkarte3.glb` |
 
+    Die beiden verschobenen Karten (HT-187) stehen in `Stage2.tres` /
+    `Stage3.tres` **ohne `uid=`** und nur mit ihrem Pfad. Grund: der UID-Cache
+    von Godot (`.godot/uid_cache.bin`, nicht versioniert) hatte
+    `uid://xul71b60nxgl` noch auf den alten Ort unter `Scenes/Buildings/`
+    zeigen. Beim Laden gewinnt die UID über den Pfad – die Karte war dort nicht
+    mehr, `Stage3.tres` liess sich deshalb gar nicht laden und fiel still aus dem
+    Katalog. Ergebnis: Rathaus 10 blieb bei 16 × 16, weil es die 20er-Stufe zur
+    Laufzeit nicht gab. Ohne `uid=` entscheidet der Pfad, und ein veralteter
+    Cache kann keine Stufe mehr verschlucken. Dass **jede** Datei im Ordner auch
+    wirklich ankommt, prüft `LandStageTest._test_catalog`; ein Fehlschlag beim
+    Laden ist seitdem ein `push_error` und keine Warnung mehr.
+
   - Die größte Stufe füllt das Grid genau aus, die erste ist genau die
     Startfläche – beides prüft `LandStageTest`, damit Daten und Grid nicht
     auseinanderlaufen.

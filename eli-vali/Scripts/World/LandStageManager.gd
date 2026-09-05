@@ -82,10 +82,15 @@ func reload() -> void:
 		return a.required_town_hall_level < b.required_town_hall_level)
 
 
+## Lädt eine Stufe. Fehlschlag ist ein **Fehler** und keine Warnung: eine Stufe,
+## die hier wegfällt, verschwindet lautlos aus dem Spiel – das Staatsgebiet hört
+## dann einfach eine Stufe früher auf und alles andere sieht gesund aus. Genau so
+## ist die 20×20-Stufe abhandengekommen (die `.tres` trug eine UID, die auf den
+## alten Ort ihrer `.glb` zeigte, und liess sich darum gar nicht laden).
 func _load_entry(path: String) -> void:
 	var stage := load(path) as LandStageData
 	if stage == null:
-		push_warning("LandStageLedger: '%s' ist keine LandStageData – übersprungen." % path)
+		push_error("LandStageLedger: '%s' laedt nicht – diese Ausbaustufe fehlt im Spiel." % path)
 		return
 	_stages.append(stage)
 
