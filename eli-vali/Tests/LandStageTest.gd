@@ -1,14 +1,19 @@
 extends SceneTree
 ## Selbsttest der Ausbaustufen des Staatsgebiets (Epic HT-E29).
 ##
-## Zwei Fragen: Passen die Stufen in `Data/LandStages/` zum Grid – Startfläche,
-## Reihenfolge, größte Stufe? Und wächst die bebaubare Fläche wirklich mit der
-## Stufe des Rathauses, ohne dass ein geladener Spielstand dabei eine Meldung
-## auslöst?
+## Drei Fragen: Passen die Stufen in `Data/LandStages/` zum Grid – Startfläche,
+## Reihenfolge, größte Stufe? Wächst die bebaubare Fläche wirklich mit der Stufe
+## des Rathauses, ohne dass ein geladener Spielstand dabei eine Meldung auslöst?
+## Und liegt die Karte jeder Stufe danach noch **an derselben Stelle** – auf dem
+## Weltursprung, auf dem auch das Grid zentriert ist?
 ##
 ## Ausführen:
 ##   Godot --headless --script res://Tests/LandStageTest.gd
 ## Exit-Code 0 = alle Checks bestanden, 1 = mindestens ein Fehler.
+
+## Zahlen-Toleranz beim Vergleich von Weltmaßen (Fließkomma-Rundung, plus etwas
+## Luft für die Kantenlänge der Kacheln aus dem Export).
+const EPSILON: float = 0.01
 
 var _failures: int = 0
 var _frames: int = 0
@@ -34,6 +39,7 @@ func _process(_delta: float) -> bool:
 	_test_area_for_level(stages)
 	_test_apply_grows_the_area(grid, stages)
 	_test_restore_is_silent(grid, stages)
+	_test_maps_stay_centered(stages)
 
 	stages.restore_for_town_hall_level(1)
 
@@ -209,3 +215,50 @@ func _test_restore_is_silent(grid: GridState, stages: LandStageLedger) -> void:
 	_check(stages.next_town_hall_level() == 0, "auf der letzten Stufe steht kein Ausbau mehr an")
 
 	stages.stage_reached.disconnect(handler)
+
+
+## Die Karten der Stufen liegen alle auf demselben Mittelpunkt (HT-E29).
+##
+## Der Grund für die Prüfung: die `.glb`s sind in Blender **nebeneinander**
+## modelliert (die 16×16-Karte mit +32 auf X, die 20×20-Karte mit +70), damit man
+## sie in einer Datei-Reihe vergleichen kann. Ungerichtet eingehängt landet die
+## neue Karte beim Rathaus-Upgrade also weit neben dem Staatsgebiet, und unter
+## den bereits gebauten Häusern ist nichts mehr. `StateMap.center_platform()`
+## rückt sie zurecht – hier wird nachgemessen, für jede Stufe und nicht nur für
+## die, die es damals betraf.
+##
+## Gemessen wird am Kachelfeld der Karte, nicht am Modell insgesamt: die Deko am
+## Rand darf ruhig unsymmetrisch stehen, die bebaubare Fläche nicht.
+func _test_maps_stay_centered(stages: LandStageLedger) -> void:
+	for stage in stages.get_all():
+		if stage.map_scene == null:
+			continue
+
+		var holder := Node3D.new()
+		root.add_child(holder)
+		var platform := stage.map_scene.instantiate() as Node3D
+		holder.add_child(platform)
+		StateMap.center_platform(platform)
+
+		var local: AABB = StateMap.tiles_bounds(platform)
+		_check(local.size != Vector3.ZERO, "Karte '%s' bringt ein Kachelfeld mit" % stage.id)
+		if local.size != Vector3.ZERO:
+			var center: Vector3 = platform.global_transform * local.get_center()
+			_check(
+				absf(center.x) <= EPSILON and absf(center.z) <= EPSILON,
+				"Karte '%s' liegt mittig auf dem Ursprung (ist %.3f / %.3f)"
+					% [stage.id, center.x, center.z]
+			)
+
+			# Und sie ist so groß, wie die Stufe behauptet – sonst deckt die
+			# Karte die bebaubare Flaeche nicht, egal wie mittig sie liegt.
+			var expected: float = float(stage.area_size) * GridState.CELL_SIZE
+			_check(
+				absf(local.size.x - expected) <= EPSILON
+					and absf(local.size.z - expected) <= EPSILON,
+				"Karte '%s' misst %d Zellen (ist %.3f x %.3f)"
+					% [stage.id, stage.area_size, local.size.x, local.size.z]
+			)
+
+		holder.free()
+

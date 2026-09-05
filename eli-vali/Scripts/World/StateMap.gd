@@ -39,6 +39,11 @@ var _platform_area: int = 0
 # darunter, damit die Kacheln der Plattform gewinnen und es nicht flackert.
 const GROUND_DROP: float = 0.02
 
+# Namensanfang des Kachelfelds in den Plattform-`.glb`s ("BuildTiles",
+# "BuildTiles_16x16", ...). Genau dieses Feld ist die bebaubare Fläche, an der
+# die Plattform ausgerichtet wird.
+const TILES_NODE_PREFIX: String = "BuildTiles"
+
 
 func _ready() -> void:
 	_stages = get_node_or_null("/root/LandStageManager") as LandStageLedger
@@ -81,6 +86,54 @@ func _apply_stage(stage: LandStageData) -> void:
 	_platform = scene.instantiate() as Node3D
 	_platform.name = "Platform"
 	add_child(_platform)
+	center_platform(_platform)
+
+
+## Rückt eine eingehängte Plattform so, dass die Mitte ihres Kachelfelds auf dem
+## Ursprung ihres Elternknotens liegt – demselben Mittelpunkt, um den auch das
+## Grid und jede Ausbaustufe zentriert sind (`GridState.set_active_area()`).
+##
+## Nötig, weil die Stufen-`.glb`s in Blender **nebeneinander** auf einer Ebene
+## modelliert sind: die 16×16-Karte trägt einen Versatz von +32 auf X, die
+## 20×20-Karte +70. Ohne Ausgleich landet die neue Plattform beim Rathaus-Upgrade
+## weit rechts neben dem Staatsgebiet, und unter den bereits gebauten Häusern ist
+## auf einmal nichts mehr. Statt die Zahlen fest einzutragen, wird hier gemessen:
+## so passt jede künftige Karte, egal wo sie im Blender-Layout steht (für die
+## Startkarte, die schon mittig steht, ist die Rechnung ein Nulldurchgang).
+##
+## Nur X und Z werden ausgeglichen – die Höhe bleibt, wie sie modelliert ist.
+##
+## Statisch und öffentlich, damit der Selbsttest (`LandStageTest`) jede Karte aus
+## `Data/LandStages/` durch dieselbe Rechnung schicken kann. `platform` muss dafür
+## im Baum hängen (die Rechnung nutzt globale Transformationen).
+static func center_platform(platform: Node3D) -> void:
+	if platform == null:
+		return
+	var bounds: AABB = tiles_bounds(platform)
+	if bounds.size == Vector3.ZERO:
+		# Eine Karte ohne benanntes Kachelfeld: dann eben die ganze Plattform.
+		bounds = Building.merged_aabb(platform)
+	if bounds.size == Vector3.ZERO:
+		return
+	var center: Vector3 = bounds.get_center()
+	platform.position -= Vector3(center.x, 0.0, center.z)
+
+
+## Bounding-Box des Kachelfelds (`TILES_NODE_PREFIX`) im lokalen System von
+## `root` – die bebaubare Fläche der Plattform. Leere `AABB` (`size == 0`), wenn
+## die Karte keins mitbringt. Statisch und öffentlich – siehe `center_platform()`.
+static func tiles_bounds(root: Node3D) -> AABB:
+	var to_root: Transform3D = root.global_transform.affine_inverse()
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child in node.get_children():
+			stack.push_back(child)
+		var visual := node as VisualInstance3D
+		if visual == null or not String(visual.name).begins_with(TILES_NODE_PREFIX):
+			continue
+		return to_root * (visual.global_transform * visual.get_aabb())
+	return AABB()
 
 
 # --- Boden ------------------------------------------------------------------

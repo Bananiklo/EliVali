@@ -257,6 +257,16 @@ mehr Spielraum im Puzzle.
   - In beiden Fällen folgt der `StateGround` der bebaubaren Fläche: sein
     Collider ist die Zieloberfläche aller Bau-Raycasts, außerhalb des
     Staatsgebiets landet ein Tipp also gar nicht erst auf einer Zelle.
+  - **Jede Karte wird beim Einhängen zentriert** (`center_platform()`): die
+    `.glb`s der Stufen sind in Blender nebeneinander modelliert
+    (`citybuildkarte2.glb` mit +32 auf X, `citybuildkarte3.glb` mit +70), damit
+    man sie in einer Reihe vergleichen kann. Ungerückt läge die neue Karte beim
+    Rathaus-Upgrade weit rechts neben dem Staatsgebiet und unter den bereits
+    gebauten Häusern wäre nichts mehr. Der Versatz wird darum nicht eingetragen,
+    sondern gemessen: die Mitte des Kachelfelds (`BuildTiles*`) kommt auf den
+    Weltursprung – denselben Mittelpunkt, um den auch das Grid und jede
+    Ausbaustufe zentriert sind. Beim Wachsen verschiebt sich damit nichts, es
+    kommen nur Felder dazu. `LandStageTest` misst das für jede Stufe nach.
 - **`BuildController`** (HT-114): neuer Platzier-Zustand
   `PLACEMENT_LOCKED_LAND` – ein eigener Grund und kein „belegt". Er trifft vor
   allem Mehrfeld-Gebäude an der Kante; die Vorschau zeigt dafür das
