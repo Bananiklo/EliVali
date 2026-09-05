@@ -33,6 +33,25 @@ class_name AudioDirector
 ## **Kopfloser Betrieb** (`--headless`, alle Tests): kein Stimmenpool, keine
 ## Synthese, keine Musik. `play_sfx()` ist dann ein No-op, damit ein Test weder
 ## Zeit noch ein Audiogerät braucht.
+##
+## ## Was Epic HT-E50 dazugelegt hat
+## Bis dahin kannte der Direktor genau eine Art Klang: den kurzen, der auf eine
+## Handlung antwortet. Dazugekommen sind drei Dinge, die alle daran hängen, dass
+## ein Klang auch **laufen** kann:
+##  - **Klangbett** (HT-207) – ein zweiter Stapel neben der Musik, auf einem
+##    eigenen Bus und mit eigenem Regler, dessen Mischung nicht am Staatslevel
+##    hängt, sondern an der Einwohnerzahl.
+##  - **Angeheftete Schleifen** (HT-202, HT-208) – Baustelle und Gebäude-Stimmen
+##    klingen aus einer Richtung. Sie gehören der Welt, deshalb hängt der
+##    `AudioStreamPlayer3D` am Gebäude; der Direktor entscheidet nur, **welche**
+##    davon gerade laufen dürfen ([constant WORLD_LOOP_BUDGET]).
+##  - **Momente** (HT-203) – Level-Aufstieg, Achievement und Weltwunder fallen
+##    im Spiel regelmäßig in denselben Frame. [method play_moment] staffelt sie,
+##    statt sie übereinanderzulegen.
+##
+## Die Trennung bleibt: auch das Klangbett kennt keine Spielereignisse. Es
+## bekommt eine Einwohnerzahl gesagt und macht daraus eine Mischung; **wer** sie
+## sagt, steht in `AudioCues`.
 
 # --- Busse ------------------------------------------------------------------
 # Vier statt einem: der Spieler soll Musik leiser drehen können, ohne die
@@ -46,6 +65,28 @@ const BUS_MUSIC: StringName = &"Music"
 const BUS_SFX: StringName = &"SFX"
 ## Klänge der Oberfläche: Menüs, Karten, Skills.
 const BUS_UI: StringName = &"UI"
+
+## Das Umgebungs-Klangbett (HT-207): Wind, Vögel, Stadt.
+##
+## Ein **eigener** Bus und kein Anhängsel der Musik, weil das Ticket einen
+## eigenen Regler verlangt – und weil beides Verschiedenes ist: die Musik ist
+## Begleitung, das Klangbett ist der Ort. Wer die Musik abschaltet, will
+## meistens trotzdem nicht in absoluter Stille bauen.
+const BUS_AMBIENCE: StringName = &"Ambience"
+
+## Die Mischung des Spiels als **eine** Aussage (HT-209).
+##
+## Die Voreinstellungen der vier Regler stehen in `SettingsStore.defaults()`;
+## hier steht, welches Verhältnis sie herstellen sollen, damit eine spätere
+## Änderung nicht versehentlich die Rangfolge umdreht:
+##
+##   Welt-Klänge (SFX)  – am lautesten: sie antworten auf eine Handlung.
+##   Oberfläche (UI)    – deutlich darunter: sie begleitet nur das Tippen.
+##   Musik              – darunter: sie läuft dauernd.
+##   Umgebung           – am leisesten: sie darf nie eine Handlung überdecken.
+##
+## `Tests/AudioCoverageTest.gd` prüft genau diese Rangfolge.
+const MIX_ORDER: Array[StringName] = [BUS_SFX, BUS_UI, BUS_MUSIC, BUS_AMBIENCE]
 
 ## Stimmen im Pool. 12 reicht für „zwanzig schnelle Aktionen", ohne dass der
 ## Mix zumatscht – darüber wird recycelt, nicht addiert.
@@ -67,6 +108,14 @@ const MIN_DB: float = -60.0
 ## gegen jedes Rezept.
 const SFX_DIR: String = "res://Audio/SFX/"
 const MUSIC_DIR: String = "res://Audio/Music/"
+
+## Datei-Vorrang des Klangbetts (HT-207).
+const AMBIENCE_DIR: String = "res://Audio/Ambience/"
+
+## Datei-Vorrang der angehefteten Schleifen (HT-202, HT-208). Der Ordner heißt
+## nach seinem häufigsten Inhalt – die Baustelle liegt mit darin, weil sie
+## derselben Sorte angehört: eine Schleife an einem Ort.
+const LOOP_DIR: String = "res://Audio/Buildings/"
 
 ## Endungen, die der Datei-Vorrang akzeptiert – in dieser Reihenfolge.
 const FILE_EXTENSIONS: Array[String] = [".wav", ".ogg"]
@@ -94,6 +143,57 @@ const CONTEXT_MENU: StringName = &"menu"
 
 ## Wie viel leiser die Musik im Menü-Kontext wird.
 const MENU_DUCK_DB: float = -6.0
+
+# --- Klangbett (HT-207) ------------------------------------------------------
+
+## Überblendung des Klangbetts. Deutlich länger als bei der Musik: die Stadt
+## soll sich nicht „einschalten", sondern dazukommen, ohne dass man sagen kann,
+## wann. Ein Übergang, den man bemerkt, ist hier ein Fehler.
+const AMBIENCE_FADE_SECONDS: float = 6.0
+
+## Wie viel leiser das Klangbett im Pause-Menü wird. Bewusst nicht stumm – das
+## Ticket verlangt „verstummt nicht komplett, wird aber hörbar leiser".
+const AMBIENCE_MENU_DUCK_DB: float = -9.0
+
+# --- Momente (HT-203) --------------------------------------------------------
+
+## Mindestabstand zwischen zwei „großen" Klängen. Level-Aufstieg, Achievement
+## und ein fertiges Weltwunder fallen im Spiel regelmäßig in denselben Frame –
+## übereinandergelegt ergibt das Krach statt zwei Belohnungen.
+const MOMENT_SPACING_SECONDS: float = 0.45
+
+## Wie lange ein Moment höchstens auf seinen Platz wartet. Was länger anstünde,
+## käme so spät, dass niemand es mehr dem auslösenden Ereignis zuordnet – dann
+## ist Weglassen die ehrlichere Antwort als eine Warteschlange.
+const MOMENT_MAX_WAIT_SECONDS: float = 1.6
+
+# --- Welt-Schleifen (HT-208) -------------------------------------------------
+
+## Wie viele räumliche Gebäude-Schleifen höchstens gleichzeitig laufen.
+##
+## Ein hartes Budget und keine Empfehlung: auf dem Handy ist die Zahl der
+## gleichzeitig gemischten Stimmen die Größe, die die Bildrate kostet. Wird es
+## überschritten, gewinnen die nächstgelegenen – wer weiter weg ist, wäre ohnehin
+## kaum zu hören.
+const WORLD_LOOP_BUDGET: int = 6
+
+## Ab diesem Anteil des Zoom-Bereichs (0 = ganz nah, 1 = ganz weit) verstummen
+## die Einzelstimmen. Dann sieht man den Staat und nicht mehr das Viertel – und
+## fünfzig Gebäude gleichzeitig zu hören wäre keine Landschaft, sondern Rauschen.
+const WORLD_LOOP_ZOOM_LIMIT: float = 0.55
+
+## Takt, in dem die Auswahl der laufenden Welt-Schleifen neu bestimmt wird. Eine
+## halbe Sekunde ist unter der Schwelle, ab der ein Wechsel auffällt, und kostet
+## ein Zwanzigstel der Arbeit einer Prüfung je Frame.
+const WORLD_LOOP_INTERVAL: float = 0.5
+
+## Ein- und Ausblenddauer einer Welt-Schleife. Ohne sie wäre jeder Kameraschwenk
+## eine Folge von Ein- und Ausschaltgeräuschen.
+const WORLD_LOOP_FADE_SECONDS: float = 0.8
+
+## Dämpfung je weiterer gleichzeitig laufender Schleife **derselben** Art.
+## Zehn Fabriken nebeneinander sollen sich nicht zu einer Wand summieren.
+const WORLD_LOOP_CROWD_DB: float = -2.5
 
 ## Grenzfrequenz des Musik-Tiefpasses im Spiel – über dem Hörbaren, also ohne
 ## Wirkung. Muss zu `Tools/BuildAudioBuses.gd` passen.
@@ -169,6 +269,55 @@ var _pending_layers: Array[MusicLayerData] = []
 # Kennung der laufenden Synthese-Aufgabe, `-1` = keine.
 var _music_task: int = -1
 
+# --- Klangbett (HT-207) ------------------------------------------------------
+# Derselbe Aufbau wie beim Musikstapel: alle Schichten laufen gleichzeitig, die
+# Mischung entscheidet, was man hört. Nur die Frage ist eine andere – nicht „wie
+# weit ist der Staat", sondern „wie viele Leute wohnen darin".
+
+var _ambience_players: Dictionary = {}
+var _ambience_tweens: Dictionary = {}
+var _ambience_streams: Dictionary = {}
+var _ambience_task: int = -1
+var _ambience_started: bool = false
+
+# Schichten, die der Arbeitsfaden noch rechnen muss.
+var _ambience_pending: Array[AmbienceData] = []
+
+# --- Angeheftete Schleifen (HT-202, HT-208) ----------------------------------
+# id -> fertiger Stream, und daneben die ids, die gerade gerechnet werden. Eine
+# Schleife ist Sekunden lang; sie im Frame zu rechnen, in dem ein Gebäude in
+# Hörweite kommt, wäre ein sichtbarer Ruckler. Also: beim ersten Bedarf anstoßen,
+# beim übernächsten Takt einhängen.
+var _loop_streams: Dictionary = {}
+var _loop_tasks: Dictionary = {}
+
+# Einwohnerzahl, nach der sich das Bett gerade richtet.
+var _ambience_population: int = 0
+
+# --- Momente (HT-203) --------------------------------------------------------
+# Zeitpunkt (in Sekunden seit Programmstart), ab dem der nächste Moment klingen
+# darf. Steht er in der Zukunft, wartet der nächste genau so lange.
+var _moment_free_at: float = 0.0
+
+# --- Welt-Schleifen (HT-208) -------------------------------------------------
+# instance_id -> { "node": Node3D, "id": StringName, "player": AudioStreamPlayer3D }
+# Der Direktor hält bewusst **keine** Referenz auf `Building`: er kennt einen
+# Knoten in der Welt und eine Schleifen-id, sonst nichts.
+var _world_loops: Dictionary = {}
+
+# Restzeit bis zur nächsten Auswahl.
+var _world_clock: float = 0.0
+
+# Wo die Kamera gerade hinschaut (Bodenpunkt) und wie weit sie herausgezoomt ist
+# (0 = ganz nah, 1 = ganz weit). Der `CameraRig` meldet beides – der Direktor
+# fragt die Welt nie von sich aus.
+var _world_focus: Vector3 = Vector3.ZERO
+var _world_zoom: float = 0.0
+var _world_focus_known: bool = false
+
+# instance_id -> laufender Lautstärke-Tween einer Welt-Schleife.
+var _world_tweens: Dictionary = {}
+
 
 func _ready() -> void:
 	# Weiterlaufen, während das Pause-Menü den Baum anhält: dort werden die
@@ -192,6 +341,9 @@ func _ready() -> void:
 		return
 
 	_build_voices()
+	# Die Auswahl der Welt-Schleifen läuft im Takt von `WORLD_LOOP_INTERVAL`;
+	# ohne laufende Schleifen kostet der Frame nur eine Addition.
+	set_process(true)
 
 
 # --- Abspielen --------------------------------------------------------------
@@ -202,7 +354,12 @@ func _ready() -> void:
 ## Mehrfach im selben Frame gerufen erklingt der Klang **einmal** – das ist die
 ## Entprellung aus HT-223 und schützt später zugleich die Vibration (HT-226),
 ## die am selben Weg hängt.
-func play_sfx(id: StringName) -> void:
+##
+## `semitones` stimmt dieses eine Abspielen um (HT-203): der Ausbau-Klang steigt
+## damit mit der erreichten Stufe, ohne dass es je Stufe eine eigene Datei
+## bräuchte. Der Versatz kommt **auf** die Grundstimmung und die Streuung aus der
+## `SoundData` – die Rolle des Klangs bleibt, nur seine Höhe ändert sich.
+func play_sfx(id: StringName, semitones: float = 0.0) -> void:
 	if _headless or _suspended or id.is_empty():
 		return
 
@@ -240,7 +397,7 @@ func play_sfx(id: StringName) -> void:
 	voice.bus = String(_bus_for(id))
 	voice.stream = stream
 	voice.volume_db = data.gain_db if data != null else 0.0
-	voice.pitch_scale = pitch_for(data, randf())
+	voice.pitch_scale = transpose(pitch_for(data, randf()), semitones)
 	voice.play()
 
 	# Die Vibration hängt am Klang und nicht an einem zweiten Satz Signale
@@ -341,6 +498,12 @@ func _exit_tree() -> void:
 	if _music_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_music_task)
 		_music_task = -1
+	if _ambience_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ambience_task)
+		_ambience_task = -1
+	for task in _loop_tasks.values():
+		WorkerThreadPool.wait_for_task_completion(int(task))
+	_loop_tasks.clear()
 
 
 ## Erzwingt eine Musikschicht zusätzlich zu denen, die das Staatslevel freigibt.
@@ -369,7 +532,7 @@ func stop_music(fade_seconds: float = MUSIC_FADE_SECONDS) -> void:
 	_music_started = false
 	for id in _music_players:
 		var player: AudioStreamPlayer = _music_players[id]
-		_fade_layer(id, player, MIN_DB, fade_seconds)
+		_fade_layer(_music_tweens, id, player, MIN_DB, fade_seconds)
 		if fade_seconds <= 0.0:
 			player.stop()
 		else:
@@ -410,6 +573,7 @@ func set_music_context(context: StringName) -> void:
 		return
 	_music_context = context
 	_apply_music_mix(false)
+	_apply_ambience_mix(false)
 
 
 ## Welcher Kontext gilt gerade?
@@ -448,7 +612,13 @@ func is_suspended() -> bool:
 func has_sound(id: StringName) -> bool:
 	if _bank != null and _bank.has_sound(id):
 		return true
-	return _load_file(id, SFX_DIR) != null
+	return _load_file(id, SFX_DIR) != null or _load_file(id, LOOP_DIR) != null
+
+
+## Der Katalog, aus dem der Direktor liest. Für die Deckungs-Prüfung (HT-209)
+## und für Tests, die eine Definition nachschlagen wollen, ohne sie zu hören.
+func bank() -> SoundBank:
+	return _bank
 
 
 
@@ -543,7 +713,7 @@ static func layers_for_level(
 ## Lautstärke-Regelung darf daran nicht scheitern.
 func _ensure_buses() -> void:
 	_bus_index.clear()
-	for bus_name in [BUS_MUSIC, BUS_SFX, BUS_UI]:
+	for bus_name in [BUS_MUSIC, BUS_SFX, BUS_UI, BUS_AMBIENCE]:
 		var index: int = AudioServer.get_bus_index(String(bus_name))
 		if index < 0:
 			index = AudioServer.bus_count
@@ -578,6 +748,7 @@ func _apply_all_volumes() -> void:
 	_apply_volume(SettingsStore.KEY_VOLUME_MUSIC, BUS_MUSIC)
 	_apply_volume(SettingsStore.KEY_VOLUME_SFX, BUS_SFX)
 	_apply_volume(SettingsStore.KEY_VOLUME_UI, BUS_UI)
+	_apply_volume(SettingsStore.KEY_VOLUME_AMBIENCE, BUS_AMBIENCE)
 
 
 func _apply_volume(key: StringName, bus_name: StringName) -> void:
@@ -608,6 +779,19 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 			_set_bus_volume(BUS_SFX, float(value))
 		SettingsStore.KEY_VOLUME_UI:
 			_set_bus_volume(BUS_UI, float(value))
+		SettingsStore.KEY_VOLUME_AMBIENCE:
+			_set_bus_volume(BUS_AMBIENCE, float(value))
+			# „Bei komplett heruntergeregelter Umgebung laufen keine Streams im
+			# Hintergrund weiter" (HT-207). Ein gemuteter Bus wäre nicht zu
+			# hören, würde aber weiter gemischt – auf dem Handy ist genau das
+			# der Unterschied, den man in der Laufzeit merkt.
+			if is_muted(float(value)):
+				stop_ambience()
+			else:
+				start_ambience()
+		SettingsStore.KEY_WORLD_SOUNDS:
+			if not bool(value):
+				_silence_world_loops()
 
 
 # --- Stimmen ----------------------------------------------------------------
@@ -657,6 +841,11 @@ func _stream_for(id: StringName) -> AudioStream:
 		return _streams[id] as AudioStream
 
 	var stream: AudioStream = _load_file(id, SFX_DIR)
+	if stream == null:
+		# Die Gebäude-Stimmen (HT-206) liegen bei ihren Schleifen und nicht bei
+		# den UI-Klängen: wer den Klang eines Büros austauschen will, sucht ihn
+		# unter `Audio/Buildings/` und nirgends sonst.
+		stream = _load_file(id, LOOP_DIR)
 	if stream == null and not _headless:
 		stream = _synth_stream(id)
 	if stream == null:
@@ -719,7 +908,7 @@ func _apply_music_mix(immediate: bool) -> void:
 		var target: float = MIN_DB
 		if on:
 			target = layer.base_volume_db + (MENU_DUCK_DB if menu else 0.0)
-		_fade_layer(layer.id, player, target, fade)
+		_fade_layer(_music_tweens, layer.id, player, target, fade)
 
 	_set_music_lowpass(MUSIC_LOWPASS_MENU_HZ if menu else MUSIC_LOWPASS_OPEN_HZ)
 
@@ -729,11 +918,18 @@ func _apply_music_mix(immediate: bool) -> void:
 ## Ein laufender Tween derselben Schicht wird vorher abgeräumt: sonst zerren
 ## zwei Überblendungen an derselben Lautstärke, und welche gewinnt, hängt an der
 ## Reihenfolge der Frames.
-func _fade_layer(id: StringName, player: AudioStreamPlayer, target_db: float, seconds: float) -> void:
-	var running: Tween = _music_tweens.get(id) as Tween
+##
+## `tweens` ist die Ablage der laufenden Überblendungen – Musik und Klangbett
+## führen je eine eigene. Sie teilen sich die Mechanik, aber nicht den Zustand:
+## eine Schicht, die in beiden Stapeln denselben Namen trüge, würde sich sonst
+## selbst abwürgen.
+func _fade_layer(
+	tweens: Dictionary, id: StringName, player: AudioStreamPlayer, target_db: float, seconds: float
+) -> void:
+	var running: Tween = tweens.get(id) as Tween
 	if running != null and running.is_valid():
 		running.kill()
-	_music_tweens.erase(id)
+	tweens.erase(id)
 
 	if seconds <= 0.0:
 		player.volume_db = target_db
@@ -741,7 +937,7 @@ func _fade_layer(id: StringName, player: AudioStreamPlayer, target_db: float, se
 
 	var tween := create_tween()
 	tween.tween_property(player, ^"volume_db", target_db, seconds)
-	_music_tweens[id] = tween
+	tweens[id] = tween
 
 
 ## Setzt die Grenzfrequenz des Musik-Tiefpasses. Fehlt der Effekt (Bus zur
@@ -756,7 +952,516 @@ func _set_music_lowpass(cutoff_hz: float) -> void:
 			return
 
 
+
+# --- Momente (HT-203) --------------------------------------------------------
+
+## Spielt einen **großen** Klang: Ausbau, Staatslevel, Achievement, Bestwert,
+## Weltwunder.
+##
+## Der Unterschied zu [method play_sfx] ist nicht die Lautstärke, sondern die
+## Zeit. Diese Ereignisse hängen im Spiel aneinander: ein Ausbau hebt die
+## Kennwerte, die Kennwerte heben das Staatslevel, das Staatslevel schaltet ein
+## Achievement frei – und alles drei feuert im selben Frame. Übereinandergelegt
+## ergibt das einen Knall, in dem keines der drei zu erkennen ist.
+##
+## Deshalb bekommt jeder Moment seinen eigenen Platz, [constant
+## MOMENT_SPACING_SECONDS] hinter dem vorigen. Was länger als [constant
+## MOMENT_MAX_WAIT_SECONDS] anstünde, entfällt: so spät ordnet es niemand mehr
+## dem auslösenden Ereignis zu, und eine Warteschlange, die sich abarbeitet,
+## während der Spieler schon weiterbaut, ist schlimmer als ein fehlender Klang.
+func play_moment(id: StringName, semitones: float = 0.0) -> void:
+	if _headless or _suspended or id.is_empty():
+		return
+
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var delay: float = moment_delay(now, _moment_free_at)
+	if delay < 0.0:
+		return
+	_moment_free_at = now + delay + MOMENT_SPACING_SECONDS
+	if delay <= 0.0:
+		play_sfx(id, semitones)
+		return
+
+	# `process_always`, damit ein Moment auch dann ankommt, wenn der Spieler im
+	# selben Atemzug das Pause-Menü öffnet.
+	var timer := get_tree().create_timer(delay, true)
+	timer.timeout.connect(play_sfx.bind(id, semitones))
+
+
+# --- Klangbett (HT-207) ------------------------------------------------------
+
+## Startet das Umgebungs-Klangbett. Mehrfach aufzurufen ist gefahrlos.
+##
+## Wie bei der Musik entsteht der Klang auf einem Arbeitsfaden – knapp anderthalb
+## Minuten Schleifen zu rechnen wäre auf dem Hauptfaden ein stehender Spielstart.
+## Anders als bei der Musik startet das Bett **gar nicht**, wenn sein Regler auf
+## null steht: ein Stream, den niemand hört, soll auch nicht gemischt werden.
+func start_ambience() -> void:
+	if _headless or _bank == null or _ambience_started:
+		return
+	if is_muted(_volume_of(SettingsStore.KEY_VOLUME_AMBIENCE)):
+		return
+	_ambience_started = true
+
+	# Schon einmal erzeugt (nach einem `stop_ambience()`): dieselben Schichten
+	# wieder anwerfen, statt sie neu zu rechnen.
+	if not _ambience_players.is_empty():
+		for id in _ambience_players:
+			(_ambience_players[id] as AudioStreamPlayer).play()
+		_apply_ambience_mix(false)
+		return
+
+	_ambience_pending.clear()
+	for layer in _bank.ambience_layers():
+		var file: AudioStream = _load_file(layer.id, AMBIENCE_DIR)
+		if file != null:
+			_ambience_streams[layer.id] = file
+		else:
+			_ambience_pending.append(layer)
+
+	if _ambience_pending.is_empty():
+		_install_ambience()
+		return
+
+	_ambience_task = WorkerThreadPool.add_task(_synth_ambience_task, true, "Klangbett erzeugen")
+
+
+## Läuft auf dem Arbeitsfaden.
+func _synth_ambience_task() -> void:
+	for layer in _ambience_pending:
+		_ambience_streams[layer.id] = ToneForge.synth_loop(layer.recipe)
+	_install_ambience.call_deferred()
+
+
+func _install_ambience() -> void:
+	if _headless or _bank == null:
+		return
+	for layer in _bank.ambience_layers():
+		var stream: AudioStream = _ambience_streams.get(layer.id) as AudioStream
+		if stream == null:
+			push_warning("AudioDirector: Klangbett-Schicht '%s' fehlt – übersprungen." % layer.id)
+			continue
+		var player := AudioStreamPlayer.new()
+		player.bus = String(BUS_AMBIENCE)
+		player.stream = stream
+		# Stumm starten und aufblenden – sonst stünde am Spielbeginn ein Schlag.
+		player.volume_db = MIN_DB
+		# Das Klangbett läuft im Pause-Menü weiter (leiser, siehe
+		# `AMBIENCE_MENU_DUCK_DB`) – ein Menü in völliger Stille wirkt wie ein
+		# abgestürztes Spiel.
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(player)
+		player.play()
+		_ambience_players[layer.id] = player
+
+	_ambience_task = -1
+	_ambience_pending.clear()
+	_apply_ambience_mix(false)
+
+
+## Hält das Klangbett an. Die erzeugten Schichten bleiben erhalten – ein
+## versehentlich auf null gezogener Regler soll nicht anderthalb Minuten Synthese
+## kosten, wenn er zurückwandert.
+func stop_ambience() -> void:
+	_ambience_started = false
+	for id in _ambience_players:
+		var player: AudioStreamPlayer = _ambience_players[id]
+		_fade_layer(_ambience_tweens, id, player, MIN_DB, 0.0)
+		player.stop()
+
+
+## Stellt das Bett auf eine Einwohnerzahl (HT-207). Ein unveränderter Wert tut
+## nichts: `population_changed` feuert im Sekundentakt, und jedes Mal eine neue
+## Überblendung zu starten hieße, dass keine davon ankommt.
+func set_ambience_population(value: int) -> void:
+	if value == _ambience_population:
+		return
+	_ambience_population = value
+	_apply_ambience_mix(false)
+
+
+## Die Einwohnerzahl, nach der sich das Bett gerade richtet.
+func get_ambience_population() -> int:
+	return _ambience_population
+
+
+## Läuft das Klangbett gerade?
+func is_ambience_running() -> bool:
+	return _ambience_started
+
+
+func _apply_ambience_mix(immediate: bool) -> void:
+	if _headless or _bank == null or _ambience_players.is_empty():
+		return
+
+	var menu: bool = _music_context == CONTEXT_MENU
+	var audible := layers_for_population(_ambience_population, _bank.ambience_layers(), menu)
+	var fade: float = 0.0 if immediate else AMBIENCE_FADE_SECONDS
+
+	for layer in _bank.ambience_layers():
+		var player: AudioStreamPlayer = _ambience_players.get(layer.id) as AudioStreamPlayer
+		if player == null:
+			continue
+		var target: float = MIN_DB
+		if audible.has(String(layer.id)):
+			target = layer.base_volume_db + (AMBIENCE_MENU_DUCK_DB if menu else 0.0)
+		_fade_layer(_ambience_tweens, layer.id, player, target, fade)
+
+
+## Welche Schichten des Klangbetts sind bei dieser Einwohnerzahl zu hören?
+##
+## Rein und statisch – dasselbe Muster wie [method layers_for_level], und aus
+## demselben Grund: die einzige Regel des Klangbetts soll ohne Audiogerät
+## nachrechenbar sein.
+static func layers_for_population(
+	population: int, layers: Array, menu_only: bool = false
+) -> PackedStringArray:
+	var result := PackedStringArray()
+	for entry in layers:
+		var layer := entry as AmbienceData
+		if layer == null:
+			continue
+		if layer.min_population > population:
+			continue
+		if menu_only and not layer.keep_in_menu:
+			continue
+		result.append(String(layer.id))
+	return result
+
+
+# --- Angeheftete Schleifen (HT-202, HT-208) ----------------------------------
+
+## Die Definition einer angehefteten Schleife, oder `null`.
+func loop_data(id: StringName) -> AmbienceData:
+	return null if _bank == null else _bank.loop(id)
+
+
+## Gibt es zu dieser id eine Schleife? Für die Deckungs-Prüfung (HT-209).
+func has_loop(id: StringName) -> bool:
+	return loop_data(id) != null
+
+
+## Der Stream einer Schleife – oder `null`, **solange er noch nicht fertig ist**.
+##
+## Das `null` ist hier kein Fehler, sondern die halbe Absicht: eine Schleife ist
+## Sekunden lang, und sie in dem Frame zu rechnen, in dem ein Gebäude in Hörweite
+## kommt, wäre ein Ruckler genau beim Kameraschwenk. Also wird beim ersten Bedarf
+## ein Arbeitsfaden angestoßen und der Aufrufer geht leer aus; beim nächsten Takt
+## ([constant WORLD_LOOP_INTERVAL]) liegt der Stream da.
+func request_loop(id: StringName) -> AudioStream:
+	if _loop_streams.has(id):
+		return _loop_streams[id] as AudioStream
+	if _loop_tasks.has(id):
+		return null
+
+	var data: AmbienceData = loop_data(id)
+	if data == null:
+		return null
+
+	# Der Datei-Vorrang bleibt auf dem Hauptfaden: Laden ist billig, und am
+	# Ressourcen-Cache sollen nicht zwei Fäden gleichzeitig ziehen.
+	var file: AudioStream = _load_file(id, LOOP_DIR)
+	if file != null:
+		_loop_streams[id] = file
+		return file
+
+	if _headless:
+		return null
+
+	_loop_tasks[id] = WorkerThreadPool.add_task(
+		_synth_loop_task.bind(id), true, "Schleife '%s' erzeugen" % id
+	)
+	return null
+
+
+func _synth_loop_task(id: StringName) -> void:
+	var data: AmbienceData = loop_data(id)
+	if data == null:
+		return
+	_finish_loop_task.call_deferred(id, ToneForge.synth_loop(data.recipe))
+
+
+func _finish_loop_task(id: StringName, stream: AudioStream) -> void:
+	_loop_streams[id] = stream
+	_loop_tasks.erase(id)
+
+
+# --- Welt-Schleifen: wer darf klingen? (HT-208) ------------------------------
+
+## Meldet einen Ort in der Welt an, der eine Dauerschleife tragen kann.
+##
+## Der Direktor kennt bewusst **kein** `Building`: er bekommt einen Knoten und
+## eine Schleifen-id. Damit bleibt die Abhängigkeit in der Richtung, in der sie
+## im ganzen Projekt läuft – die Welt meldet sich beim Kern an, nie umgekehrt.
+func register_world_loop(node: Node3D, id: StringName) -> void:
+	if _headless or node == null or id.is_empty():
+		return
+	var key: int = node.get_instance_id()
+	# Schon angemeldet und unverändert: nichts tun. Der Eintrag hält den
+	# laufenden Spieler – ihn zu überschreiben hieße, ein zweites Mal denselben
+	# Klang an dasselbe Gebäude zu hängen. `_apply_data()` läuft bei jedem
+	# Ausbau, das wäre also der Regelfall und nicht der Sonderfall.
+	if _world_loops.has(key) and _world_loops[key]["id"] == id:
+		return
+	_world_loops[key] = {"node": node, "id": id, "player": null, "on": false}
+
+
+## Meldet einen Ort wieder ab. Der Spieler stirbt mit dem Knoten – abzuräumen
+## bleibt nur der Eintrag und ein etwaiger laufender Tween.
+func unregister_world_loop(node: Node3D) -> void:
+	if node == null:
+		return
+	var key: int = node.get_instance_id()
+	_kill_world_tween(key)
+	_world_loops.erase(key)
+
+
+## Der `CameraRig` meldet, **wohin** die Kamera schaut (Bodenpunkt) und **wie
+## weit** sie herausgezoomt ist (0 = ganz nah, 1 = ganz weit).
+##
+## Warum der Bodenpunkt und nicht die Kamera selbst? Weil die Kamera auf einem
+## Ausleger von acht bis knapp dreißig Einheiten sitzt: gemessen an ihr wäre
+## jedes Gebäude immer „weit weg", und eine Hörweite von wenigen Zellen ließe
+## sich gar nicht ausdrücken. Gehört wird von dort, wo man hinsieht.
+func set_world_listener(focus: Vector3, zoom_ratio: float) -> void:
+	_world_focus = focus
+	_world_zoom = clampf(zoom_ratio, 0.0, 1.0)
+	_world_focus_known = true
+
+
+func _process(delta: float) -> void:
+	if _headless or _world_loops.is_empty():
+		return
+	_world_clock -= delta
+	if _world_clock > 0.0:
+		return
+	_world_clock = WORLD_LOOP_INTERVAL
+	_update_world_loops()
+
+
+## Bestimmt neu, welche Welt-Schleifen laufen dürfen: erst abschalten, was nicht
+## mehr dran ist (das gibt das Budget frei), dann anschalten, was gewonnen hat.
+func _update_world_loops() -> void:
+	_prune_world_loops()
+	var wanted := _pick_world_loops() if _world_loops_enabled() else PackedInt64Array()
+
+	for key in _world_loops:
+		if not wanted.has(key):
+			_stop_world_loop(key)
+
+	# Gleiche Klänge dämpfen sich gegenseitig: der zweite Nachbar derselben Art
+	# kommt leiser, der dritte noch leiser. Zehn Fabriken nebeneinander bleiben
+	# damit ein Viertel und werden keine Wand.
+	var crowd: Dictionary = {}
+	for key in wanted:
+		var id: StringName = _world_loops[key]["id"]
+		var seen: int = int(crowd.get(id, 0))
+		crowd[id] = seen + 1
+		_start_world_loop(key, seen)
+
+
+## Räumt Einträge ab, deren Knoten es nicht mehr gibt (abgerissenes Gebäude,
+## „Neues Spiel"). Getrennt und **vor** der Auswahl, weil man ein Dictionary
+## nicht kürzen darf, während man darüber läuft.
+func _prune_world_loops() -> void:
+	var stale: Array[int] = []
+	for key in _world_loops:
+		var node := _world_loops[key]["node"] as Node3D
+		# `is_inside_tree` und nicht nur `is_instance_valid`: ein Gebäude, das
+		# noch nicht eingehängt ist, hat keine `global_position` – die Auswahl
+		# unten würde daran scheitern.
+		if not is_instance_valid(node) or not node.is_inside_tree():
+			stale.append(key)
+	for key in stale:
+		_kill_world_tween(key)
+		_world_loops.erase(key)
+
+
+## Dürfen Welt-Schleifen überhaupt laufen? Drei Bedingungen, und jede einzelne
+## reicht zum Schweigen: keine Kamera-Meldung, zu weit herausgezoomt, oder der
+## Spieler hat die Gebäude-Geräusche abgeschaltet.
+func _world_loops_enabled() -> bool:
+	if not _world_focus_known:
+		return false
+	if _world_zoom > WORLD_LOOP_ZOOM_LIMIT:
+		return false
+	var settings := _settings()
+	return settings == null or settings.get_bool(SettingsStore.KEY_WORLD_SOUNDS)
+
+
+## Die Gewinner: alles in Hörweite, nach Entfernung sortiert, auf das Budget
+## gekürzt.
+func _pick_world_loops() -> PackedInt64Array:
+	var candidates: Array = []
+	for key in _world_loops:
+		var entry: Dictionary = _world_loops[key]
+		var node := entry["node"] as Node3D
+		var data: AmbienceData = loop_data(entry["id"])
+		if node == null or data == null or not data.is_spatial():
+			continue
+		var distance: float = ground_distance(node.global_position, _world_focus)
+		if distance > data.world_radius():
+			continue
+		candidates.append({"key": key, "distance": distance})
+
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["distance"]) < float(b["distance"])
+	)
+
+	var result := PackedInt64Array()
+	for i in mini(candidates.size(), WORLD_LOOP_BUDGET):
+		result.append(int(candidates[i]["key"]))
+	return result
+
+
+func _start_world_loop(key: int, crowd_index: int) -> void:
+	var entry: Dictionary = _world_loops[key]
+	var data: AmbienceData = loop_data(entry["id"])
+	if data == null:
+		return
+
+	var player := entry["player"] as AudioStreamPlayer3D
+	if not is_instance_valid(player):
+		var stream: AudioStream = request_loop(entry["id"])
+		if stream == null:
+			return # wird noch gerechnet – beim nächsten Takt steht er da
+		var node := entry["node"] as Node3D
+		if not is_instance_valid(node):
+			return
+		player = make_world_player(data, stream)
+		node.add_child(player)
+		entry["player"] = player
+		# Versetzt starten: zehn gleiche Gebäude sollen nicht im Gleichschritt
+		# laufen, sonst addieren sich ihre Einsätze zu einem Puls.
+		player.play(loop_offset(stream.get_length(), key))
+
+	entry["on"] = true
+	_world_loops[key] = entry
+	_fade_world_player(key, player, data.base_volume_db + float(crowd_index) * WORLD_LOOP_CROWD_DB)
+
+
+func _stop_world_loop(key: int) -> void:
+	var entry: Dictionary = _world_loops[key]
+	if not bool(entry["on"]):
+		return
+	entry["on"] = false
+	_world_loops[key] = entry
+
+	var player := entry["player"] as AudioStreamPlayer3D
+	if not is_instance_valid(player):
+		return
+	var tween := _fade_world_player(key, player, MIN_DB)
+	if tween != null:
+		tween.tween_callback(_release_world_player.bind(key))
+
+
+## Hält den Spieler an, sofern er inzwischen nicht wieder gebraucht wird. Der
+## Knoten bleibt stehen: ihn wegzuwerfen und beim nächsten Schwenk neu zu bauen
+## wäre teurer als ein angehaltener Spieler, der nichts mischt.
+func _release_world_player(key: int) -> void:
+	if not _world_loops.has(key):
+		return
+	var entry: Dictionary = _world_loops[key]
+	if bool(entry["on"]):
+		return
+	var player := entry["player"] as AudioStreamPlayer3D
+	if is_instance_valid(player):
+		player.stop()
+
+
+func _fade_world_player(key: int, player: AudioStreamPlayer3D, target_db: float) -> Tween:
+	_kill_world_tween(key)
+	if not player.playing:
+		player.play(loop_offset(player.stream.get_length(), key))
+		player.volume_db = MIN_DB
+	var tween := create_tween()
+	tween.tween_property(player, ^"volume_db", target_db, WORLD_LOOP_FADE_SECONDS)
+	_world_tweens[key] = tween
+	return tween
+
+
+func _kill_world_tween(key: int) -> void:
+	var running: Tween = _world_tweens.get(key) as Tween
+	if running != null and running.is_valid():
+		running.kill()
+	_world_tweens.erase(key)
+
+
+## Schaltet alle Welt-Schleifen ab (Einstellung aus). Der nächste Takt lässt sie
+## wieder anlaufen, sobald die Einstellung zurückkommt.
+func _silence_world_loops() -> void:
+	for key in _world_loops:
+		_stop_world_loop(key)
+
+
+# --- Reine Helfer der Welt-Schleifen (statisch, unit-testbar) ----------------
+
+## Entfernung zweier Punkte **auf dem Boden** – die Höhe zählt nicht mit.
+##
+## Gebäude stehen unterschiedlich hoch, und ein Rathaus wäre sonst allein wegen
+## seines Dachs weiter weg als das Haus daneben.
+static func ground_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
+
+
+## Startversatz einer Schleife innerhalb ihrer Länge, aus `seed_value`.
+##
+## Der goldene Schnitt als Schrittweite streut aufeinanderfolgende Werte
+## gleichmäßig über die Länge – zwei benachbarte Gebäude bekommen damit
+## garantiert weit auseinanderliegende Einsätze und nicht zufällig denselben.
+## Deterministisch, damit derselbe Staat zweimal gleich klingt.
+static func loop_offset(length_seconds: float, seed_value: int) -> float:
+	if length_seconds <= 0.0:
+		return 0.0
+	return fposmod(float(absi(seed_value)) * 0.6180339887498949, 1.0) * length_seconds
+
+
+## Tonhöhe nach einem Halbton-Versatz. Zwölf Halbtöne sind eine Oktave.
+static func transpose(pitch: float, semitones: float) -> float:
+	if is_zero_approx(semitones):
+		return pitch
+	return maxf(0.01, pitch * pow(2.0, semitones / 12.0))
+
+
+## Wie lange ein Moment auf seinen Platz wartet – oder `-1`, wenn er entfällt.
+##
+## Statisch und seiteneffektfrei, weil das die ganze Regel der Staffelung ist:
+## der erste Moment kommt sofort, jeder weitere rückt hinter den vorigen, und was
+## zu weit hinten läge, kommt gar nicht. Ohne Uhr prüfbar.
+static func moment_delay(now: float, free_at: float) -> float:
+	var wait: float = maxf(0.0, free_at - now)
+	return -1.0 if wait > MOMENT_MAX_WAIT_SECONDS else wait
+
+
+## Der Spieler einer Welt-Schleife.
+##
+## `unit_size` ist die Entfernung, bis zu der der Klang unvermindert steht, und
+## `max_distance` der harte Schnitt. Beide hängen an der Hörweite aus den Daten:
+## so entscheidet die `.tres` über die Reichweite und nicht eine Konstante im
+## Code – ein leiseres Gebäude ist damit eine Zahl in einer Datei.
+static func make_world_player(data: AmbienceData, stream: AudioStream) -> AudioStreamPlayer3D:
+	var player := AudioStreamPlayer3D.new()
+	player.stream = stream
+	player.bus = String(BUS_SFX if data.bus == "SFX" else BUS_AMBIENCE)
+	player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	player.unit_size = maxf(data.world_radius() * 0.5, 1.0)
+	player.max_distance = maxf(data.world_radius() * 1.6, 1.0)
+	player.volume_db = MIN_DB
+	return player
+
+
 # --- Zugriff ----------------------------------------------------------------
 
 func _settings() -> SettingsStore:
 	return get_node_or_null(^"/root/Settings") as SettingsStore
+
+
+## Der gespeicherte Wert eines Lautstärke-Reglers (0..1), notfalls sein
+## Standardwert. Ohne `Settings`-Autoload gilt die Voreinstellung – ein Test soll
+## nicht in Stille laufen, nur weil er kein Autoload gestellt hat.
+func _volume_of(key: StringName) -> float:
+	var settings := _settings()
+	var fallback: Variant = SettingsStore.defaults().get(String(key), 1.0)
+	if settings == null:
+		return float(fallback)
+	return float(settings.get_value(key, fallback))

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"building_office"
+bus = "SFX"
+gain_db = -8.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.25
+haptic_ms = 0
+recipe = {"seconds": 0.6, "seed": 5203, "layers": [{"wave": "noise", "seconds": 0.012, "delay": 0.0, "attack": 0.001, "curve": 9.0, "gain": 0.55, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.068, "attack": 0.001, "curve": 9.0, "gain": 0.45, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.131, "attack": 0.001, "curve": 9.0, "gain": 0.5, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.209, "attack": 0.001, "curve": 9.0, "gain": 0.4, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.262, "attack": 0.001, "curve": 9.0, "gain": 0.5, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.334, "attack": 0.001, "curve": 9.0, "gain": 0.42, "highpass": 2600.0}, {"wave": "square", "notes": [1046.5, 1318.5], "note_seconds": 0.05, "seconds": 0.12, "delay": 0.42, "attack": 0.002, "curve": 4.0, "gain": 0.22, "lowpass": 4200.0}]}

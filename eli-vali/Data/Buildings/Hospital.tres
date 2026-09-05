@@ -62,6 +62,7 @@ model_scene = ExtResource("8_lvl6")
 script = ExtResource("1_data")
 id = &"hospital"
 display_name = "Krankenhaus"
+sound_id = &"hospital"
 sort_order = 4
 cost = 300.0
 max_level = 6

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_school"
+bus = "SFX"
+base_volume_db = -26.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 5.0
+sort_order = 0
+recipe = {"seconds": 11.0, "peak": 0.5, "seed": 6204, "layers": [{"wave": "noise", "attack": 1.5, "sustain": 1.0, "gain": 0.45, "lowpass": 1500.0, "highpass": 340.0}, {"wave": "sine", "notes": [880.0, 1046.5], "note_seconds": 0.1, "seconds": 0.2, "delay": 1.7, "attack": 0.004, "curve": 3.5, "gain": 0.3}, {"wave": "sine", "notes": [1174.66, 987.77], "note_seconds": 0.09, "seconds": 0.18, "delay": 5.2, "attack": 0.004, "curve": 3.5, "gain": 0.26}, {"wave": "sine", "notes": [988.0, 1108.7, 932.3], "note_seconds": 0.08, "seconds": 0.24, "delay": 8.9, "attack": 0.004, "curve": 3.5, "gain": 0.24}]}

@@ -159,6 +159,17 @@ signal skill_purchased(id: StringName)
 
 ## Feuert, wenn ein Forschungsprojekt startet (HT-142): bezahlt, aber noch nicht
 ## wirksam. Andockpunkt fürs UI, um den Fortschritt anzuzeigen.
+## Ein Kauf hat **nicht** stattgefunden: zu wenig Wissen oder Geld, eine
+## Vorbedingung fehlt, ein exklusiver Ast ist gesperrt, oder alle
+## Forschungsplätze sind belegt (HT-204).
+##
+## Warum ein Signal und nicht einfach ein `false` an der Aufrufstelle? Weil das
+## Ticket verlangt, dass ein „Nein" überall im Spiel gleich klingt – und weil
+## `purchase()` von mehreren Stellen gerufen wird (Karte, Empfehlung, Test).
+## Jede davon müsste sonst denselben Klang selbst auslösen, und die erste, die
+## es vergisst, macht das Versprechen kaputt.
+signal purchase_blocked(id: StringName)
+
 signal research_started(id: StringName)
 
 ## Feuert, wenn ein Forschungsprojekt **abgelaufen** ist (HT-224) – zusätzlich zu
@@ -448,16 +459,19 @@ func get_status(id: StringName) -> Status:
 ## `true` bei Erfolg zurück, `false` (ohne jede Änderung) sonst.
 func purchase(id: StringName) -> bool:
 	if not can_purchase(id):
+		purchase_blocked.emit(id)
 		return false
 
 	var data := get_data(id)
 	if not _progression.spend_knowledge(data.cost_knowledge):
+		purchase_blocked.emit(id)
 		return false
 	if not _economy.spend(data.cost_money):
 		# Wissen zurückbuchen: der can_purchase-Check oben schließt das
 		# eigentlich aus, ein sauberer Rollback ist aber billiger als eine
 		# verletzte Invariante.
 		_progression.earn_knowledge(data.cost_knowledge)
+		purchase_blocked.emit(id)
 		return false
 
 	var duration: float = research_duration(data)

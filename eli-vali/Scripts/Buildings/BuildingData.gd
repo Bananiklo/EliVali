@@ -14,6 +14,11 @@ class_name BuildingData
 # sie auf diesen Anteil der belegten Grundfläche. Die beiden Grenzwerte stehen
 # nur hier – sie gelten für jedes Gebäude, jedes Modell und den Platzhalter.
 
+## Klang eines Gebäudetyps ohne eigene Kennung (HT-206). Er liegt im selben
+## Katalog wie alle anderen, damit „kein Klang gesetzt" trotzdem etwas ergibt
+## und nicht in Stille endet.
+const VOICE_DEFAULT: StringName = &"building_default"
+
 ## Anteil der Grundfläche, den ein Gebäude auf Stufe 1 einnimmt. Kleiner als 1:
 ## ein frisch gebautes Haus soll sichtbar Luft in seiner Kachel haben, damit der
 ## Ausbau überhaupt etwas zu füllen hat.
@@ -138,6 +143,24 @@ const FILL_MAX: float = 1.00
 ## gleich ausgerichtete Häuser wirken wie ein Raster, nicht wie ein Ort. Für
 ## einzigartige Bauten (Rathaus) aus, damit das Wahrzeichen gerade steht.
 @export var allow_variation: bool = true
+
+# --- Klang (HT-206, Epic HT-E50) ---------------------------------------------
+
+## Klang-Kennung des Gebäudetyps. Leer = neutraler Standard-Klang, **ohne**
+## Warnung: ein neues Gebäude soll spielbar sein, bevor jemand einen Klang
+## dafür erfunden hat.
+##
+## Aus dieser einen Kennung folgen zwei Klänge, und beide sind Daten:
+##  - `building_<kennung>` – die **Stimme**: was man hört, wenn man das Gebäude
+##    antippt (`Data/Audio/Buildings/`).
+##  - `loop_<kennung>` – die **Dauerschleife**: was man hört, wenn die Kamera
+##    darüber steht (`Data/Audio/Loops/`, HT-208). Fehlt sie, bleibt das
+##    Gebäude in der Welt still – die Stimme gibt es trotzdem.
+##
+## Ein neuer Gebäudetyp bekommt seinen Klang damit durch **ein Feld in seiner
+## `.tres`** und zwei neue Ressourcen; keine Zeile Code entscheidet mit, welches
+## Gebäude wie klingt.
+@export var sound_id: StringName = &""
 
 # --- Darstellung ---------------------------------------------------------------
 
@@ -405,6 +428,19 @@ func model_scene_for(building_level: int) -> PackedScene:
 		if scene != null:
 			return scene
 	return model_scene
+
+
+## Die Klang-id der **Stimme** dieses Gebäudetyps (HT-206). Ohne eigene Kennung
+## der neutrale Standard – hörbar bleibt jedes Gebäude.
+func voice_sound_id() -> StringName:
+	return StringName("building_" + String(sound_id)) if sound_id != &"" else VOICE_DEFAULT
+
+
+## Die Klang-id der **Dauerschleife** in der Welt (HT-208), oder leer. Leer
+## heißt: dieses Gebäude ist in der Landschaft still. Kein Standard-Ersatz –
+## eine Schleife, die niemand gemeint hat, liefe für immer.
+func world_loop_id() -> StringName:
+	return StringName("loop_" + String(sound_id)) if sound_id != &"" else &""
 
 
 ## Grundfläche in Zellen, gegen Unsinn abgesichert (HT-156). Jede Bau-Regel und

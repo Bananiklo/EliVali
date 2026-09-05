@@ -3182,8 +3182,10 @@ Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Abla
   Lautstärken `KEY_VOLUME_MASTER` / `_MUSIC` / `_SFX` / `_UI` (HT-177,
   gespeichert **linear 0..1** – so, wie der Regler steht; die Umrechnung nach
   Dezibel gehört dem `AudioDirector`) und `KEY_HAPTICS` (HT-180, Voreinstellung
-  **an**). Eine neue Einstellung dazuzunehmen heißt nach wie vor: eine Zeile in
-  `defaults()`.
+  **an**). Epic HT-E50 legt zwei dazu: `KEY_VOLUME_AMBIENCE` (HT-207, fünfter
+  Regler fürs Klangbett) und `KEY_WORLD_SOUNDS` (HT-208, Schalter für die
+  räumlichen Gebäude-Geräusche, Voreinstellung **an**). Eine neue Einstellung
+  dazuzunehmen heißt nach wie vor: eine Zeile in `defaults()`.
 - `SettingsStore.motion_reduced()` ist die **eine** Antwort auf „reduzierte
   Bewegung“ (HT-180). Vorher hatte jede Animationsstelle ihre eigene Kopie
   derselben zwei Zeilen – sechs Gelegenheiten, sie auseinanderlaufen zu lassen.
@@ -3386,18 +3388,293 @@ zugänglicher.
 
 ### Lizenzlage
 
-Alle Klänge und Musikschichten entstehen zur Laufzeit aus `ToneForge`. Es gibt
-**keine fremden Audiodateien und keine Drittlizenz**. Wird später eine Datei nach
-`Audio/SFX/` oder `Audio/Music/` gelegt, ist sie vorher in `Audio/LIZENZEN.md`
-mit Quelle, Lizenz und Datum einzutragen – erst dann greift der Datei-Vorrang.
+Alle Klänge und Musikschichten entstehen aus `ToneForge`. Es gibt **keine
+fremden Audiodateien und keine Drittlizenz**. Wird später eine Datei nach
+`Audio/` gelegt, ist sie vorher in `Audio/CREDITS.md` mit Quelle, Lizenz und
+Datum einzutragen – erst dann greift der Datei-Vorrang. (Die Datei hieß bis
+HT-201 `Audio/LIZENZEN.md`; sie führt jetzt zusätzlich die Herkunft der selbst
+erzeugten Dateien.)
+
+## Klangwelt (Epic HT-E50)
+
+HT-E44 hat die Klangschicht **gebaut**: Direktor, Busse, Regler, ein Kern-Set,
+drei Musikschichten. Dieses Epic macht daraus einen Zustand, den man beim
+Spielen merkt – **keine Interaktion ist mehr stumm, und der Staat klingt auch
+dann lebendig, wenn man nichts tut.**
+
+Die Arbeitsteilung aus HT-E44 bleibt unangetastet und trägt alles Neue:
+`AudioDirector` weiß *wie* etwas klingt, `AudioCueBoard` *wann*, die UI weiß von
+beidem nichts.
+
+### Was dazugekommen ist
+
+Bis hierher kannte der Direktor genau eine Art Klang: den kurzen, der auf eine
+Handlung antwortet. Dazu kamen drei Dinge, die alle daran hängen, dass ein Klang
+auch **laufen** kann – und ein viertes, das mit der Zeit zu tun hat:
+
+| | was | wo |
+|---|---|---|
+| **Klangbett** (HT-207) | zweiter Stapel neben der Musik, eigener Bus, eigener Regler; gemischt nach der **Einwohnerzahl** statt nach dem Staatslevel | `AudioDirector`, `Data/Audio/Ambience/` |
+| **Angeheftete Schleifen** (HT-202, HT-208) | Baustelle und Gebäude-Stimmen klingen aus einer Richtung; der `AudioStreamPlayer3D` hängt am Gebäude | `Building`, `Data/Audio/Loops/` |
+| **Gebäude-Stimmen** (HT-206) | jeder Typ klingt beim Antippen nach sich selbst | `BuildingData.sound_id`, `Data/Audio/Buildings/` |
+| **Momente** (HT-203) | Level, Achievement, Weltwunder fallen in denselben Frame – sie werden gestaffelt, nicht übereinandergelegt | `AudioDirector.play_moment()` |
+
+### Die Klangbibliothek (HT-201)
+
+`Tools/GenerateAudio.gd` erzeugt aus denselben Rezepten, die das Spiel zur
+Laufzeit rechnet, echte `.wav`-Dateien:
+
+```
+Godot --headless --script res://Tools/GenerateAudio.gd
+```
+
+- **Vier Ordner**, dieselben, die der Datei-Vorrang absucht: `Audio/SFX/`,
+  `Audio/Buildings/`, `Audio/Ambience/`, `Audio/Music/`.
+- **Deterministisch.** Jedes Rezept trägt einen festen `seed`; zwei Läufe ergeben
+  Byte für Byte dieselben Dateien (nachgemessen).
+- **Einheitliches Format.** Mono, 16 Bit, `ToneForge.EXPORT_RATE` (44,1 kHz), auf
+  denselben Spitzenpegel normiert. Die Abtastrate ist ein **Parameter** und keine
+  zweite Konstante: zur Laufzeit bleibt es bei `MIX_RATE` (22 kHz), weil dort die
+  Rechenzeit beim Spielstart zählt, in einer Datei aber nicht.
+- **`Audio/CREDITS.md`** wird mitgeschrieben und listet jede Datei mit Herkunft,
+  Länge und Art. Der erzeugte Teil steht zwischen zwei Markierungen; die Prosa
+  drumherum bleibt von Hand gepflegt.
+
+**Die `.wav` stehen in `.gitignore`.** Sie sind Ergebnis, nicht Quelle – dieselbe
+Entscheidung wie beim Theme (`Tools/BuildTheme.gd`) und beim Bus-Layout. Konkret:
+29 MB Binärdaten in einem Repo, dessen `.gitattributes` auf `* text=auto eol=lf`
+steht, wären eine zweite Wahrheit neben den Rezepten – und die erste, die
+ausschert. Ohne Dateien rechnet das Spiel wie bisher selbst; wer die Dateien
+haben will (zum Anhören, zum Nachbearbeiten, für einen Export ohne
+Synthese-Kosten), lässt das Werkzeug einmal laufen.
+
+### Bau-Klänge (HT-202)
+
+Setzen, blockiert, fertig und Abriss standen schon aus HT-E44. Neu ist die
+**Baustelle**: eine leise Dauerschleife (`loop_construction`) im
+`Construction`-Knoten des Gebäudes. Sie endet mit der Fertigstellung von selbst,
+weil `_clear_construction()` diesen Knoten abräumt – es gibt keine zweite Stelle,
+an der jemand vergessen könnte, sie zu stoppen. Mehr als
+`BuildTimes.BUILDER_COUNT` davon kann es nie gleichzeitig geben; das ist ihr
+Budget, und es steht schon in den Spielregeln.
+
+Sie hängt am Gebäude und nicht am Controller, weil sie aus einer **Richtung**
+kommen soll. Ihr Start ist versetzt (`AudioDirector.loop_offset`), damit drei
+Baustellen nebeneinander nicht im Gleichschritt hämmern.
+
+### Fortschritt: die Stufe ist hörbar (HT-203)
+
+`upgrade_done` bekommt einen Halbton-Versatz, der linear mit der erreichten
+Stufe steigt (`AudioCueBoard.step_semitones`, bis
+`UPGRADE_TOP_SEMITONES = 7` – eine Quinte auf der Maximalstufe). Linear und
+nicht in Tonleiter-Schritten, weil die Stufenzahl je Gebäudetyp verschieden ist:
+so endet jeder Typ am selben Punkt, und genau das ist die Aussage („das war die
+letzte Stufe").
+
+Dafür trägt `BuildController.construction_finished` jetzt zusätzlich das
+Gebäude – die Stufe steht nur dort.
+
+Neue Ereignisse: `record` (neuer Bestwert, leiser als ein Achievement),
+`wonder_start` und `wonder_done`. `WonderLedger` hat dazu ein
+`wonder_started`-Signal bekommen; der `BuildController` meldet ein gesetztes
+Großprojekt dorthin, damit „was mit einem Weltwunder passiert" in **einer** Datei
+nachlesbar bleibt.
+
+**Die Staffelung.** Ein Ausbau hebt die Kennwerte, die Kennwerte heben das
+Staatslevel, das Staatslevel schaltet ein Achievement frei – alles drei im selben
+Frame. `play_moment()` gibt jedem seinen Platz,
+`MOMENT_SPACING_SECONDS = 0.45` hinter dem vorigen; was länger als
+`MOMENT_MAX_WAIT_SECONDS = 1.6` anstünde, entfällt. So spät ordnet es niemand
+mehr dem auslösenden Ereignis zu, und eine Warteschlange, die sich abarbeitet,
+während der Spieler schon weiterbaut, wäre schlimmer als ein fehlender Klang.
+
+### Wissen (HT-204)
+
+`research_start` ist neu; der verwehrte Kauf hängt an einem neuen Signal
+`SkillLedger.purchase_blocked` und gibt **denselben** `blocked`-Klang wie eine
+blockierte Platzierung. Das Ticket verlangt es ausdrücklich: der Spieler soll ein
+Nein am Klang erkennen, egal wo im Spiel. Als Signal und nicht als `false` an der
+Aufrufstelle, weil `purchase()` von mehreren Stellen gerufen wird und die erste,
+die den Klang vergisst, das Versprechen kaputt macht.
+
+### Die UI-Klangschicht (HT-205)
+
+Der Kern des Tickets war: *„kein manuelles Verbinden pro Knopf."* Ein Godot-Theme
+beschreibt Aussehen und kann kein Signal verdrahten – also hängt sich
+`AudioCueBoard` an `SceneTree.node_added` und verkabelt **jeden** Knopf und
+**jeden** Regler, den es gibt oder je geben wird (`_arm_control`). Der Preis ist
+ein Aufruf je erzeugtem Knoten, bestehend aus zwei Typ-Prüfungen und einem
+`return`.
+
+Drei Regeln, und alle drei stehen im Ticket:
+
+- **Umschalter klingen leiser.** `toggle_mode` trennt sie sauber von
+  Aktionsknöpfen: die Reiter und Filter im Skill-Baum sind Umschalter, die
+  Aktionsknöpfe nicht. → `ui_toggle` statt `ui_tap`.
+- **Gesperrte Knöpfe geben den Fehl-Klang.** Ein `disabled` Button feuert kein
+  `pressed` – die Prüfung hängt deshalb an `gui_input`, das ein `Control` auch
+  dann noch als Signal ausgibt, wenn der Knopf selbst nicht mehr reagiert.
+- **Regler klingen beim Loslassen** (`drag_ended`), nicht bei jedem Pixel.
+
+**Der Kniff mit dem aufgeschobenen Klick.** Ein Knopf, der ein Panel öffnet, hat
+seinen eigenen Klang; ein Klick davor wäre ein Doppelschlag. Der Knopf-Klang wird
+deshalb `call_deferred` ausgelöst – und jeder *spezifischere* Klang im selben
+Frame (`menu_open`, `card_tap`, `blocked`, …) löscht ihn, bevor er an der Reihe
+ist. Die Regel steht in `AudioCueBoard._play()` und braucht kein Wissen darüber,
+was ein einzelner Knopf tut.
+
+Dazu zwei sehr leise Neuzugänge, damit auch der Tipp ins Leere etwas ergibt:
+`ui_blip` (leere Zelle, `BuildController.empty_cell_tapped`) und `ui_deselect`.
+Der Toast meldet sich über ein neues `notice_shown` – **nur** die leise Sorte;
+ein Staatslevel oder ein Erfolg hat längst seinen großen Klang.
+
+### Jeder Gebäudetyp hat seine Stimme (HT-206)
+
+`BuildingData.sound_id` ist **Daten, kein Code**. Aus der einen Kennung folgen
+zwei Klänge:
+
+| Kennung | Stimme (`building_*`) | Welt-Schleife (`loop_*`) |
+|---|---|---|
+| `house` | häusliches Klopfen, warm | Wohnhaus |
+| `office` | Tastatur und ein Telefonklick | Tastaturen |
+| `school` | Pausenhof, zwei Rufe | Pausenhof |
+| `factory` | Maschinentakt und Zischen | Maschinen |
+| `hospital` | gedämpftes Piepen | gedämpftes Piepen |
+| `town_hall` | Papier und Stimmen | Stimmen und Papier |
+| `park` | Blätter und ein Vogel | Park |
+| `library` | Seitenblättern | stiller Raum |
+| `exchange` | Ticker und Gemurmel | Börse |
+
+Eine leere Kennung ist ausdrücklich erlaubt und gibt `building_default` – **ohne
+Warnung**: ein neues Gebäude soll spielbar sein, bevor jemand einen Klang dafür
+erfunden hat.
+
+Genau **ein** Klang je Auswahl, weil `selection_changed` der einzige Weg ist, auf
+dem eine Auswahl zustande kommt (Tipp in der Welt wie Kontextmenü gehen durch
+`select_building_at`). Die Sperrzeit gegen das Stakkato beim schnellen
+Hin- und Herklicken steht als `retrigger_seconds` in der `.tres` – sie ist eine
+Eigenschaft des Klangs, keine des Ereignisses. Eine höhere Ausbaustufe klingt
+**tiefer** (`VOICE_TOP_SEMITONES = -2.5`): „größer" klingt voller, nicht
+piepsiger. Ein Gebäude im Bau schweigt – dort läuft die Baustelle.
+
+### Das Klangbett (HT-207)
+
+Ein zweiter Stapel neben der Musik, auf einem eigenen Bus `Ambience` mit eigenem
+Regler. Drei Schichten, gemischt nach der Einwohnerzahl
+(`AudioDirector.layers_for_population`, rein und statisch – dieselbe Bauart wie
+`layers_for_level`):
+
+| Schicht | ab Einwohnern | im Pause-Menü | Länge |
+|---|---|---|---|
+| `wind` | 0 | bleibt | 23 s |
+| `birds` | 0 | bleibt | 29 s |
+| `city` | 60 | geht | 19 s |
+
+**Die Längen sind absichtlich verschieden und teilerfremd.** Gleich lange
+Schichten wiederholen sich gemeinsam und werden dadurch als Schleife erkennbar;
+so treffen sich Wind und Vögel erst nach elf Minuten wieder. Die Vogelrufe
+stehen im Rezept an unregelmäßigen Zeitpunkten (`delay` je Schicht) statt im
+festen Takt.
+
+Im Pause-Menü bleibt die Natur und wird um `AMBIENCE_MENU_DUCK_DB = -9` leiser –
+das Ticket verlangt „verstummt nicht komplett". Und: **bei ganz
+heruntergeregeltem Regler laufen keine Streams weiter.** Ein gemuteter Bus wäre
+nicht zu hören, würde aber weiter gemischt; auf dem Handy ist genau das der
+Unterschied, den man in der Laufzeit merkt.
+
+### Räumliche Gebäude-Geräusche (HT-208)
+
+Der Direktor kennt **kein** `Building`: er bekommt über `register_world_loop()`
+einen Knoten und eine Schleifen-id. Damit bleibt die Abhängigkeit in der
+Richtung, in der sie im ganzen Projekt läuft – die Welt meldet sich beim Kern an.
+
+**Wo steht der Zuhörer?** Nicht bei der Kamera. Die sitzt auf einem Ausleger von
+acht bis knapp dreißig Einheiten über dem Staat; gemessen an ihr wäre jedes
+Gebäude immer weit weg, und eine Hörweite von wenigen Zellen ließe sich gar nicht
+ausdrücken. Gehört wird deshalb vom **Rig-Ursprung** – dem Punkt auf dem Boden,
+auf den die Kamera schaut. Der `CameraRig` hängt dort einen `AudioListener3D` auf
+und meldet Position und Zoom-Anteil je Frame.
+
+Die Regeln:
+
+- **Hartes Budget** `WORLD_LOOP_BUDGET = 6`. Wird es überschritten, gewinnen die
+  nächstgelegenen – wer weiter weg ist, wäre ohnehin kaum zu hören.
+- **Herausgezoomt verstummt alles** (`WORLD_LOOP_ZOOM_LIMIT = 0.55` des
+  Zoom-Bereichs). Dann sieht man den Staat und nicht mehr das Viertel; fünfzig
+  Gebäude gleichzeitig wären keine Landschaft, sondern Rauschen. Das Klangbett
+  bleibt.
+- **Gleiche Klänge dämpfen sich** (`WORLD_LOOP_CROWD_DB = -2.5` je weiterem) und
+  starten versetzt (`loop_offset`, goldener Schnitt als Schrittweite –
+  deterministisch, damit derselbe Staat zweimal gleich klingt). Zehn Fabriken
+  nebeneinander bleiben ein Viertel und werden keine Wand.
+- **Die Auswahl läuft im Takt** von `WORLD_LOOP_INTERVAL = 0.5 s`, nicht je
+  Frame; Ein- und Ausblenden über `WORLD_LOOP_FADE_SECONDS = 0.8`, sonst wäre
+  jeder Kameraschwenk eine Folge von Schaltgeräuschen.
+- **Abschaltbar** über `KEY_WORLD_SOUNDS` – der Schalter, den jemand mit einem
+  schwachen Gerät als Erstes umlegen soll.
+
+Eine Schleife ist Sekunden lang; sie in dem Frame zu rechnen, in dem ein Gebäude
+in Hörweite kommt, wäre ein Ruckler genau beim Kameraschwenk. `request_loop()`
+liefert deshalb beim ersten Verlangen `null` und stößt einen Arbeitsfaden an –
+beim nächsten Takt liegt der Stream da.
+
+### Die Mischung (HT-209)
+
+`AudioDirector.MIX_ORDER` ist die Aussage, `SettingsStore.defaults()` die
+Umsetzung, `Tests/AudioCoverageTest.gd` die Prüfung:
+
+```
+SFX      0.90   Welt-Klänge – am lautesten: sie antworten auf eine Handlung
+UI       0.55   Oberfläche  – deutlich darunter: begleitet nur das Tippen
+Musik    0.50   läuft dauernd
+Ambience 0.40   am leisesten: darf nie eine Handlung überdecken
+```
+
+Alles, was dauernd läuft, steht unter dem, was auf eine Handlung antwortet.
+
+### Startzeit des Hintergrunds
+
+Gemessen (Desktop, ohne erzeugte Dateien): das Klangbett steht nach rund fünf
+Sekunden, die Musik einige Sekunden später. Beide entstehen auf Arbeitsfäden –
+die Bildrate ist davon nicht berührt, es dauert nur, bis sie einsetzen. Das
+Klangbett wird **zuerst** angestoßen: eine Landschaft ohne Musik ist eine
+Landschaft, Musik über einer stummen Fläche ist ein Menü.
+
+Wer die Wartezeit ganz loswerden will, lässt `Tools/GenerateAudio.gd` laufen –
+mit vorhandenen Dateien entfällt jede Synthese.
+
+### Was der Deckungs-Test prüft (HT-209)
+
+`Tests/AudioCoverageTest.gd` hält den Anspruch des Epics fest, damit er nicht
+beim nächsten Feature still verfällt:
+
+1. **Deckung** – jede Kennung aus den vier Tafeln in `AudioCues` hat eine
+   Definition und eine Beschreibung.
+2. **Keine Waisen** – jede Definition unter `Data/Audio/` wird von einer Kennung
+   benutzt. Eine Datei, die niemand mehr auslöst, findet man ohne diese Prüfung
+   nie wieder.
+3. **Gebäude** – jeder Typ hat eine Stimme; jede vergebene Kennung hat auch eine
+   Welt-Schleife.
+4. **Schleifen** – nahtlos (Sprung am Stoß unter 2 %) und mit ausdrücklicher
+   Länge.
+5. **Klangbett** – wächst mit der Einwohnerzahl, Menü ist eine echte Teilmenge,
+   keine zwei Schichten sind gleich lang.
+6. **Welt-Schleifen** – Budget, Zoom-Grenze, Dämpfung, Versatz, Entfernung auf
+   dem Boden.
+7. **Momente, Stufen, Mischung, Stille, Dichte** – die reinen Regeln.
+8. **Das Protokoll der Kern-Schleife** wird ausgeschrieben: zu jeder Station
+   steht da, welcher Klang kommt. Ob es *gut* klingt, entscheidet weiterhin ein
+   Durchgang mit Kopfhörern – aber niemand muss dabei raten, was er hätte hören
+   sollen.
 
 ## Spielstand & Pause (HT-E20)
 
 Escape hält das Spiel an und zeigt ein Menü mit **Weiter**,
-**Einstellungen** (HT-153/HT-177/HT-180: seit Epic HT-E44 eine eigene Ansicht
-mit vier Lautstärke-Reglern und den Schaltern „Direkt bauen", „Reduzierte
-Bewegung" und „Vibration" – sieben Bedienelemente hätten die Hauptansicht
-gesprengt, in der die eine wichtige Aktion „Weiter" heißt),
+**Einstellungen** (HT-153/HT-177/HT-180: seit Epic HT-E44 eine eigene Ansicht,
+seit HT-E50 mit fünf Lautstärke-Reglern – Gesamt, Musik, Effekte, Oberfläche,
+Umgebung – und den Schaltern „Direkt bauen", „Reduzierte Bewegung", „Vibration"
+und „Gebäude-Geräusche" – neun Bedienelemente hätten die Hauptansicht gesprengt,
+in der die eine wichtige Aktion „Weiter" heißt),
 **Jetzt speichern**, **Speichern & Beenden**, **Staat neu gründen** samt
 **Verfassung & Perks** (HT-124, siehe Epic HT-E31) und **Neues Spiel**. Der
 Spielstand liegt als lesbares
@@ -3997,11 +4274,28 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   **Schleifenstoß**: `loop_mode`/`loop_begin`/`loop_end` und dass der Sprung vom
   letzten zum ersten Sample unter der Hörschwelle liegt – die maschinenprüfbare
   Fassung von „läuft nicht hörbar in eine Wiederholung". Dazu die Vollzähligkeit
-  des Katalogs (zu jeder id in `AudioCueBoard.CUES` gibt es eine `SoundData`;
+  des Katalogs (zu jeder id in `AudioCueBoard.CATALOG` gibt es eine `SoundData`;
   gültiger Bus, Rezept vorhanden, Länge unter der Obergrenze; genau die vier
   Haptik-Ereignisse vibrieren und sonst keines; der Fehlerklang ist leiser und
   fühlt sich länger an als der Erfolg; der Bau-Klang streut), die Haptik-Dauern
   (Fehler länger als jeder Erfolg, `pulse()` läuft ohne Gerät durch) und die
   neuen Einstellungs-Schlüssel samt Voreinstellungen.
+- `Tests/AudioCoverageTest.gd` – die **Abnahme** der Klangwelt (Epic HT-E50,
+  HT-209). `AudioTest` prüft, ob die Klangschicht richtig rechnet; dieser Test
+  prüft, ob sie **vollständig** ist – der Anspruch „keine Interaktion ist mehr
+  stumm" verfällt sonst beim nächsten Feature, ohne dass es jemand merkt.
+  Geprüft werden: Deckung (jede Kennung aus den vier Tafeln in `AudioCues` hat
+  eine Definition und eine Beschreibung), keine verwaisten Definitionen (jede
+  `.tres` unter `Data/Audio/` wird auch benutzt), die Gebäude-Zuordnung (jeder
+  Typ hat eine Stimme, jede vergebene Kennung auch eine Welt-Schleife), die
+  Schleifen (nahtloser Stoß, ausdrückliche Länge), das Klangbett (wächst mit der
+  Einwohnerzahl, Menü als echte Teilmenge, keine zwei Schichten gleich lang), die
+  Welt-Schleifen (Budget, Zoom-Grenze, Dämpfung, deterministischer Versatz,
+  Entfernung auf dem Boden), die Staffelung der Momente, der Stufen-Versatz, die
+  Mischungs-Rangfolge gegen `AudioDirector.MIX_ORDER`, vollständige Stille bei
+  Reglern auf null und zwanzig schnelle Aktionen im Stimmen-Budget. Zum Schluss
+  schreibt er das **Protokoll der Kern-Schleife** aus: zu jeder Station steht
+  da, welcher Klang kommt – der Teil der Abnahme, den keine Maschine erledigen
+  kann, aber bei dem niemand raten muss.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

@@ -60,6 +60,22 @@ const KEY_VOLUME_SFX: StringName = &"volume_sfx"
 ## Lautstärke der Oberflächen-Klänge: Menüs, Karten, Skills (HT-224).
 const KEY_VOLUME_UI: StringName = &"volume_ui"
 
+## Lautstärke des Umgebungs-Klangbetts: Wind, Vögel, Stadt (HT-207).
+##
+## Ein **fünfter** Regler, obwohl vier schon viel sind. Der Grund steht im
+## Ticket: das Klangbett läuft dauernd und ist das Erste, was jemand leiser
+## dreht, der nebenbei Musik hört – und wenn er dafür auch seine Bau-Klänge
+## verlöre, drehte er stattdessen alles ab.
+const KEY_VOLUME_AMBIENCE: StringName = &"volume_ambience"
+
+## Räumliche Gebäude-Geräusche in der Welt (HT-208). Voreinstellung **an**.
+##
+## Als eigener Schalter und nicht als „Umgebung auf null", weil es zwei
+## verschiedene Dinge sind: das Klangbett ist Kulisse, die Gebäude-Geräusche sind
+## Orientierung. Und es ist der Schalter, den jemand mit einem schwachen Gerät
+## als Erstes umlegen soll – deshalb steht er dort, wo man ihn findet.
+const KEY_WORLD_SOUNDS: StringName = &"world_sounds"
+
 ## Vibration (HT-180). Voreinstellung **an**: die kurze Rückmeldung im Daumen
 ## ist auf dem Handy ein Teil der Bedienung, kein Effekt. Auf Geräten ohne
 ## Vibration bleibt der Schalter folgenlos – `Haptics` fragt zuerst das Gerät.
@@ -105,12 +121,16 @@ static func defaults() -> Dictionary:
 	return {
 		String(KEY_QUICK_BUILD): false,
 		String(KEY_REDUCE_MOTION): false,
-		# Musik leiser als die Klangeffekte: sie läuft dauernd, die Effekte
-		# antworten auf eine Handlung – und die soll man hören.
+		# Die Rangfolge ist Absicht und in `AudioDirector.MIX_ORDER` begründet:
+		# Welt-Klänge zuerst, dann die Oberfläche, dann die Musik, zuletzt die
+		# Umgebung. Alles, was dauernd läuft, steht unter dem, was auf eine
+		# Handlung antwortet – sonst überdeckt die Kulisse die Rückmeldung.
 		String(KEY_VOLUME_MASTER): 0.8,
 		String(KEY_VOLUME_MUSIC): 0.5,
 		String(KEY_VOLUME_SFX): 0.9,
-		String(KEY_VOLUME_UI): 0.7,
+		String(KEY_VOLUME_UI): 0.55,
+		String(KEY_VOLUME_AMBIENCE): 0.4,
+		String(KEY_WORLD_SOUNDS): true,
 		String(KEY_HAPTICS): true,
 		String(KEY_SKILL_TAB): "",
 		String(KEY_SKILL_FILTER): 0,

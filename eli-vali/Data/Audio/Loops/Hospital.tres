@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_hospital"
+bus = "SFX"
+base_volume_db = -28.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 4.0
+sort_order = 0
+recipe = {"seconds": 7.0, "peak": 0.5, "seed": 6206, "layers": [{"wave": "sine", "notes": [880.0], "seconds": 0.1, "delay": 0.4, "attack": 0.012, "sustain": 0.45, "curve": 3.0, "gain": 0.5, "lowpass": 1500.0}, {"wave": "sine", "notes": [880.0], "seconds": 0.1, "delay": 2.9, "attack": 0.012, "sustain": 0.45, "curve": 3.0, "gain": 0.5, "lowpass": 1500.0}, {"wave": "sine", "notes": [880.0], "seconds": 0.1, "delay": 5.4, "attack": 0.012, "sustain": 0.45, "curve": 3.0, "gain": 0.5, "lowpass": 1500.0}, {"wave": "noise", "attack": 1.2, "sustain": 1.0, "gain": 0.24, "lowpass": 700.0}]}

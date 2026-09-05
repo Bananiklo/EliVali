@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"ui_blip"
+bus = "UI"
+gain_db = -22.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.06
+haptic_ms = 0
+recipe = {"seconds": 0.045, "seed": 5109, "layers": [{"wave": "triangle", "notes": [640.0], "attack": 0.002, "curve": 6.0, "gain": 1.0, "lowpass": 2200.0}]}

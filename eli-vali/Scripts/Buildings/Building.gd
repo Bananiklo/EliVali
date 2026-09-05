@@ -50,6 +50,15 @@ const CONSTRUCTION_LABEL_SIZE: float = 0.16
 ## steht in Minuten da – eine Sekunde ist genau genug und kostet nichts.
 const CONSTRUCTION_TICK_SECONDS: float = 1.0
 
+## Die Dauerschleife, die an einer Baustelle hängt (HT-202, Epic HT-E50).
+##
+## Sie hängt am **Gebäude** und nicht am Bau-Controller, weil sie aus einer
+## Richtung kommen soll: eine Baustelle am anderen Ende des Staates hört man
+## leiser als die vor der Nase. Und sie endet mit der Fertigstellung von selbst,
+## weil sie im `Construction`-Knoten sitzt, den `_clear_construction()` abräumt –
+## es gibt keine zweite Stelle, an der jemand vergessen könnte, sie zu stoppen.
+const CONSTRUCTION_LOOP: StringName = &"loop_construction"
+
 ## Dauer des kurzen „Pop"-Effekts beim Ausbau in Sekunden.
 const UPGRADE_POP_SECONDS: float = 0.28
 
@@ -98,6 +107,11 @@ var _construction_timer: Timer = null
 # Backing-Felder der beiden Bauzeit-Properties.
 var _construction_ends_at: float = 0.0
 var _pending_level: int = 0
+
+# Der laufende Baustellen-Klang, `null` außerhalb eines Bauschritts. Er entsteht
+# erst, wenn seine Schleife fertig gerechnet ist – siehe
+# `_ensure_construction_sound()`.
+var _construction_sound: AudioStreamPlayer3D = null
 
 # Ausgangs-Höhe der Darstellung, bevor sie fürs Auftauchen versenkt wird – das
 # Ergebnis der Kachel-Einpassung (HT-155), auf das der Bau wieder zurückkommt.
@@ -313,6 +327,7 @@ func _apply_data() -> void:
 	# liefert, sagt `is_operational()`.
 	if is_new_build():
 		_apply_construction_site()
+		_refresh_world_sound()
 		data_assigned.emit(_data)
 		return
 
@@ -327,6 +342,7 @@ func _apply_data() -> void:
 	if is_under_construction():
 		_apply_construction_label()
 
+	_refresh_world_sound()
 	data_assigned.emit(_data)
 
 
@@ -680,6 +696,56 @@ func _build_construction_root() -> void:
 	_construction_root.add_child(_construction_timer)
 	_construction_timer.timeout.connect(_on_construction_tick)
 
+	_ensure_construction_sound()
+
+
+## Hängt den Baustellen-Klang ein, sobald seine Schleife bereitsteht (HT-202).
+##
+## Der `AudioDirector` rechnet eine Schleife auf einem Arbeitsfaden und liefert
+## beim ersten Verlangen noch nichts. Statt darauf zu warten (und den Frame
+## anzuhalten, in dem der Spieler gerade gebaut hat), versucht es der
+## Sekundentakt der Baustelle einfach wieder – spätestens beim zweiten Anlauf
+## steht der Klang, und das ist früh genug für eine Bauzeit in Minuten.
+func _ensure_construction_sound() -> void:
+	if _construction_root == null or is_instance_valid(_construction_sound):
+		return
+	var audio := _audio()
+	if audio == null:
+		return
+
+	var loop: AmbienceData = audio.loop_data(CONSTRUCTION_LOOP)
+	var stream: AudioStream = audio.request_loop(CONSTRUCTION_LOOP)
+	if loop == null or stream == null:
+		return
+
+	_construction_sound = AudioDirector.make_world_player(loop, stream)
+	_construction_sound.name = "SiteSound"
+	_construction_root.add_child(_construction_sound)
+	_construction_sound.volume_db = loop.base_volume_db
+	# Versetzt starten: drei Baustellen nebeneinander sollen nicht im
+	# Gleichschritt hämmern.
+	_construction_sound.play(AudioDirector.loop_offset(stream.get_length(), get_instance_id()))
+
+
+## Meldet dieses Gebäude als Träger einer Welt-Schleife an oder ab (HT-208).
+##
+## Ein Gebäude **im Bau** meldet sich ab: dort läuft die Baustelle, und beides
+## gleichzeitig wäre eine Fabrik, die schon arbeitet, während sie noch entsteht.
+func _refresh_world_sound() -> void:
+	var audio := _audio()
+	if audio == null:
+		return
+
+	var id: StringName = &"" if _data == null else _data.world_loop_id()
+	if id == &"" or not is_operational() or not audio.has_loop(id):
+		audio.unregister_world_loop(self)
+		return
+	audio.register_world_loop(self, id)
+
+
+func _audio() -> AudioDirector:
+	return get_node_or_null(^"/root/AudioManager") as AudioDirector
+
 
 ## Die Restzeit über der Baustelle: weiße Systemschrift im halbfetten Schnitt
 ## mit dunkler Kontur – dieselbe Schrift wie im HUD, nur in der Welt.
@@ -713,6 +779,7 @@ func _on_construction_tick() -> void:
 	if not is_under_construction():
 		finish_construction()
 		return
+	_ensure_construction_sound()
 	_update_construction_visual()
 
 
@@ -726,6 +793,10 @@ func _clear_construction() -> void:
 	set_process(false)
 	_rise_base_y = 0.0
 	_rise_height = 0.0
+	# Der Klang hängt im `Construction`-Knoten und geht mit ihm; hier ist nur
+	# die Referenz aufzugeben, damit sie nicht auf einen freigegebenen Knoten
+	# zeigt.
+	_construction_sound = null
 	if _construction_root == null:
 		return
 	_construction_root.queue_free()
@@ -736,6 +807,14 @@ func _clear_construction() -> void:
 
 ## Entfernt eine zuvor instanziierte Modell-Szene (z. B. bei Neuzuweisung von
 ## `data` in der Editor-Vorschau).
+## Abgerissen, ersetzt oder „Neues Spiel": der Direktor soll keinen Eintrag auf
+## einen Knoten behalten, den es nicht mehr gibt (HT-208).
+func _exit_tree() -> void:
+	var audio := _audio()
+	if audio != null:
+		audio.unregister_world_loop(self)
+
+
 func _clear_model() -> void:
 	if _model_instance != null:
 		_model_instance.queue_free()

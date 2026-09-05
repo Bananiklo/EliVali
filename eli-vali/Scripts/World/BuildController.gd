@@ -62,12 +62,14 @@ signal building_placed(data: BuildingData, cell: Vector2i)
 signal building_demolished(data: BuildingData, cell: Vector2i)
 
 ## Ein Bauschritt an einem Gebäude dieses Controllers ist fertig (HT-224);
-## `was_upgrade` trennt Ausbau von Neubau.
+## `was_upgrade` trennt Ausbau von Neubau, und `building` sagt, **welches** –
+## der Klang eines fertigen Ausbaus steigt mit der erreichten Stufe (HT-203),
+## und die steht nur am Gebäude selbst.
 ##
 ## Weitergereicht statt direkt am `Building` abgegriffen: sonst müsste jeder
 ## Zuhörer sich an jedes einzelne Gebäude hängen – auch an die, die es beim
 ## Verbinden noch gar nicht gibt.
-signal construction_finished(was_upgrade: bool)
+signal construction_finished(was_upgrade: bool, building: Building)
 
 ## Eine Aktion des Spielers hat nicht stattgefunden (HT-224). `reason` ist einer
 ## der `PLACEMENT_*`- oder `BLOCKED_*`-Schlüssel.
@@ -81,6 +83,16 @@ signal action_blocked(reason: StringName)
 
 ## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
 signal selection_changed(building: Building)
+
+## Ein Tipp ist ins Leere gegangen: freie Zelle, kein Platzier-Modus, nichts
+## ausgewählt (HT-205).
+##
+## Ohne dieses Signal wäre genau **der** Tipp der einzige im Spiel, der gar
+## nichts auslöst – und das Epic verspricht, dass keine Interaktion mehr stumm
+## ist. Es feuert bewusst nicht, wenn der Tipp eine Auswahl aufhebt: dann sagt
+## `selection_changed` schon Bescheid, und zwei Klänge für einen Finger sind
+## einer zu viel.
+signal empty_cell_tapped(cell: Vector2i)
 
 ## Long-Press auf ein Gebäude (HT-83, Touch-Äquivalent zum Rechtsklick-Menü):
 ## die `GameUi` öffnet an `screen_position` das Kontextmenü (Ausbauen/Abreißen).
@@ -690,6 +702,8 @@ func _on_primary_click(screen_position: Vector2) -> void:
 		return
 
 	if _grid.is_free(_hover_cell):
+		if _selected_building == null:
+			empty_cell_tapped.emit(_hover_cell)
 		deselect()
 	else:
 		select_building_at(_hover_cell)
@@ -849,6 +863,13 @@ func confirm_placement() -> bool:
 	if _game_state.discover_building(_placement_data.id):
 		_ghost.set_building(_placement_data, true, _placement_data.get_footprint())
 
+	# Ein Großprojekt hat einen eigenen Anfang (HT-203): es ist kein Haus, das
+	# man hinstellt, sondern ein Vorhaben, das beginnt. Gemeldet wird das dort,
+	# wo auch seine Fertigstellung gemeldet wird – im `WonderLedger`.
+	var started_wonder := building.data as WonderData
+	if started_wonder != null and _wonders != null:
+		_wonders.start(started_wonder.id)
+
 	_announce_synergy(cell, size, impact)
 	building_placed.emit(building.data, cell)
 
@@ -899,7 +920,7 @@ func _on_construction_finished(was_upgrade: bool, building: Building) -> void:
 	if wonder != null and _wonders != null:
 		_wonders.complete(wonder.id)
 
-	construction_finished.emit(was_upgrade)
+	construction_finished.emit(was_upgrade, building)
 
 
 ## Sagt dem `ConstructionManager`, dass sich die Zahl der belegten Bauarbeiter

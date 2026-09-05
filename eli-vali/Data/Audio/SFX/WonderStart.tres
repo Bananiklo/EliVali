@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"wonder_start"
+bus = "SFX"
+gain_db = -1.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.0
+haptic_ms = 45
+recipe = {"seconds": 0.8, "seed": 5103, "layers": [{"wave": "triangle", "notes": [130.81, 164.81, 196.0], "note_seconds": 0.24, "attack": 0.02, "sustain": 0.35, "curve": 1.6, "gain": 1.0, "lowpass": 2200.0}, {"wave": "sine", "notes": [65.41], "attack": 0.05, "sustain": 0.55, "curve": 1.2, "gain": 0.6}, {"wave": "noise", "seconds": 0.35, "delay": 0.02, "attack": 0.12, "curve": 1.8, "gain": 0.14, "lowpass": 1400.0}]}

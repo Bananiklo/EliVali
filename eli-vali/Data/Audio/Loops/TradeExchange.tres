@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_exchange"
+bus = "SFX"
+base_volume_db = -24.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 6.0
+sort_order = 0
+recipe = {"seconds": 7.0, "peak": 0.5, "seed": 6210, "layers": [{"wave": "noise", "attack": 1.4, "sustain": 1.0, "gain": 0.45, "lowpass": 760.0, "highpass": 190.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.6, "attack": 0.001, "curve": 9.0, "gain": 0.34, "highpass": 2400.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.69, "attack": 0.001, "curve": 9.0, "gain": 0.3, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.8, "attack": 0.001, "curve": 9.0, "gain": 0.32, "highpass": 2200.0}, {"wave": "noise", "seconds": 0.012, "delay": 3.15, "attack": 0.001, "curve": 9.0, "gain": 0.32, "highpass": 2500.0}, {"wave": "noise", "seconds": 0.012, "delay": 3.26, "attack": 0.001, "curve": 9.0, "gain": 0.28, "highpass": 2300.0}, {"wave": "noise", "seconds": 0.012, "delay": 5.4, "attack": 0.001, "curve": 9.0, "gain": 0.34, "highpass": 2400.0}, {"wave": "noise", "seconds": 0.012, "delay": 5.5, "attack": 0.001, "curve": 9.0, "gain": 0.3, "highpass": 2700.0}, {"wave": "sine", "notes": [1567.98], "seconds": 0.3, "delay": 4.2, "attack": 0.003, "curve": 3.0, "gain": 0.16}]}

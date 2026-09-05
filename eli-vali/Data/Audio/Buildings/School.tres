@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"building_school"
+bus = "SFX"
+gain_db = -9.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.25
+haptic_ms = 0
+recipe = {"seconds": 0.9, "seed": 5204, "layers": [{"wave": "noise", "seconds": 0.85, "attack": 0.18, "sustain": 0.3, "curve": 1.4, "gain": 0.5, "lowpass": 1600.0, "highpass": 320.0}, {"wave": "sine", "notes": [880.0, 1046.5], "note_seconds": 0.09, "seconds": 0.18, "delay": 0.12, "attack": 0.004, "curve": 3.5, "gain": 0.3}, {"wave": "sine", "notes": [1174.66, 987.77], "note_seconds": 0.08, "seconds": 0.16, "delay": 0.5, "attack": 0.004, "curve": 3.5, "gain": 0.24}]}

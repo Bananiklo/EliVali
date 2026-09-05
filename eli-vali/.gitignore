@@ -8,3 +8,10 @@ export_presets.cfg
 # OS-specific files
 .DS_Store
 Thumbs.db
+
+# Erzeugte Klangbibliothek (HT-201): Ergebnis von Tools/GenerateAudio.gd,
+# reproduzierbar aus den Rezepten in Data/Audio/. Siehe Audio/CREDITS.md.
+/Audio/SFX/
+/Audio/Music/
+/Audio/Ambience/
+/Audio/Buildings/

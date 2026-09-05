@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_factory"
+bus = "SFX"
+base_volume_db = -22.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 6.0
+sort_order = 0
+recipe = {"seconds": 4.0, "peak": 0.6, "seed": 6205, "layers": [{"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 0.0, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.55, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 0.5, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.5, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 1.0, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.55, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 1.5, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.5, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 2.0, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.55, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 2.5, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.5, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 3.0, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.55, "lowpass": 880.0}, {"wave": "square", "notes": [82.41], "seconds": 0.1, "delay": 3.5, "attack": 0.004, "sustain": 0.2, "curve": 3.0, "gain": 0.5, "lowpass": 880.0}, {"wave": "noise", "attack": 0.8, "sustain": 1.0, "gain": 0.2, "lowpass": 2600.0, "highpass": 500.0}]}

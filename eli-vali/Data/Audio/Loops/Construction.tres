@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_construction"
+bus = "SFX"
+base_volume_db = -16.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 6.0
+sort_order = 0
+recipe = {"seconds": 3.2, "peak": 0.6, "seed": 6201, "layers": [{"wave": "noise", "seconds": 0.05, "delay": 0.0, "attack": 0.001, "curve": 7.0, "gain": 0.5, "highpass": 1500.0}, {"wave": "triangle", "notes": [146.83], "seconds": 0.09, "delay": 0.0, "attack": 0.002, "curve": 4.0, "gain": 0.45, "lowpass": 900.0}, {"wave": "noise", "seconds": 0.05, "delay": 0.55, "attack": 0.001, "curve": 7.0, "gain": 0.45, "highpass": 1700.0}, {"wave": "triangle", "notes": [146.83], "seconds": 0.09, "delay": 0.55, "attack": 0.002, "curve": 4.0, "gain": 0.4, "lowpass": 900.0}, {"wave": "noise", "seconds": 0.05, "delay": 1.3, "attack": 0.001, "curve": 7.0, "gain": 0.5, "highpass": 1400.0}, {"wave": "triangle", "notes": [130.81], "seconds": 0.09, "delay": 1.3, "attack": 0.002, "curve": 4.0, "gain": 0.42, "lowpass": 900.0}, {"wave": "noise", "seconds": 0.05, "delay": 1.9, "attack": 0.001, "curve": 7.0, "gain": 0.44, "highpass": 1600.0}, {"wave": "triangle", "notes": [146.83], "seconds": 0.09, "delay": 1.9, "attack": 0.002, "curve": 4.0, "gain": 0.4, "lowpass": 900.0}, {"wave": "noise", "seconds": 0.05, "delay": 2.55, "attack": 0.001, "curve": 7.0, "gain": 0.48, "highpass": 1500.0}, {"wave": "triangle", "notes": [164.81], "seconds": 0.09, "delay": 2.55, "attack": 0.002, "curve": 4.0, "gain": 0.38, "lowpass": 900.0}, {"wave": "triangle", "notes": [110.0], "attack": 0.5, "sustain": 1.0, "gain": 0.16, "lowpass": 640.0}]}

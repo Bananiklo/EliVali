@@ -25,6 +25,7 @@ effect_value = 0.05
 script = ExtResource("1_data")
 id = &"trade_exchange"
 display_name = "Handelsbörse"
+sound_id = &"exchange"
 sort_order = 2
 player_buildable = false
 demolishable = false

@@ -98,6 +98,7 @@ model_scene = ExtResource("7_lvl6")
 script = ExtResource("1_data")
 id = &"town_hall"
 display_name = "Rathaus"
+sound_id = &"town_hall"
 sort_order = 6
 player_buildable = false
 demolishable = false

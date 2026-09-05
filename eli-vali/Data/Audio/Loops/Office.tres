@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"loop_office"
+bus = "SFX"
+base_volume_db = -26.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 4.0
+sort_order = 0
+recipe = {"seconds": 6.0, "peak": 0.5, "seed": 6203, "layers": [{"wave": "noise", "seconds": 0.012, "delay": 0.15, "attack": 0.001, "curve": 9.0, "gain": 0.5, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.24, "attack": 0.001, "curve": 9.0, "gain": 0.4, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.33, "attack": 0.001, "curve": 9.0, "gain": 0.45, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 0.47, "attack": 0.001, "curve": 9.0, "gain": 0.38, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 1.31, "attack": 0.001, "curve": 9.0, "gain": 0.46, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 1.4, "attack": 0.001, "curve": 9.0, "gain": 0.4, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 1.52, "attack": 0.001, "curve": 9.0, "gain": 0.44, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 2.66, "attack": 0.001, "curve": 9.0, "gain": 0.42, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 2.75, "attack": 0.001, "curve": 9.0, "gain": 0.48, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 2.83, "attack": 0.001, "curve": 9.0, "gain": 0.38, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 2.97, "attack": 0.001, "curve": 9.0, "gain": 0.44, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 4.12, "attack": 0.001, "curve": 9.0, "gain": 0.4, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 4.23, "attack": 0.001, "curve": 9.0, "gain": 0.46, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 5.05, "attack": 0.001, "curve": 9.0, "gain": 0.42, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 5.14, "attack": 0.001, "curve": 9.0, "gain": 0.38, "highpass": 2600.0}, {"wave": "noise", "seconds": 0.012, "delay": 5.26, "attack": 0.001, "curve": 9.0, "gain": 0.44, "highpass": 2600.0}, {"wave": "square", "notes": [1046.5, 1318.5], "note_seconds": 0.05, "seconds": 0.12, "delay": 3.6, "attack": 0.002, "curve": 4.0, "gain": 0.2, "lowpass": 4200.0}, {"wave": "noise", "attack": 1.0, "sustain": 1.0, "gain": 0.12, "lowpass": 420.0}]}

@@ -14,9 +14,10 @@ extends SceneTree
 ##
 ## ## Aufbau
 ##   Master
-##    ├── Music  (mit Tiefpass, dauerhaft eingehängt)
+##    ├── Music     (mit Tiefpass, dauerhaft eingehängt)
 ##    ├── SFX
-##    └── UI
+##    ├── UI
+##    └── Ambience  (Klangbett, HT-207)
 ## Der Tiefpass auf dem Musik-Bus ist der Schalter für den Menü-Kontext
 ## (HT-225): im Spiel steht seine Grenzfrequenz oben und tut nichts, im Menü
 ## fährt sie herunter und die Musik rückt hörbar in den Hintergrund. Er wird
@@ -31,7 +32,7 @@ const OUT_DIR: String = "res://Data/Audio"
 const OUT_PATH: String = "res://Data/Audio/DefaultBusLayout.tres"
 
 ## Die Busse unterhalb des Masters, in dieser Reihenfolge.
-const CHILD_BUSES: Array[String] = ["Music", "SFX", "UI"]
+const CHILD_BUSES: Array[String] = ["Music", "SFX", "UI", "Ambience"]
 
 ## Grenzfrequenz des Musik-Tiefpasses im Ruhezustand: über dem Hörbaren, der
 ## Effekt ist also hörbar wirkungslos, bis ihn jemand herunterfährt.

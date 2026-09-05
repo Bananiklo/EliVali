@@ -308,14 +308,20 @@ func _test_catalog() -> void:
 	# Jedes Ereignis, das `AudioCues` auslöst, braucht eine Definition. Ohne
 	# diese Prüfung fällt ein vergessener Klang erst im Spiel auf – als Stille,
 	# die niemand als Fehler erkennt.
-	for id in AudioCueBoard.CUES:
+	for id in AudioCueBoard.CATALOG:
 		_check(bank.has_sound(id), "Klang '%s' ist im Katalog" % id)
 
+	# Genau die Ereignisse, die man auch im Daumen spüren soll: die eigene
+	# Handlung (setzen), ihr Ergebnis (Ausbau), ihr Ausbleiben (blockiert) und
+	# die drei Höhepunkte. Alles andere vibriert nicht – eine Vibration je Klick
+	# wäre keine Rückmeldung mehr, sondern ein Dauerzustand.
 	var haptic_ids: Array[StringName] = [
 		AudioCueBoard.SFX_BUILD_PLACE,
 		AudioCueBoard.SFX_UPGRADE_DONE,
 		AudioCueBoard.SFX_BLOCKED,
 		AudioCueBoard.SFX_LEVEL_UP,
+		AudioCueBoard.SFX_WONDER_START,
+		AudioCueBoard.SFX_WONDER_DONE,
 	]
 
 	for id in bank.sound_ids():
@@ -361,12 +367,21 @@ func _test_settings() -> void:
 		SettingsStore.KEY_VOLUME_MUSIC,
 		SettingsStore.KEY_VOLUME_SFX,
 		SettingsStore.KEY_VOLUME_UI,
+		SettingsStore.KEY_VOLUME_AMBIENCE,
 		SettingsStore.KEY_HAPTICS,
+		SettingsStore.KEY_WORLD_SOUNDS,
 	]
 	for key in keys:
 		_check(defaults.has(String(key)), "'%s' steht in den Voreinstellungen" % key)
 
-	for key in keys.slice(0, 4):
+	# Voreinstellung an: die Gebäude-Geräusche sind der Grund, warum ein Viertel
+	# nach Viertel klingt – wer sie nicht will, schaltet sie ab (HT-208).
+	_check(
+		defaults[String(SettingsStore.KEY_WORLD_SOUNDS)] == true,
+		"Gebaeude-Geraeusche sind voreingestellt an"
+	)
+
+	for key in keys.slice(0, 5):
 		var value: float = float(defaults[String(key)])
 		_check(value > 0.0 and value <= 1.0, "'%s' startet hoerbar (%.2f)" % [key, value])
 
@@ -420,10 +435,10 @@ func _test_pause_menu() -> void:
 		elif node is CheckButton:
 			switches += 1
 
-	# Vier Busse, vier Regler: Gesamt, Musik, Effekte, Oberfläche.
-	_check(sliders == 4, "die Einstellungen zeigen vier Lautstaerke-Regler (%d)" % sliders)
-	# Direkt bauen, Reduzierte Bewegung, Vibration.
-	_check(switches == 3, "die Einstellungen zeigen drei Schalter (%d)" % switches)
+	# Fünf Busse, fünf Regler: Gesamt, Musik, Effekte, Oberfläche, Umgebung.
+	_check(sliders == 5, "die Einstellungen zeigen fuenf Lautstaerke-Regler (%d)" % sliders)
+	# Direkt bauen, Reduzierte Bewegung, Vibration, Gebäude-Geräusche.
+	_check(switches == 4, "die Einstellungen zeigen vier Schalter (%d)" % switches)
 
 	# Der Regler steht dort, wo die Einstellung steht – nicht auf einem
 	# Vorgabewert, den die UI sich selbst ausgedacht hat.

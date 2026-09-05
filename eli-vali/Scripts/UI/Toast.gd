@@ -32,6 +32,14 @@ class_name ToastLayer
 ## Animiert wird nur Deckkraft und ein kurzer Weg von oben – sparsam, wie im
 ## Style-Guide vorgesehen.
 
+## Eine **Meldung** ist eingegangen (HT-205) – ein Hinweis, kein Ereignis.
+##
+## Nur die leise Sorte meldet sich hier. Ein Staatslevel, ein Erfolg oder eine
+## fertige Forschung haben längst ihren eigenen, großen Klang (HT-203/HT-204);
+## sie zusätzlich anzupingen hieße, jeden Höhepunkt mit einem Nebengeräusch zu
+## garnieren.
+signal notice_shown()
+
 ## Wie lange eine Meldung steht, bevor die Karte ausblendet.
 const DISPLAY_SECONDS: float = 3.0
 
@@ -287,6 +295,9 @@ func _push(icon_id: StringName, title: String, subtitle: String, is_event: bool,
 	_hide_at_msec = Time.get_ticks_msec() + int(seconds * 1000.0)
 	_refresh_card()
 	_show_card()
+
+	if not is_event:
+		notice_shown.emit()
 
 
 ## Verteilt den aktuellen Stand auf die Karte: Icon, Texte, Zähler, Pfeil und –

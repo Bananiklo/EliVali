@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="AmbienceData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/AmbienceData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"birds"
+bus = "Ambience"
+base_volume_db = -26.0
+min_population = 0
+keep_in_menu = true
+world_radius_cells = 0.0
+sort_order = 1
+recipe = {"seconds": 29.0, "peak": 0.5, "seed": 6102, "layers": [{"wave": "sine", "notes": [3400.0, 4100.0, 3700.0], "note_seconds": 0.06, "seconds": 0.19, "delay": 0.9, "attack": 0.004, "curve": 3.5, "gain": 0.6}, {"wave": "sine", "notes": [3900.0, 4400.0], "note_seconds": 0.06, "seconds": 0.13, "delay": 4.3, "attack": 0.004, "curve": 3.5, "gain": 0.45}, {"wave": "sine", "notes": [3300.0, 3800.0, 3500.0], "note_seconds": 0.055, "seconds": 0.17, "delay": 4.85, "attack": 0.004, "curve": 3.5, "gain": 0.38}, {"wave": "sine", "notes": [4200.0, 3600.0], "note_seconds": 0.065, "seconds": 0.14, "delay": 9.7, "attack": 0.004, "curve": 3.5, "gain": 0.52}, {"wave": "sine", "notes": [3100.0, 3600.0, 4000.0], "note_seconds": 0.065, "seconds": 0.2, "delay": 13.15, "attack": 0.004, "curve": 3.5, "gain": 0.4}, {"wave": "sine", "notes": [4500.0, 4000.0], "note_seconds": 0.055, "seconds": 0.12, "delay": 17.4, "attack": 0.004, "curve": 3.5, "gain": 0.34}, {"wave": "sine", "notes": [3500.0, 4200.0, 3800.0], "note_seconds": 0.06, "seconds": 0.18, "delay": 18.05, "attack": 0.004, "curve": 3.5, "gain": 0.46}, {"wave": "sine", "notes": [3800.0, 4300.0], "note_seconds": 0.06, "seconds": 0.13, "delay": 23.6, "attack": 0.004, "curve": 3.5, "gain": 0.42}, {"wave": "sine", "notes": [3200.0, 3700.0, 3400.0], "note_seconds": 0.062, "seconds": 0.19, "delay": 27.2, "attack": 0.004, "curve": 3.5, "gain": 0.36}]}

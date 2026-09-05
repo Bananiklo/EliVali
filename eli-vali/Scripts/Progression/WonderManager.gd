@@ -24,6 +24,14 @@ class_name WonderLedger
 ## `BuildController` (und über ihn der Spielstand); dieser Ledger weiß nur, dass
 ## es steht und wie weit es ist.
 
+## Ein Großprojekt wurde gesetzt und beginnt zu entstehen (HT-203).
+##
+## Der Ledger führt die Bauzeit nicht (die gehört seit HT-E33 dem Gebäude) und
+## hat an dieser Stelle nichts zu rechnen. Das Signal steht trotzdem hier und
+## nicht beim `BuildController`: wer wissen will, was mit einem Großprojekt
+## passiert, soll **eine** Datei aufmachen müssen und nicht zwei.
+signal wonder_started(id: StringName)
+
 ## Ein Bau ist fertig – die Modifikatoren gelten ab jetzt (HT-130). Der
 ## `BuildController` tauscht daraufhin die Baustelle gegen das fertige Modell.
 signal wonder_completed(id: StringName)
@@ -170,6 +178,18 @@ func get_effect_totals() -> EffectTotals:
 ## Spiel zählt die Gesamtsumme aus `StateEffects`.
 func effect_total(effect_type: StringName, target: StringName = &"") -> float:
 	return _effects.total(effect_type, target)
+
+
+## Meldet, dass ein Großprojekt gesetzt wurde und jetzt entsteht (HT-203). Der
+## `BuildController` ruft das beim Platzieren – hier ist nichts zu buchen, die
+## Wirkung kommt erst mit [method complete].
+##
+## Beim Einspielen eines Spielstands bleibt es still: ein wiederhergestellter
+## Bau ist kein Ereignis für den Spieler.
+func start(id: StringName) -> void:
+	if _restoring or _completed.has(id):
+		return
+	wonder_started.emit(id)
 
 
 ## Trägt ein fertig gebautes Wonder ein: die Wirkung gilt ab jetzt. Der

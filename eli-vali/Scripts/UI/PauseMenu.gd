@@ -5,9 +5,10 @@ class_name PauseMenuUI
 ## Escape hält das Spiel an (`get_tree().paused`) und zeigt eine abgedunkelte
 ## Fläche mit den Aktionen:
 ##   - **Einstellungen** – eine eigene Ansicht (HT-177) mit dem, was dem Spieler
-##     gehört und nicht dem Staat (HT-153): vier Lautstärke-Regler sowie die
-##     Schalter „Direkt bauen" (HT-152), „Reduzierte Bewegung" und „Vibration"
-##     (HT-180). Dieselben Einstellungen sind zum Teil auch in der
+##     gehört und nicht dem Staat (HT-153): fünf Lautstärke-Regler – Gesamt,
+##     Musik, Effekte, Oberfläche und Umgebung (HT-207) – sowie die Schalter
+##     „Direkt bauen" (HT-152), „Reduzierte Bewegung", „Vibration" (HT-180) und
+##     „Gebäude-Geräusche" (HT-208). Dieselben Einstellungen sind zum Teil auch in der
 ##     Platzier-Leiste bedienbar; die Quelle der Wahrheit ist in jedem Fall das
 ##     `Settings`-Autoload – das Pause-Menü kennt weder Mischer noch Gerät.
 ##   - **Weiter** – schließt das Menü, das Spiel läuft weiter.
@@ -250,6 +251,7 @@ func _show_settings() -> void:
 	_add_slider(settings, SettingsStore.KEY_VOLUME_MUSIC, "Musik")
 	_add_slider(settings, SettingsStore.KEY_VOLUME_SFX, "Effekte")
 	_add_slider(settings, SettingsStore.KEY_VOLUME_UI, "Oberfläche")
+	_add_slider(settings, SettingsStore.KEY_VOLUME_AMBIENCE, "Umgebung")
 
 	_content_box.add_child(UiBuild.divider())
 	_content_box.add_child(UiBuild.label("Bedienung", &"AccentLabel"))
@@ -259,6 +261,8 @@ func _show_settings() -> void:
 		"Übergänge und Effekte werden übersprungen statt animiert.")
 	_add_switch(settings, SettingsStore.KEY_HAPTICS, "Vibration",
 		"Kurze Rückmeldung im Gerät. Auf Geräten ohne Vibration folgenlos.")
+	_add_switch(settings, SettingsStore.KEY_WORLD_SOUNDS, "Gebäude-Geräusche",
+		"Gebäude in der Nähe der Kamera klingen. Auf schwachen Geräten zuerst abschalten.")
 
 	_add_settings_back_button()
 

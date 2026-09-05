@@ -25,6 +25,7 @@ effect_value = -0.15
 script = ExtResource("1_data")
 id = &"great_library"
 display_name = "Große Bibliothek"
+sound_id = &"library"
 sort_order = 1
 player_buildable = false
 demolishable = false

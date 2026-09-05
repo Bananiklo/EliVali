@@ -25,6 +25,7 @@ effect_value = 10.0
 script = ExtResource("1_data")
 id = &"grand_park"
 display_name = "Volkspark"
+sound_id = &"park"
 sort_order = 3
 player_buildable = false
 demolishable = false

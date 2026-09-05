@@ -167,6 +167,7 @@ func _ready() -> void:
 	_refresh_pan_bounds()
 
 	_clamp_to_area()
+	_build_listener()
 
 
 func _process(delta: float) -> void:
@@ -174,6 +175,7 @@ func _process(delta: float) -> void:
 	_update_rotation(delta)
 	_update_pan(delta)
 	_update_zoom(delta)
+	_report_audio_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -502,6 +504,49 @@ func _apply_yaw(delta_yaw: float) -> void:
 	var offset: Vector3 = global_position - AREA_CENTRE
 	global_position = AREA_CENTRE + offset.rotated(Vector3.UP, delta_yaw)
 	_clamp_to_area()
+
+
+# --- Klang: wo steht der Zuhörer? (Epic HT-E50) ------------------------------
+# Räumlicher Klang braucht einen Ort, von dem aus gehört wird. Der naheliegende
+# wäre die Kamera – und er wäre falsch: sie sitzt auf einem Ausleger von acht bis
+# knapp dreißig Einheiten über dem Staat, also wäre **jedes** Gebäude immer weit
+# weg, und eine Hörweite von wenigen Zellen ließe sich gar nicht ausdrücken.
+#
+# Gehört wird deshalb von dort, wo man **hinsieht**: vom Rig-Ursprung, dem Punkt
+# auf dem Boden, um den die Kamera kreist. Das ist zugleich die Antwort auf
+# „wenn die Kamera nah über ein Viertel fährt, soll man hören, wo man ist"
+# (HT-208) – der Zuhörer *ist* das Viertel in der Bildmitte.
+
+## Hängt den Zuhörer an den Rig-Ursprung. Ohne ihn nimmt Godot die aktive Kamera,
+## und die steht am falschen Ort (siehe oben).
+func _build_listener() -> void:
+	var listener := AudioListener3D.new()
+	listener.name = "Listener"
+	add_child(listener)
+	listener.make_current()
+
+
+## Meldet dem `AudioDirector`, worauf die Kamera schaut und wie weit sie
+## herausgezoomt ist (0 = ganz nah, 1 = ganz weit).
+##
+## Die Welt meldet sich beim Kern an und nicht umgekehrt – gleiches Muster wie
+## `SaveManager.register_world()` und `AudioCues.register_world()`. Der Direktor
+## kennt weder `CameraRig` noch Zoom-Grenzen; er bekommt zwei Zahlen.
+func _report_audio_focus() -> void:
+	var audio := get_node_or_null(^"/root/AudioManager") as AudioDirector
+	if audio == null:
+		return
+	audio.set_world_listener(global_position, zoom_ratio())
+
+
+## Der Zoom als Anteil seines Bereichs: 0 = ganz herangezoomt, 1 = ganz heraus.
+##
+## Öffentlich und ohne Seiteneffekt, damit die Regel „ab wann verstummen die
+## Einzelstimmen" an einer Zahl hängt, die man auch anzeigen oder prüfen kann.
+func zoom_ratio() -> float:
+	if max_zoom <= min_zoom:
+		return 0.0
+	return clampf((_zoom - min_zoom) / (max_zoom - min_zoom), 0.0, 1.0)
 
 
 func _update_zoom(delta: float) -> void:

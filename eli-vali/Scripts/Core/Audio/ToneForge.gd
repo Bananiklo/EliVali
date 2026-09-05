@@ -49,11 +49,21 @@ class_name ToneForge
 ## kurzen stummen Klang statt `null`. Ein Rezept darf also unvollständig sein –
 ## es soll nie ein Grund für einen Absturz werden.
 
-## Abtastrate aller erzeugten Klänge. Bewusst niedrig: die Klänge sind kurz und
-## weich, 22 kHz spart die Hälfte an Speicher und ist von 44 kHz hier nicht zu
-## unterscheiden. **Ein** Wert für alles, damit Klänge und Musikschichten nie
-## unterschiedliche Formate haben.
+## Abtastrate der **zur Laufzeit** gerechneten Klänge. Bewusst niedrig: die
+## Klänge sind kurz und weich, 22 kHz spart die Hälfte an Speicher und – was auf
+## dem Handy mehr zählt – die Hälfte der Rechenzeit beim Spielstart. **Ein** Wert
+## für alles, damit Klänge und Musikschichten nie unterschiedliche Formate haben.
 const MIX_RATE: int = 22050
+
+## Abtastrate der **abgelegten** Klangdateien (HT-201). `Tools/GenerateAudio.gd`
+## rechnet mit ihr, weil eine Datei einmal entsteht und danach nur noch gelesen
+## wird: dort kostet die höhere Auflösung keine Spielzeit und nimmt den naiven
+## Wellenformen einen Teil ihres Aliasings.
+##
+## Die Rate ist deshalb ein **Parameter** und keine zweite Konstante: jede
+## Rechnung unten nimmt sie entgegen und fällt auf [constant MIX_RATE] zurück.
+## Ohne das gäbe es zwei Sätze Formeln, die auseinanderlaufen können.
+const EXPORT_RATE: int = 44100
 
 ## Spitzenpegel, auf den jedes Ergebnis normiert wird. Die einheitliche Lautheit
 ## ist ein ausdrückliches Ziel des Epics: die Feinabstimmung zwischen den Klängen
@@ -83,7 +93,7 @@ const DEFAULT_SEED: int = 20_251_105
 ## Zielpegel normiert – ohne Schleife. Ein Rezept ohne Schichten liefert einen
 ## stummen, aber gültigen Stream: der `AudioDirector` soll an fehlerhaften Daten
 ## nicht scheitern.
-static func synth(recipe: Dictionary) -> AudioStreamWAV:
+static func synth(recipe: Dictionary, rate: int = MIX_RATE) -> AudioStreamWAV:
 	var seconds: float = _seconds_of(recipe)
 	if seconds > MAX_SFX_SECONDS:
 		push_warning(
@@ -92,10 +102,10 @@ static func synth(recipe: Dictionary) -> AudioStreamWAV:
 		)
 		seconds = MAX_SFX_SECONDS
 
-	var frames: int = frame_count(seconds)
-	var samples: PackedFloat32Array = _render(recipe, frames, 0.0)
+	var frames: int = frame_count(seconds, rate)
+	var samples: PackedFloat32Array = _render(recipe, frames, 0.0, rate)
 	normalize(samples, _peak_of(recipe))
-	return _to_stream(samples, false, frames)
+	return _to_stream(samples, false, frames, rate)
 
 
 ## Erzeugt eine nahtlos schleifende Tonspur (Musikschicht, HT-225).
@@ -106,29 +116,29 @@ static func synth(recipe: Dictionary) -> AudioStreamWAV:
 ## Schleifenstoß wird ein zusätzlich erzeugter Schwanz mit einer
 ## Gleichleistungs-Rampe eingemischt. Ein Stoß ist damit strukturell
 ## ausgeschlossen und nicht bloß unwahrscheinlich.
-static func synth_loop(recipe: Dictionary) -> AudioStreamWAV:
+static func synth_loop(recipe: Dictionary, rate: int = MIX_RATE) -> AudioStreamWAV:
 	var seconds: float = loop_seconds(recipe)
-	var frames: int = frame_count(seconds)
-	var tail: int = mini(frame_count(CROSSFADE_SECONDS), frames)
+	var frames: int = frame_count(seconds, rate)
+	var tail: int = mini(frame_count(CROSSFADE_SECONDS, rate), frames)
 
 	# Die Quantisierung braucht die **tatsächliche** Schleifenlänge in Sekunden,
 	# nicht die gewünschte: gerundet wird auf Rahmen, und ein halber Rahmen
 	# Abweichung reicht für ein hörbares Knacken nach ein paar Durchläufen.
-	var exact_seconds: float = float(frames) / float(MIX_RATE)
-	var samples: PackedFloat32Array = _render(recipe, frames + tail, exact_seconds)
+	var exact_seconds: float = float(frames) / float(rate)
+	var samples: PackedFloat32Array = _render(recipe, frames + tail, exact_seconds, rate)
 	_fold_tail(samples, frames, tail)
 	samples.resize(frames)
 
 	normalize(samples, _peak_of(recipe))
-	return _to_stream(samples, true, frames)
+	return _to_stream(samples, true, frames, rate)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) ---------------
 
-## Rahmenzahl einer Dauer bei [constant MIX_RATE]. Mindestens 1, damit ein
-## versehentliches `seconds = 0` keinen leeren Stream erzeugt.
-static func frame_count(seconds: float) -> int:
-	return maxi(1, int(roundf(maxf(seconds, 0.0) * float(MIX_RATE))))
+## Rahmenzahl einer Dauer bei `rate`. Mindestens 1, damit ein versehentliches
+## `seconds = 0` keinen leeren Stream erzeugt.
+static func frame_count(seconds: float, rate: int = MIX_RATE) -> int:
+	return maxi(1, int(roundf(maxf(seconds, 0.0) * float(rate))))
 
 
 ## Länge einer Schleife aus dem Rezept: entweder ausdrücklich (`seconds`) oder
@@ -174,7 +184,9 @@ static func normalize(samples: PackedFloat32Array, peak: float = TARGET_PEAK) ->
 
 ## Mischt alle Schichten eines Rezepts in einen Puffer von `frames` Rahmen.
 ## `loop_seconds` > 0 schaltet die Frequenz-Quantisierung ein (Schleifenbetrieb).
-static func _render(recipe: Dictionary, frames: int, loop_length: float) -> PackedFloat32Array:
+static func _render(
+	recipe: Dictionary, frames: int, loop_length: float, rate: int = MIX_RATE
+) -> PackedFloat32Array:
 	var samples := PackedFloat32Array()
 	samples.resize(frames)
 
@@ -186,7 +198,7 @@ static func _render(recipe: Dictionary, frames: int, loop_length: float) -> Pack
 		var layer := entry as Dictionary
 		if layer == null:
 			continue
-		_render_layer(layer, samples, frames, loop_length, rng)
+		_render_layer(layer, samples, frames, loop_length, rng, rate)
 
 	return samples
 
@@ -197,17 +209,18 @@ static func _render_layer(
 	samples: PackedFloat32Array,
 	frames: int,
 	loop_length: float,
-	rng: RandomNumberGenerator
+	rng: RandomNumberGenerator,
+	rate: int = MIX_RATE
 ) -> void:
 	var gain: float = float(layer.get("gain", 1.0))
 	if is_zero_approx(gain):
 		return
 
-	var start: int = clampi(frame_count_floor(float(layer.get("delay", 0.0))), 0, frames)
+	var start: int = clampi(frame_count_floor(float(layer.get("delay", 0.0)), rate), 0, frames)
 	var own_seconds: float = float(layer.get("seconds", 0.0))
 	var length: int = frames - start
 	if own_seconds > 0.0:
-		length = mini(length, frame_count(own_seconds))
+		length = mini(length, frame_count(own_seconds, rate))
 	if length <= 0:
 		return
 
@@ -225,15 +238,15 @@ static func _render_layer(
 	if not glide and notes.size() > 1:
 		var note_seconds: float = float(layer.get("note_seconds", 0.0))
 		note_frames = (
-			frame_count(note_seconds) if note_seconds > 0.0
+			frame_count(note_seconds, rate) if note_seconds > 0.0
 			else maxi(1, int(length / notes.size()))
 		)
 
 	# Einpolige Filter: ein Zustand je Richtung, über die ganze Stimme geführt.
 	var lowpass: float = float(layer.get("lowpass", 0.0))
 	var highpass: float = float(layer.get("highpass", 0.0))
-	var lp_coeff: float = _filter_coefficient(lowpass)
-	var hp_coeff: float = _filter_coefficient(highpass)
+	var lp_coeff: float = _filter_coefficient(lowpass, rate)
+	var hp_coeff: float = _filter_coefficient(highpass, rate)
 	var lp_state: float = 0.0
 	var hp_state: float = 0.0
 
@@ -245,7 +258,9 @@ static func _render_layer(
 
 		if glide or notes.size() == 1:
 			freq = _glide_frequency(notes, progress)
-			envelope = _envelope(float(i) / float(length), attack / _to_seconds(length), sustain, curve)
+			envelope = _envelope(
+				float(i) / float(length), attack / _to_seconds(length, rate), sustain, curve
+			)
 		else:
 			var note_index: int = mini(int(i / note_frames), notes.size() - 1)
 			var in_note: int = i - note_index * note_frames
@@ -253,12 +268,12 @@ static func _render_layer(
 			freq = notes[note_index]
 			envelope = _envelope(
 				float(in_note) / float(maxi(note_length, 1)),
-				attack / _to_seconds(note_length),
+				attack / _to_seconds(note_length, rate),
 				sustain,
 				curve
 			)
 
-		phase = fmod(phase + freq / float(MIX_RATE), 1.0)
+		phase = fmod(phase + freq / float(rate), 1.0)
 		var value: float = _wave(wave, phase, rng) * envelope * gain
 
 		if lp_coeff > 0.0:
@@ -332,10 +347,10 @@ static func _notes_of(layer: Dictionary, loop_length: float) -> PackedFloat32Arr
 
 
 ## Beiwerk der Filter: Koeffizient eines einpoligen Tiefpasses. 0 = Filter aus.
-static func _filter_coefficient(cutoff_hz: float) -> float:
+static func _filter_coefficient(cutoff_hz: float, rate: int = MIX_RATE) -> float:
 	if cutoff_hz <= 0.0:
 		return 0.0
-	return clampf(1.0 - exp(-TAU * cutoff_hz / float(MIX_RATE)), 0.0, 1.0)
+	return clampf(1.0 - exp(-TAU * cutoff_hz / float(rate)), 0.0, 1.0)
 
 
 ## Blendet den über die Schleifenlänge hinaus erzeugten Schwanz in den Kopf.
@@ -352,7 +367,9 @@ static func _fold_tail(samples: PackedFloat32Array, frames: int, tail: int) -> v
 ## Puffer -> `AudioStreamWAV` (16 Bit, mono). Die Schleifenmarken werden hier
 ## gesetzt und nirgends sonst, damit „Schleife" und „Rahmenzahl" nicht
 ## auseinanderlaufen können.
-static func _to_stream(samples: PackedFloat32Array, looping: bool, frames: int) -> AudioStreamWAV:
+static func _to_stream(
+	samples: PackedFloat32Array, looping: bool, frames: int, rate: int = MIX_RATE
+) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
 	bytes.resize(frames * 2)
 	for i in frames:
@@ -361,7 +378,7 @@ static func _to_stream(samples: PackedFloat32Array, looping: bool, frames: int) 
 
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = MIX_RATE
+	stream.mix_rate = rate
 	stream.stereo = false
 	stream.data = bytes
 	if looping:
@@ -382,11 +399,11 @@ static func _peak_of(recipe: Dictionary) -> float:
 
 
 ## Rahmen -> Sekunden. Gegenstück zu [method frame_count], für die Hüllkurve.
-static func _to_seconds(frames: int) -> float:
-	return maxf(float(frames) / float(MIX_RATE), 0.0001)
+static func _to_seconds(frames: int, rate: int = MIX_RATE) -> float:
+	return maxf(float(frames) / float(rate), 0.0001)
 
 
 ## Rahmenzahl einer Verzögerung – abgerundet, damit ein Einsatz nie über das
 ## Ende hinausrutscht.
-static func frame_count_floor(seconds: float) -> int:
-	return maxi(0, int(floorf(maxf(seconds, 0.0) * float(MIX_RATE))))
+static func frame_count_floor(seconds: float, rate: int = MIX_RATE) -> int:
+	return maxi(0, int(floorf(maxf(seconds, 0.0) * float(rate))))
