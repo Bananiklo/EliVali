@@ -231,8 +231,12 @@ func refresh() -> void:
 
 # --- Werte -----------------------------------------------------------------
 
+## Alle Zahlen im HUD laufen seit HT-147 über `set_number()` statt `set_value()`:
+## der Chip kennt dadurch den vorherigen Stand und zählt sichtbar dorthin, statt
+## zu springen. Die Schreibweise bleibt hier – jeder Aufruf gibt dem Chip die
+## `UiFormat`-Funktion mit, die aus dem laufenden Zwischenwert Text macht.
 func _on_money_changed(value: float) -> void:
-	_money_chip.set_value(UiFormat.compact_number(value))
+	_money_chip.set_number(value, _compact)
 
 
 func _on_population_changed(_value: int) -> void:
@@ -247,7 +251,13 @@ func _on_housing_capacity_changed(_value: int) -> void:
 ## eigentliche Aussage (Zuzug läuft nur, solange Wohnraum frei ist).
 func _update_population() -> void:
 	var capacity: int = _population.housing_capacity
-	_population_chip.set_value(UiFormat.ratio(_game_state.population, capacity))
+	# Getickt wird der Einwohnerstand; der Wohnraum dahinter steckt in der
+	# Closure und steht sofort. Wächst nur die Kapazität, ändert sich der Text
+	# ohne Tick – das ist kein Zuzug, sondern ein Bau.
+	_population_chip.set_number(
+		float(_game_state.population),
+		func(shown: float) -> String: return UiFormat.ratio(shown, capacity)
+	)
 	if capacity > 0 and _game_state.population >= capacity:
 		_population_chip.set_value_color(UiTokens.COLOR_WARNING)
 	else:
@@ -255,14 +265,16 @@ func _update_population() -> void:
 
 
 func _on_knowledge_changed(value: float) -> void:
-	_knowledge_chip.set_value(UiFormat.compact_number(value))
+	_knowledge_chip.set_number(value, _compact)
 
 
 ## Die Zufriedenheit ist die einzige Zahl mit drei Zuständen: unter der
 ## Stagnationsschwelle steht der Zuzug still (negativ), unter dem Referenzwert
 ## wächst er gebremst (Warnung), darüber ist alles gut.
 func _on_happiness_changed(value: float) -> void:
-	_happiness_chip.set_value("%.0f" % value)
+	_happiness_chip.set_number(
+		value, func(shown: float) -> String: return "%.0f" % shown
+	)
 	if value <= PopulationRegister.HAPPINESS_STAGNATION_THRESHOLD:
 		_happiness_chip.set_value_color(UiTokens.COLOR_NEGATIVE)
 	elif value < PopulationRegister.HAPPINESS_GROWTH_REFERENCE:
@@ -271,6 +283,15 @@ func _on_happiness_changed(value: float) -> void:
 		_happiness_chip.clear_value_color()
 
 
+## Standard-Schreibweise für die getickten Chips. Als benannte Funktion und
+## nicht als Lambda: so entsteht nicht bei jedem Geld-Tick eine neue Closure.
+func _compact(value: float) -> String:
+	return UiFormat.compact_number(value)
+
+
+## Das Staatslevel bleibt bewusst beim String-Eingang: es springt um genau eine
+## Stufe, und ein Tick von 4 auf 5 wäre keine Bewegung, sondern ein Zucken. Den
+## Moment trägt die Zelebrierung (HT-149), nicht die Pille.
 func _on_state_level_changed(value: int) -> void:
 	_level_chip.set_value(str(value))
 
@@ -280,7 +301,10 @@ func _on_state_level_changed(value: int) -> void:
 func _on_state_capacity_changed(_value: int) -> void:
 	var used: int = _game_state.state_capacity_used
 	var maximum: int = _game_state.state_capacity_max
-	_capacity_chip.set_value(UiFormat.ratio(used, maximum))
+	_capacity_chip.set_number(
+		float(used),
+		func(shown: float) -> String: return UiFormat.ratio(shown, maximum)
+	)
 
 	if maximum <= 0 or used >= maximum:
 		_capacity_chip.set_value_color(UiTokens.COLOR_NEGATIVE)

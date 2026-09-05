@@ -43,6 +43,16 @@ const GROWTH_TICK_INTERVAL_SECONDS: float = 1.0
 ## Sekunden pro Minute – die Zuzugsrate ist als Rate "pro Minute" definiert.
 const SECONDS_PER_MINUTE: float = 60.0
 
+## Bevölkerungsstände, die einen Vollbild-Moment wert sind (HT-149). Die Abstände
+## wachsen bewusst mit: im frühen Spiel ist jede Verdopplung ein Ereignis, später
+## wäre sie eine Belästigung. Die Liste ist die **einzige** Stelle, an der über
+## diese Meilensteine entschieden wird – wer sie beim Balancing anders setzen
+## will, ändert hier Zahlen und sonst nichts.
+##
+## Aufsteigend sortiert; `highest_threshold()` verlässt sich darauf nicht,
+## sondern nimmt schlicht die größte erreichte.
+const CELEBRATION_THRESHOLDS: Array[int] = [50, 100, 250, 500, 1000, 2500, 5000, 10000]
+
 ## Grund-Zuzug in Einwohnern pro Minute, solange Wohnraum frei ist. Zentraler
 ## Balancing-Wert und Andockpunkt für die Modifikatoren (Zufriedenheit HT-E9,
 ## Wissen HT-89) – diese greifen über `get_growth_rate_per_minute()` an, nicht
@@ -187,6 +197,11 @@ var _last_growth_rate: float = -1.0
 
 var _growth_timer: Timer
 
+# Höchste Schwelle aus `CELEBRATION_THRESHOLDS`, die schon gefeiert wurde
+# (HT-149). Sie sinkt nie: schrumpft der Staat unter eine Schwelle und wächst
+# wieder darüber, ist das kein neuer Meilenstein, sondern eine Erholung.
+var _celebrated_threshold: int = 0
+
 # Der SkillManager (Autoload-Name "SkillManager") als **einzige** Quelle der
 # aktiven Skill-Modifikatoren (HT-165). Wie im `EconomyLedger` aufgeschoben
 # verbunden: er steht in der Autoload-Reihenfolge hinter diesem Manager.
@@ -195,6 +210,10 @@ var _skills: SkillLedger = null
 
 func _ready() -> void:
 	_population_exact = float(_game_state.population)
+	# Ein geladener Staat mit 5.000 Einwohnern hat seine Schwellen längst
+	# hinter sich – sie beim Start nachzufeiern wäre acht Mal Leuchten für
+	# nichts.
+	_celebrated_threshold = highest_threshold(_game_state.population)
 
 	# Bei jeder Belegung / Freigabe Wohnkapazität und Gebäude-Happiness neu
 	# aus dem Grid ableiten. Ein Gebäude-Upgrade (HT-E16) skaliert die
@@ -334,6 +353,12 @@ func _on_population_changed(_value: int) -> void:
 func _sync_exact_population() -> void:
 	if _game_state.population != floori(_population_exact):
 		_population_exact = float(_game_state.population)
+		# Ein von außen gesetzter Stand bringt seine Schwellen mit, statt sie zu
+		# erreichen (HT-149): den Spielstand zu laden ist kein Meilenstein.
+		# Bewusst eine Zuweisung und kein `maxi()` – der Wert darf auch **sinken**.
+		# Sonst hätte ein neues Spiel nach einem großen Staat keine Meilensteine
+		# mehr, weil die hohe Schwelle aus der vorigen Runde stehen bliebe.
+		_celebrated_threshold = highest_threshold(_game_state.population)
 
 
 ## Meldet die aktuelle effektive Zuzugsrate ans Overlay (HT-E9). Nur echte
@@ -489,6 +514,28 @@ func _clamp_population_to_capacity() -> void:
 ## dort feuert `population_changed` nur bei echter Änderung.
 func _write_population() -> void:
 	_game_state.population = floori(_population_exact)
+	_check_population_milestone()
+
+
+## Feiert eine neu erreichte Bevölkerungsschwelle (HT-149).
+##
+## Bewusst nur hier und nicht in `_on_population_changed`: gefeiert wird
+## **gewachsene** Bevölkerung. Ein geladener Spielstand oder ein Debug-Werkzeug
+## schreibt den Stand von außen, und dafür gibt es keinen Applaus – diesen Fall
+## fängt `_sync_exact_population()` ab.
+##
+## Ein Offline-Zuzug (HT-93), der mehrere Schwellen auf einmal überspringt,
+## erzeugt genau einen Moment: den für die höchste erreichte.
+func _check_population_milestone() -> void:
+	var reached: int = highest_threshold(_game_state.population)
+	if reached <= _celebrated_threshold:
+		return
+	_celebrated_threshold = reached
+
+	var celebration := get_node_or_null("/root/Celebration") as CelebrationLayer
+	if celebration == null:
+		return
+	celebration.celebrate(CelebrationLayer.KIND_POPULATION)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------
@@ -517,6 +564,17 @@ static func sum_population_capacity(buildings: Array, bonus_per_building: int = 
 ## Anteil <= 0 liefert 0.
 static func workforce_from_population(population: int, share: float) -> int:
 	return maxi(0, floori(float(population) * share))
+
+
+## Die höchste bereits erreichte Meilenstein-Schwelle (HT-149), oder 0, solange
+## noch keine erreicht ist. Rein und seiteneffektfrei – die Schwellen-Logik ist
+## damit ohne Szenenbaum prüfbar (`FeedbackTest`).
+static func highest_threshold(population: int) -> int:
+	var best: int = 0
+	for threshold in CELEBRATION_THRESHOLDS:
+		if population >= threshold and threshold > best:
+			best = threshold
+	return best
 
 
 ## Nächster exakter Bevölkerungsstand nach einem Tick: wächst mit

@@ -277,8 +277,16 @@ func _collect_nodes() -> void:
 	_check(_leaderboard_panel != null, "Leaderboard-Panel in der GameUi")
 
 
+## Ein HUD-Chip, mit abgeschlossenem Zahl-Tick.
+##
+## Seit HT-147 zählt ein Chip zu seinem neuen Wert, statt zu springen – im
+## selben Frame steht dort also noch ein Zwischenwert. Geprüft wird hier, was der
+## Spieler am Ende liest, deshalb wird der Tick vorher ans Ziel gebracht.
 func _chip(owner_node: Node, chip_name: String) -> KitStatChip:
-	return owner_node.find_child(chip_name, true, false) as KitStatChip
+	var chip := owner_node.find_child(chip_name, true, false) as KitStatChip
+	if chip != null:
+		chip.settle()
+	return chip
 
 
 ## Das HUD zieht bei jeder Zustandsänderung nach – ohne eigenen Timer, nur über

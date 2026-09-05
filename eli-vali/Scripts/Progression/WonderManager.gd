@@ -237,6 +237,7 @@ func _complete(id: StringName) -> void:
 	wonder_completed.emit(id)
 	if not _restoring and data != null:
 		_show_completion_toast(data)
+		_celebrate_completion()
 
 
 ## Bucht die Modifikatoren eines fertigen Wonders ein. Jeder Eintrag geht durch
@@ -292,6 +293,17 @@ func _show_completion_toast(data: WonderData) -> void:
 	# Dieselbe Aufstiegs-Form wie bei Erfolg und Forschung: ein fertiges Wonder
 	# ist ein Ereignis, keine Randnotiz.
 	toast.show_notice(&"wonder", "%s fertiggestellt" % data.display_name, data.effect_text())
+
+
+## Vollbild-Akzent zum fertigen Großprojekt (HT-149). Gefeiert wird **jede**
+## Fertigstellung, nicht nur die erste: es gibt nur eine Handvoll Großprojekte,
+## jedes kostet viele Minuten Bauzeit, und keines davon ist eine Randnotiz.
+## Fehlt der Autoload, passiert nichts.
+func _celebrate_completion() -> void:
+	var celebration := get_node_or_null("/root/Celebration") as CelebrationLayer
+	if celebration == null:
+		return
+	celebration.celebrate(CelebrationLayer.KIND_WONDER)
 
 
 # --- Spielstand (HT-132) ----------------------------------------------------

@@ -43,6 +43,13 @@ signal placement_status_changed(status: StringName)
 ## soll beim Ziehen nicht spürbar werden.
 signal placement_impact_changed(impact: Dictionary)
 
+## Der eben gesetzte Bau hat durch seine Nachbarschaft tatsächlich etwas
+## verändert (HT-148). `world_position` ist die Mitte der belegten Fläche, damit
+## die UI die Zahl **dort** zeigen kann, wo gebaut wurde. Feuert nur bei einem
+## Beitrag ungleich null und höchstens einmal je Bau; die Formulierung der Zahl
+## ist Sache der UI.
+signal synergy_applied(world_position: Vector3, happiness: float, income: float)
+
 ## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
 signal selection_changed(building: Building)
 
@@ -94,6 +101,14 @@ const PLACEMENT_BUILT: StringName = &"built"
 
 # Höhenversatz der Auswahl-Markierung über dem Boden gegen Z-Fighting.
 const SELECTION_LIFT: float = 0.03
+
+## Ab diesem Betrag gilt ein Nachbarschafts-Beitrag als vorhanden (HT-148).
+## Fließkomma-Reste aus der Synergie-Rechnung sind keine Meldung wert.
+const SYNERGY_EPSILON: float = 0.01
+
+## Höhe über dem Boden, in der die Synergie-Zahl an der Zelle steht. Etwa
+## Gebäudehöhe: darunter läge sie hinter dem gerade gesetzten Bau.
+const SYNERGY_LIFT: float = 1.6
 
 # Die Auswahl-Markierung ist etwas größer als eine Zelle, damit sie als
 # gelber Rand um das ausgewählte Gebäude sichtbar bleibt.
@@ -697,6 +712,12 @@ func confirm_placement() -> bool:
 
 	var cell: Vector2i = _target_cell
 	var size: Vector2i = _placement_data.get_footprint()
+
+	# Die Nachbarschafts-Wirkung **vor** der Belegung ablesen (HT-148): danach
+	# ist die Zelle nicht mehr frei und `get_placement_impact()` liefert nichts
+	# mehr. Gezeigt wird sie erst, wenn der Bau wirklich zustande gekommen ist.
+	var impact: Dictionary = get_placement_impact()
+
 	# Jede Instanz bekommt eine eigene Kopie, damit Pro-Gebäude-Zustände
 	# (Level, Upgrades – HT-E16) nicht die geteilte Katalog-Resource verändern.
 	var building := _spawn_building(_placement_data.duplicate(), cell, size)
@@ -719,9 +740,27 @@ func confirm_placement() -> bool:
 	if _game_state.discover_building(_placement_data.id):
 		_ghost.set_building(_placement_data, true, _placement_data.get_footprint())
 
+	_announce_synergy(cell, size, impact)
+
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
 	return true
+
+
+## Meldet den Nachbarschafts-Beitrag des eben gesetzten Baus, sofern es einen
+## gibt (HT-148). Genau ein Signal je Bau – die UI muss nicht entscheiden, ob
+## sie etwas doppelt zeigt.
+func _announce_synergy(cell: Vector2i, size: Vector2i, impact: Dictionary) -> void:
+	if not bool(impact.get("valid", false)):
+		return
+
+	var happiness: float = float(impact.get("synergy_happiness", 0.0))
+	var income: float = float(impact.get("synergy_income", 0.0))
+	if absf(happiness) < SYNERGY_EPSILON and absf(income) < SYNERGY_EPSILON:
+		return
+
+	var anchor: Vector3 = GridState.area_to_world(cell, size)
+	synergy_applied.emit(anchor + Vector3.UP * SYNERGY_LIFT, happiness, income)
 
 
 # --- Großprojekte (Epic HT-E33) --------------------------------------------

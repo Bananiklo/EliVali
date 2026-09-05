@@ -2649,6 +2649,118 @@ oder das Kreuz schließen.
 
 Kein Balancing-Anspruch – reine Präsentation der HT-86/HT-87-Werte.
 
+### Spiel-Feedback & Moment-Design (Epic HT-E38)
+
+Eine quer liegende Schicht über den vorhandenen Systemen: sie ändert **keine
+einzige Spielregel**, sondern macht sichtbar, was ohnehin schon passiert. Drei
+Stufen, nach Rang geordnet.
+
+#### Zahl-Tick im HUD (HT-147)
+
+Eine Kennzahl, die von 1200 auf 700 springt, liest sich wie ein Fehler; eine,
+die dorthin zählt, liest sich wie die Folge der eigenen Handlung. Der
+`KitStatChip` hat dafür einen zweiten, **zahlenden** Eingang bekommen:
+
+- `set_number(value, formatter)` kennt den Vorgängerwert und interpoliert.
+  `formatter` macht aus dem laufenden Zwischenwert den Text – die Schreibweise
+  bleibt damit beim Aufrufer (`UiFormat`), und auch zusammengesetzte Anzeigen
+  wie „12 / 64" ticken (animiert wird die erste Zahl, die zweite steckt in der
+  Closure). `set_value(text)` bleibt für alles, was keine Zahl ist, und bricht
+  einen laufenden Tick ab.
+- **Gegen Dauerlast** entscheiden zwei benannte Schwellen, ob ein Schritt
+  überhaupt eine Animation wert ist: `TICK_MIN_DELTA` (absolut) **und**
+  `TICK_MIN_RATIO` (Anteil am bisherigen Wert). Der sekündliche Wissens-Tick
+  fällt darunter und wird direkt geschrieben; ein Hausbau fällt darüber.
+- Ab `FLASH_MIN_RATIO` gilt der Sprung als groß: er läuft länger (`ANIM_MED`
+  statt `ANIM_FAST`) und das Wert-Label blitzt kurz in der Richtungsfarbe auf
+  (grün hoch, rot runter). Der Flash läuft über `modulate` des Labels und
+  **nicht** über die Schriftfarbe – `set_value_color()` sagt einen *Zustand* aus
+  (Kapazität fast voll, Zufriedenheit im Stagnationsbereich) und darf davon
+  nicht überschrieben werden.
+- Beide Schwellen-Entscheidungen sind statische, seiteneffektfreie Helfer
+  (`is_tick_worthy`, `is_flash_step`) und ohne Szene prüfbar.
+- `settle()` bringt einen laufenden Tick sofort ans Ziel – für jede Stelle, an
+  der der Wert *jetzt* stimmen muss und niemand zusehen kann, wie er dorthin
+  zählt.
+
+Im HUD (`Hud.gd`) laufen Geld, Bevölkerung, Wissen, Zufriedenheit und
+Staatskapazität über den Zahl-Eingang. Das **Staatslevel bewusst nicht**: es
+springt um genau eine Stufe, ein Tick von 4 auf 5 wäre keine Bewegung, sondern
+ein Zucken – den Moment trägt dort die Zelebrierung (HT-149).
+
+#### Synergie-Floater beim Platzieren (HT-148)
+
+Der Unterschied zur Benachrichtigung ist der **Ort**: ein Toast sagt „irgendwo
+ist etwas passiert", ein Floater sagt „**hier** ist etwas passiert". Wer eine
+Fabrik neben ein Krankenhaus setzt, soll das Minus an der Zelle sehen, auf die
+er gerade getippt hat.
+
+- **`Scenes/UI/FloatingText.tscn`** + **`Scripts/UI/FloatingText.gd`**
+  (`class_name FloatingTextLayer`, Ebene 12 – über HUD und Panels, unter
+  Modals). Hängt als Kind in der `GameUi`. `show_at_world(position, lines)`
+  bekommt fertige Zeilen (`{text, color}`) und stellt sie dar; welche Zahl eine
+  Zeile wert ist, entscheidet der Aufrufer. Die Bildschirmlage wird jeden Frame
+  neu projiziert, damit der Floater bei Kamerafahrt an seiner Zelle bleibt.
+  `MAX_FLOATERS` deckelt den Schnellbau-Fall.
+- Der `BuildController` liest die Nachbarschafts-Wirkung in
+  `confirm_placement()` **vor** der Belegung ab (danach ist die Zelle nicht mehr
+  frei und `get_placement_impact()` liefert nichts mehr) und meldet sie über das
+  Signal `synergy_applied(world_position, happiness, income)` – genau einmal je
+  Bau und nur bei einem Beitrag über `SYNERGY_EPSILON`. Die Regel bleibt damit
+  im Controller, die Formulierung in der UI.
+- Die `GameUi` macht daraus bis zu zwei Zeilen: Zufriedenheit zuerst, weil sie
+  im Puzzle die **Ursache** ist – das Einkommen ist ihre Folge. Jede Zeile trägt
+  ihre eigene Farbe (`COLOR_POSITIVE`/`COLOR_NEGATIVE`), denn eine Fabrik kann
+  die Nachbarn unglücklich machen und trotzdem Geld bringen; genau dieser
+  Zielkonflikt ist die Aussage.
+
+#### Meilenstein-Zelebrierung (HT-149)
+
+**`Scenes/UI/Celebration.tscn`** + **`Scripts/UI/Celebration.gd`**
+(`class_name CelebrationLayer`), als Autoload `Celebration` registriert – jedes
+Fach-System kann einen Meilenstein melden, ohne die UI zu kennen.
+
+Der Rang unterscheidet sie vom Toast: die Karte sagt, **was** passiert ist (Name
+der Stufe, Erfolg, Bonus), die Zelebrierung sagt nur, **dass** etwas Großes
+passiert ist – und zwar bevor man den Text gelesen hat. Deshalb liegt sie auf
+Ebene 90, unter dem Benachrichtigungs-Zentrum (100): die Karte bleibt lesbar.
+
+- Ein Lichtsaum (radialer Verlauf, in der Mitte vollständig durchsichtig – es
+  leuchtet *um* den Staat herum, nicht über ihm) plus ein einmaliger
+  Funkenschwarm vom unteren Rand (`CPUParticles2D`, kein Shader fürs Handy).
+- Alles, was den Rang eines Moments ausmacht – Farbe, Helligkeit, Dauer,
+  Funkenzahl – steht in der Tabelle `KINDS`. Ein neuer Meilenstein braucht dort
+  eine Zeile und sonst nichts. Die Farben kommen aus den `UiTokens` und ordnen
+  jeden Moment sichtbar seiner Säule zu: Staatslevel im Akzent, Großprojekt im
+  Lila des Staats-Astes, Bevölkerung im Türkis des Bevölkerungs-Astes.
+- **Blockiert nichts:** nimmt keine Eingaben an, verbraucht keine Events, das
+  Spiel läuft weiter. Jede Berührung räumt einen laufenden Effekt sofort weg.
+  Bei „reduzierter Bewegung" (HT-153) bleibt nur ein kurzer, schwacher Saum.
+
+Drei Auslöser:
+
+- **Staatslevel** (`ProgressionManager`): einmal je Aufstieg, auch wenn mehrere
+  Stufen auf einen Schlag fallen – gefeiert wird der Aufstieg, nicht jede
+  Zwischenstufe.
+- **Großprojekt fertig** (`WonderManager`): bei **jeder** Fertigstellung, nicht
+  nur der ersten. Es gibt nur eine Handvoll, jedes kostet viele Minuten Bauzeit,
+  keines ist eine Randnotiz. Ein aus dem Spielstand wiederhergestellter Bau
+  feiert nicht (`_restoring`, gleiches Muster wie bei den Erfolgen).
+- **Bevölkerungsschwelle** (`PopulationManager`): die Liste
+  `CELEBRATION_THRESHOLDS` (50, 100, 250, 500, 1000, 2500, 5000, 10000) ist die
+  einzige Stelle, an der darüber entschieden wird. Die Abstände wachsen
+  bewusst mit – im frühen Spiel ist jede Verdopplung ein Ereignis, später wäre
+  sie eine Belästigung.
+
+  Gefeiert wird nur **gewachsene** Bevölkerung: der Auslöser hängt an
+  `_write_population()` (Zuzugs-Tick und Offline-Zuzug), nicht an
+  `population_changed`. Ein von außen gesetzter Stand – Spielstand laden,
+  Debug-Werkzeug – bringt seine Schwellen mit, statt sie zu erreichen, und wird
+  in `_sync_exact_population()` still übernommen. Der Wert darf dabei auch
+  **sinken**, sonst hätte ein neues Spiel nach einem großen Staat keine
+  Meilensteine mehr. Ein Offline-Zuzug über mehrere Schwellen erzeugt genau
+  einen Moment: den für die höchste erreichte.
+
 ## Einstellungen (HT-153)
 
 Der Spielstand beschreibt **den Staat** und wird von „Neues Spiel" gelöscht; die
@@ -3104,6 +3216,19 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   jeder Kit-Szene inkl. Touch-Mindesthöhe
   der Buttons, `KitStatChip.set_value` / `icon_texture` und die Vollzähligkeit
   plus Ladbarkeit des Icon-Satzes.
+- `Tests/FeedbackTest.gd` – Feedback-Schicht (Epic HT-E38 / HT-147–HT-149). Zwei
+  Teile:
+  1. die reinen Schwellen-Entscheidungen: `KitStatChip.is_tick_worthy` und
+     `is_flash_step` (Kleinstschritt und kleiner Anteil ticken nicht, ein
+     Hausbau tickt **und** blitzt, ein Einkommens-Tick tickt ohne zu blitzen,
+     der Flash ist echte Teilmenge des Ticks) sowie
+     `PopulationRegister.highest_threshold` (unter der ersten Schwelle 0,
+     zwischen zwei Schwellen die kleinere, über der letzten die letzte, Liste
+     aufsteigend sortiert).
+  2. die beiden neuen Szenen (`FloatingText.tscn`, `Celebration.tscn`) laden und
+     instanziieren, und die `CelebrationLayer.KINDS`-Tabelle kennt alle drei
+     Meilenstein-Typen mit vollständiger Beschreibung – ein fehlendes Feld fiele
+     sonst erst im laufenden Spiel auf.
 - `Tests/TouchInputTest.gd` – Touch-Steuerung (HT-E21 / HT-81–HT-83): die reinen
   Helfer `CameraRig.pinch_zoom_ratio` und `BuildController.is_tap`; in der echten
   `World.tscn` synthetische `InputEventScreenTouch`/`Drag` durch den Viewport –

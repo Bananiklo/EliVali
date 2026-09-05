@@ -370,6 +370,10 @@ func _recompute_state_level() -> void:
 		state_level_up.emit(lvl, label)
 		_show_level_up_toast(lvl, label)
 
+	# Der Vollbild-Akzent (HT-149) kommt **einmal**, auch wenn mehrere Stufen auf
+	# einen Schlag fallen: gefeiert wird der Aufstieg, nicht jede Zwischenstufe.
+	_celebrate_level_up()
+
 
 ## Zeigt dem Spieler den Aufstieg an. Der Toast hat dafür eine eigene, größere
 ## Darstellung (HT-71) – ein Staatslevel ist ein Ereignis und keine Randnotiz.
@@ -379,6 +383,16 @@ func _show_level_up_toast(level: int, label: String) -> void:
 	if toast == null:
 		return
 	toast.show_level_up(level, label)
+
+
+## Der kurze Vollbild-Akzent zum Aufstieg (HT-149). Er ersetzt die Karte nicht,
+## er kommt davor: das Leuchten sagt „etwas Großes", die Karte sagt „was".
+## Fehlt der Autoload, passiert nichts.
+func _celebrate_level_up() -> void:
+	var celebration := get_node_or_null("/root/Celebration") as CelebrationLayer
+	if celebration == null:
+		return
+	celebration.celebrate(CelebrationLayer.KIND_STATE_LEVEL)
 
 
 # --- Reine Helfer (statisch, seiteneffektfrei – unit-testbar) -----------------

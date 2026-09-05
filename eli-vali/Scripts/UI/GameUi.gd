@@ -35,6 +35,7 @@ class_name GameUi
 @onready var _offline_report: OfflineReportPanel = $OfflineReport
 @onready var _achievement_panel: AchievementPanel = $AchievementPanel
 @onready var _wonder_panel: WonderPanel = $WonderPanel
+@onready var _floating_text: FloatingTextLayer = $FloatingText
 
 var _controller: BuildController
 var _skill_tree: SkillTreeUI
@@ -74,6 +75,7 @@ func _ready() -> void:
 	_controller.placement_impact_changed.connect(_placement_bar.set_impact)
 	_controller.selection_changed.connect(_on_selection_changed)
 	_controller.context_requested.connect(_on_context_requested)
+	_controller.synergy_applied.connect(_on_synergy_applied)
 
 	_placement_bar.confirmed.connect(_on_placement_confirmed)
 	_placement_bar.cancelled.connect(_controller.cancel_placement)
@@ -135,6 +137,38 @@ func _on_selection_changed(building: Building) -> void:
 
 	_building_panel.close()
 	_context_menu.close()
+
+
+# --- Synergie-Rückmeldung an der Zelle (HT-148) ----------------------------
+
+## Der Controller meldet, **dass** die Nachbarschaft etwas beigetragen hat; die
+## Formulierung steht hier. Höchstens zwei Zeilen: Zufriedenheit zuerst, weil
+## sie im Puzzle die Ursache ist – das Einkommen ist ihre Folge.
+##
+## Beide Zeilen tragen ihre eigene Farbe: eine Fabrik neben einem Krankenhaus
+## kann die Nachbarn unglücklich machen und trotzdem Geld bringen, und genau
+## dieser Zielkonflikt ist die Aussage.
+func _on_synergy_applied(world_position: Vector3, happiness: float, income: float) -> void:
+	var lines: Array[Dictionary] = []
+
+	if absf(happiness) >= BuildController.SYNERGY_EPSILON:
+		lines.append({
+			"text": "%s Zufriedenheit" % UiFormat.compact_signed(happiness),
+			"color": _effect_color(happiness),
+		})
+
+	if absf(income) >= BuildController.SYNERGY_EPSILON:
+		lines.append({
+			"text": UiFormat.rate_per_minute(income),
+			"color": _effect_color(income),
+		})
+
+	_floating_text.show_at_world(world_position, lines)
+
+
+## Grün für einen Beitrag, der dem Staat hilft, Rot für einen, der ihm schadet.
+func _effect_color(value: float) -> Color:
+	return UiTokens.COLOR_POSITIVE if value >= 0.0 else UiTokens.COLOR_NEGATIVE
 
 
 # --- Kontextmenü am Finger (HT-83) ----------------------------------------
