@@ -38,6 +38,7 @@ func _process(_delta: float) -> bool:
 	_test_stage_for_level(stages)
 	_test_area_for_level(stages)
 	_test_apply_grows_the_area(grid, stages)
+	_test_every_stage_applies(grid, stages)
 	_test_restore_is_silent(grid, stages)
 	_test_maps_stay_centered(stages)
 
@@ -193,6 +194,47 @@ func _test_apply_grows_the_area(grid: GridState, stages: LandStageLedger) -> voi
 	_check(grid.is_active_cell(Vector2i(margin, margin)), "die neue Ecke ist bebaubar")
 
 	stages.stage_reached.disconnect(handler)
+
+
+## **Jede** Stufe greift bei ihrer Rathaus-Stufe – nicht nur die zweite.
+##
+## `_test_apply_grows_the_area` prüft den ersten Aufstieg gründlich; hier geht es
+## um die Vollständigkeit. Anlass war die Frage „warum wurde die Karte bei
+## Rathaus 10 nicht mehr größer?" – und die lässt sich am Katalog allein nicht
+## beantworten, weil dort jede Stufe für sich richtig aussieht. Geprüft wird
+## darum die ganze Reihe: Stufe setzen, Fläche nachmessen, und zwei
+## gegenüberliegende Ecken der neuen Fläche müssen wirklich bebaubar sein.
+func _test_every_stage_applies(grid: GridState, stages: LandStageLedger) -> void:
+	stages.restore_for_town_hall_level(1)
+
+	for stage in stages.get_all():
+		stages.apply_for_town_hall_level(stage.required_town_hall_level)
+		_check(
+			stages.get_current() == stage,
+			"Rathaus-Stufe %d laesst '%s' gelten (gilt '%s')"
+				% [
+					stage.required_town_hall_level,
+					stage.id,
+					stages.get_current().id if stages.get_current() != null else "-"
+				]
+		)
+		_check(
+			grid.get_active_area_size() == stage.area_size,
+			"'%s' macht das Staatsgebiet %d Felder breit (ist %d)"
+				% [stage.id, stage.area_size, grid.get_active_area_size()]
+		)
+
+		# Beide Ecken, nicht nur eine: eine mittig gesetzte Flaeche faellt sonst
+		# erst auf, wenn sie in die falsche Richtung gewachsen ist.
+		var margin: int = (GridState.GRID_SIZE - stage.area_size) / 2
+		var far: int = GridState.GRID_SIZE - margin - 1
+		_check(
+			grid.is_active_cell(Vector2i(margin, margin))
+				and grid.is_active_cell(Vector2i(far, far)),
+			"und beide gegenueberliegenden Ecken von '%s' sind bebaubar" % stage.id
+		)
+
+	stages.restore_for_town_hall_level(1)
 
 
 ## Ein geladener Spielstand ist kein Ereignis: die Fläche steht, die Meldung
