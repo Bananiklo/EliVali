@@ -12,55 +12,55 @@
 
 [sub_resource type="Resource" id="Resource_4p0it"]
 script = ExtResource("2_x2eas")
-build_cost = 350.0
-income = 30.0
+build_cost = 320.0
+income = 55.0
 jobs = 14
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 12
 model_scene = ExtResource("2_model")
 
 [sub_resource type="Resource" id="Resource_ba14d"]
 script = ExtResource("2_x2eas")
 upgrade_cost = 480.0
-income = 45.0
+income = 83.0
 jobs = 21
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 18
 model_scene = ExtResource("4_lvl2")
 
 [sub_resource type="Resource" id="Resource_ln7jd"]
 script = ExtResource("2_x2eas")
 upgrade_cost = 768.0
-income = 60.0
+income = 110.0
 jobs = 28
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 24
 model_scene = ExtResource("5_lvl3")
 
 [sub_resource type="Resource" id="Resource_fac4"]
 script = ExtResource("2_x2eas")
 upgrade_cost = 1080.0
-income = 75.0
+income = 138.0
 jobs = 35
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 30
 model_scene = ExtResource("6_lvl4")
 
 [sub_resource type="Resource" id="Resource_fac5"]
 script = ExtResource("2_x2eas")
 upgrade_cost = 1510.0
-income = 90.0
+income = 165.0
 jobs = 42
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 36
 model_scene = ExtResource("7_lvl5")
 
 [sub_resource type="Resource" id="Resource_fac6"]
 script = ExtResource("2_x2eas")
 upgrade_cost = 2120.0
-income = 105.0
+income = 193.0
 jobs = 49
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 42
 model_scene = ExtResource("8_lvl6")
 
@@ -70,13 +70,13 @@ id = &"factory"
 display_name = "Fabrik"
 sound_id = &"factory"
 sort_order = 3
-cost = 350.0
+cost = 320.0
 max_level = 6
 levels = Array[ExtResource("2_x2eas")]([SubResource("Resource_4p0it"), SubResource("Resource_ba14d"), SubResource("Resource_ln7jd"), SubResource("Resource_fac4"), SubResource("Resource_fac5"), SubResource("Resource_fac6")])
 upgrade_cost = 480.0
-income = 30.0
+income = 55.0
 jobs = 14
-happiness = -4.0
+happiness = -6.0
 state_capacity_cost = 12
 state_capacity_per_level = PackedInt32Array()
 unlock_level = 2

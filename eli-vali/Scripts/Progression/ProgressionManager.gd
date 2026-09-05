@@ -305,6 +305,14 @@ func has_capacity_for(additional_cost: int) -> bool:
 	)
 
 
+## Wie viel Staatskapazität gerade frei ist. Beantwortet die Anschlussfrage zu
+## `has_capacity_for()`: nicht nur „passt es nicht?", sondern „wie viel fehlt?"
+## – die Zahl, die der Hinweis an der Zelle nennt (HT-186). Nie negativ; ein
+## Überhang (etwa nach einem Rathaus-Abriss) heißt schlicht „nichts frei".
+func free_capacity() -> int:
+	return maxi(_game_state.state_capacity_max - _game_state.state_capacity_used, 0)
+
+
 # --- Staatslevel (HT-E15) -------------------------------------------------
 
 ## Lädt alle `LevelData` aus `Data/Levels/` und sortiert sie aufsteigend nach

@@ -12,7 +12,7 @@
 
 [sub_resource type="Resource" id="Resource_8h040"]
 script = ExtResource("2_83ah8")
-build_cost = 100.0
+build_cost = 80.0
 population_capacity = 8
 happiness = 1.0
 state_capacity_cost = 3
@@ -20,7 +20,7 @@ model_scene = ExtResource("2_lvl1")
 
 [sub_resource type="Resource" id="Resource_i05q0"]
 script = ExtResource("2_83ah8")
-upgrade_cost = 200.0
+upgrade_cost = 120.0
 population_capacity = 12
 happiness = 1.0
 state_capacity_cost = 5
@@ -64,10 +64,10 @@ id = &"house"
 display_name = "Haus"
 sound_id = &"house"
 sort_order = 1
-cost = 100.0
+cost = 80.0
 max_level = 6
 levels = Array[ExtResource("2_83ah8")]([SubResource("Resource_8h040"), SubResource("Resource_i05q0"), SubResource("Resource_5uh1j"), SubResource("Resource_hgf88"), SubResource("Resource_fkewg"), SubResource("Resource_a1rf0")])
-upgrade_cost = 150.0
+upgrade_cost = 120.0
 population_capacity = 8
 happiness = 1.0
 state_capacity_cost = 3

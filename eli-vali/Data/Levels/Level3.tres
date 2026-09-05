@@ -7,7 +7,7 @@ script = ExtResource("1_level")
 level = 3
 display_name = "Wachsende Stadt"
 min_population = 70
-min_money = 1200.0
+min_money = 0.0
 min_knowledge = 40.0
 required_buildings = {
 &"house": 6,

@@ -1,6 +1,7 @@
-[gd_resource type="Resource" script_class="LandStageData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="LandStageData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Scripts/World/LandStageData.gd" id="1_stage"]
+[ext_resource type="PackedScene" uid="uid://bhbd8003587ji" path="res://Scenes/World/citybuildkarte2.glb" id="2_map"]
 
 [resource]
 script = ExtResource("1_stage")
@@ -8,3 +9,4 @@ id = &"stage_expanded"
 display_name = "Erweitertes Staatsgebiet"
 required_town_hall_level = 5
 area_size = 16
+map_scene = ExtResource("2_map")

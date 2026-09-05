@@ -20,7 +20,7 @@ model_scene = ExtResource("3_lvl1")
 
 [sub_resource type="Resource" id="Resource_7bqfn"]
 script = ExtResource("2_ywbkv")
-upgrade_cost = 420.0
+upgrade_cost = 450.0
 jobs = 6
 happiness = 10.0
 state_capacity_cost = 12
@@ -67,7 +67,7 @@ sort_order = 4
 cost = 300.0
 max_level = 6
 levels = Array[ExtResource("2_ywbkv")]([SubResource("Resource_usy31"), SubResource("Resource_7bqfn"), SubResource("Resource_oxlk6"), SubResource("Resource_hos4"), SubResource("Resource_hos5"), SubResource("Resource_hos6")])
-upgrade_cost = 420.0
+upgrade_cost = 450.0
 jobs = 4
 happiness = 10.0
 state_capacity_cost = 8

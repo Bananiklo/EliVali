@@ -25,6 +25,11 @@ class_name GameUi
 ## Der `BuildController` in der Welt (Regeln fürs Bauen, Ausbauen, Abreißen).
 @export var build_controller_path: NodePath
 
+## Fach der Text-Schicht, in dem der Grund für einen abgeprallten Bau-Versuch
+## steht (HT-186). Ein eigenes Fach, damit ein neuer Hinweis den vorigen ablöst
+## statt sich danebenzustellen – die Synergie-Zahlen daneben bleiben unberührt.
+const REJECT_SLOT: StringName = &"placement_reject"
+
 @onready var _hud: GameHud = $Hud
 @onready var _build_catalog: BuildCatalogUI = $BuildCatalog
 @onready var _placement_bar: PlacementBar = $PlacementBar
@@ -89,6 +94,7 @@ func _ready() -> void:
 	_controller.selection_changed.connect(_on_selection_changed)
 	_controller.context_requested.connect(_on_context_requested)
 	_controller.synergy_applied.connect(_on_synergy_applied)
+	_controller.placement_rejected.connect(_on_placement_rejected)
 
 	_placement_bar.confirmed.connect(_on_placement_confirmed)
 	_placement_bar.cancelled.connect(_controller.cancel_placement)
@@ -207,6 +213,69 @@ func _on_synergy_applied(world_position: Vector3, happiness: float, income: floa
 ## Grün für einen Beitrag, der dem Staat hilft, Rot für einen, der ihm schadet.
 func _effect_color(value: float) -> Color:
 	return UiTokens.COLOR_POSITIVE if value >= 0.0 else UiTokens.COLOR_NEGATIVE
+
+
+# --- Grund an der Zelle (HT-186) --------------------------------------------
+
+## Der Bau-Versuch auf einer Zelle ist abgeprallt. Der `BuildController` sagt
+## **warum** und **wie viel fehlt**, die Formulierung steht hier – dieselbe
+## Arbeitsteilung wie bei der Synergie-Zahl darüber.
+##
+## Der Hinweis geht in ein eigenes Fach der Text-Schicht: von dieser Sorte steht
+## immer nur einer im Bild, egal wie oft der Finger tippt.
+func _on_placement_rejected(
+	world_position: Vector3, status: StringName, detail: Dictionary
+) -> void:
+	var lines: Array[Dictionary] = []
+	lines.append({
+		"text": rejection_text(status, detail),
+		# Dieselbe Farbe wie die Vorschau auf der Zelle (HT-151) und die
+		# Platzier-Leiste (HT-65): drei Stellen, eine Aussage.
+		"color": PlacementGhost.color_for_status(status),
+	})
+	_floating_text.show_at_world(world_position, lines, REJECT_SLOT)
+
+
+## Der Grund in Worten. Statisch und seiteneffektfrei, damit die Formulierung
+## ohne Szenenbaum prüfbar bleibt (gleiches Muster wie
+## `PlacementBar.synergy_text`).
+##
+## Wo eine Zahl fehlt, bleibt der Satz allgemein statt falsch: `detail` trägt
+## einen Schlüssel nur, wenn er zum Grund etwas beiträgt.
+static func rejection_text(status: StringName, detail: Dictionary) -> String:
+	match status:
+		BuildController.PLACEMENT_OCCUPIED:
+			# Der Name dessen, was im Weg steht, statt eines allgemeinen „belegt":
+			# zusammen mit dem kurzen Aufleuchten des Gebäudes ist das die
+			# vollständige Antwort auf „warum geht das nicht?".
+			var blocker: String = String(detail.get("blocker", ""))
+			if blocker.is_empty():
+				return "Dieses Feld ist belegt"
+			return "Belegt: %s" % blocker
+		BuildController.PLACEMENT_LOCKED_LAND:
+			# Kein „geht nicht", sondern der Weg dorthin (HT-114): das Feld ist
+			# frei, es gehört nur noch nicht zum Staat.
+			return "Hier endet der Staat – Rathaus ausbauen"
+		BuildController.PLACEMENT_LOCKED:
+			var unlock_text: String = String(detail.get("unlock_text", ""))
+			if not unlock_text.is_empty():
+				return "Noch gesperrt: %s" % unlock_text
+			return "Erst ab Staatslevel %d" % int(detail.get("level", 0))
+		BuildController.PLACEMENT_BUILT:
+			var built: String = String(detail.get("building", ""))
+			if built.is_empty():
+				return "Gibt es nur einmal"
+			return "%s steht schon" % built
+		BuildController.PLACEMENT_NO_MONEY:
+			return "Es fehlen %s Geld" % UiFormat.compact_number(
+				float(detail.get("missing", 0.0))
+			)
+		BuildController.PLACEMENT_NO_CAPACITY:
+			return "Es fehlen %d Staatskapazität" % int(detail.get("missing", 0))
+		BuildController.PLACEMENT_NO_BUILDER:
+			return "Alle %d Bauarbeiter sind beschäftigt" % int(detail.get("builders", 0))
+		_:
+			return "Freies Feld antippen"
 
 
 # --- Kontextmenü am Finger (HT-83) ----------------------------------------

@@ -173,10 +173,47 @@ func _test_tick_earnings() -> void:
 
 ## Steuereinnahmen = population * tax_rate, skalieren mit beiden Größen (HT-E8).
 func _test_tax_income() -> void:
-	_check(is_equal_approx(EconomyLedger.tax_income(100, 0.10), 10.0), "100 Einw. * 10 % -> 10")
-	_check(is_equal_approx(EconomyLedger.tax_income(80, 0.25), 20.0), "80 Einw. * 25 % -> 20")
+	var out: float = EconomyLedger.CITIZEN_OUTPUT
+	_check(
+		is_equal_approx(EconomyLedger.tax_income(100, 0.10), 10.0 * out),
+		"100 Einw. * 10 %% der Wirtschaftsleistung -> %.0f" % (10.0 * out)
+	)
+	_check(
+		is_equal_approx(EconomyLedger.tax_income(80, 0.25), 20.0 * out),
+		"80 Einw. * 25 %% -> %.0f" % (20.0 * out)
+	)
 	_check(is_equal_approx(EconomyLedger.tax_income(0, 0.25), 0.0), "0 Einw. -> 0")
 	_check(is_equal_approx(EconomyLedger.tax_income(50, 0.0), 0.0), "Steuersatz 0 -> 0")
+
+	# Beschäftigung (HT-188): ohne Arbeit kein Einkommen, also auch keine Steuer.
+	_check(
+		is_equal_approx(EconomyLedger.tax_income(100, 0.10, 0.5), 5.0 * out),
+		"halbe Beschaeftigung -> halbe Steuer"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.tax_income(100, 0.10, 0.0), 0.0),
+		"ohne Beschaeftigung keine Steuer"
+	)
+
+	# Die Beschäftigungsquote ist das Gegenstück zum Job-Deckungsgrad: beide sind
+	# genau dann 1.0, wenn Stellen und Arbeitskräfte sich decken.
+	_check(
+		is_equal_approx(EconomyLedger.employment_ratio(0, 10), 0.0),
+		"ohne Arbeitskraefte arbeitet niemand"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.employment_ratio(20, 10), 0.5),
+		"halb so viele Stellen wie Arbeitskraefte -> 0.5"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.employment_ratio(10, 40), 1.0),
+		"mehr Stellen als Arbeitskraefte -> Vollbeschaeftigung"
+	)
+	_check(
+		is_equal_approx(EconomyLedger.employment_ratio(30, 30), 1.0)
+		and is_equal_approx(EconomyLedger.job_coverage_ratio(30, 30), 1.0),
+		"bei gleich vielen Stellen und Arbeitskraeften sind beide Kurven auf 1.0"
+	)
 
 
 ## Der Steuersatz springt stufenweise durch TAX_RATE_STEPS und bleibt an den

@@ -71,6 +71,19 @@ signal building_demolished(data: BuildingData, cell: Vector2i)
 ## Verbinden noch gar nicht gibt.
 signal construction_finished(was_upgrade: bool, building: Building)
 
+## Ein Bau-Versuch auf einer **konkreten Zelle** ist abgeprallt (HT-186).
+##
+## Der Unterschied zu `action_blocked` ist der Ort: `action_blocked` sagt „das
+## ging nicht" und trägt den Klang, dieses Signal sagt zusätzlich **wo** und
+## **wie viel fehlt**. Die `GameUi` setzt daraus den Hinweis an der Zelle –
+## dorthin schaut der Spieler in diesem Moment, nicht an den unteren
+## Bildschirmrand.
+##
+## `detail` trägt nur Zahlen und Namen, keine Sätze: welche Formulierung ein
+## Grund bekommt, entscheidet weiter die UI. Der Aufbau steht in
+## `rejection_detail()`.
+signal placement_rejected(world_position: Vector3, status: StringName, detail: Dictionary)
+
 ## Eine Aktion des Spielers hat nicht stattgefunden (HT-224). `reason` ist einer
 ## der `PLACEMENT_*`- oder `BLOCKED_*`-Schlüssel.
 ##
@@ -169,9 +182,21 @@ const SELECTION_LIFT: float = 0.03
 ## Fließkomma-Reste aus der Synergie-Rechnung sind keine Meldung wert.
 const SYNERGY_EPSILON: float = 0.01
 
-## Höhe über dem Boden, in der die Synergie-Zahl an der Zelle steht. Etwa
-## Gebäudehöhe: darunter läge sie hinter dem gerade gesetzten Bau.
-const SYNERGY_LIFT: float = 1.6
+## Höhe über dem Boden, in der Text an einer Zelle steht – die Synergie-Zahl
+## nach einem Bau (HT-148) und der Grund nach einem Fehlversuch (HT-186). Etwa
+## Gebäudehöhe: darunter läge er hinter dem Bau, um den es geht, und über der
+## Zelle statt auf ihr verdeckt er sie nicht.
+##
+## Eine Höhe für beides, weil beides dieselbe Sorte Aussage ist: „hier, an dieser
+## Zelle". Zwei Höhen sähen aus wie zwei Systeme.
+const WORLD_TEXT_LIFT: float = 1.6
+
+## So lange gilt ein abgeprallter Bau-Versuch auf **derselben** Zelle mit
+## **demselben** Grund als schon beantwortet (HT-186). Ohne diese Sperre ließe
+## jeder Tipp eines ungeduldigen Fingers den Hinweis neu anlaufen. Die Frist
+## liegt unter seiner Standzeit – ein Versuch nach dem Verblassen wird also
+## wieder beantwortet.
+const REJECT_REPEAT_SECONDS: float = 0.8
 
 # Die Auswahl-Markierung ist etwas größer als eine Zelle, damit sie als
 # gelber Rand um das ausgewählte Gebäude sichtbar bleibt.
@@ -204,6 +229,12 @@ var _target_cell: Vector2i = GridState.INVALID_CELL
 # Zuletzt gemeldeter Platzier-Zustand, damit das Signal nur bei echten
 # Änderungen feuert.
 var _last_status: StringName = PLACEMENT_NO_TARGET
+
+# Der zuletzt beantwortete Fehlversuch (HT-186): Zelle, Grund und Zeitpunkt in
+# Ticks. Zusammen die Sperre gegen die Hinweis-Kaskade (`REJECT_REPEAT_SECONDS`).
+var _last_reject_cell: Vector2i = GridState.INVALID_CELL
+var _last_reject_status: StringName = &""
+var _last_reject_msec: int = 0
 
 var _selection_marker: MeshInstance3D
 
@@ -697,8 +728,14 @@ func _on_primary_click(screen_position: Vector2) -> void:
 		# ungültige bleibt folgenlos – die Vorschau steht rot da und die
 		# Platzier-Leiste sagt, was fehlt. Ein Fehlkauf durch einen
 		# danebengegangenen Tipp bleibt damit unmöglich.
-		if should_build_immediately(_quick_build, get_placement_status()):
+		var status: StringName = get_placement_status()
+		if should_build_immediately(_quick_build, status):
 			confirm_placement()
+		elif status != PLACEMENT_OK:
+			# Der Tipp auf eine gesperrte Zelle ist ein Bau-Versuch, auch ohne
+			# Bestätigen-Schritt (HT-186): er bekommt seinen Grund dort, wo der
+			# Finger gerade war, statt still zu bleiben.
+			_reject_at_cell(_hover_cell, status)
 		return
 
 	if _grid.is_free(_hover_cell):
@@ -891,7 +928,7 @@ func _announce_synergy(cell: Vector2i, size: Vector2i, impact: Dictionary) -> vo
 		return
 
 	var anchor: Vector3 = GridState.area_to_world(cell, size)
-	synergy_applied.emit(anchor + Vector3.UP * SYNERGY_LIFT, happiness, income)
+	synergy_applied.emit(anchor + Vector3.UP * WORLD_TEXT_LIFT, happiness, income)
 
 
 # --- Bauzeit & Bauarbeiter (Epic HT-E33) ------------------------------------
@@ -1071,46 +1108,124 @@ func _on_placement_condition_changed(_value: Variant) -> void:
 		_update_placement_status()
 
 
-## Toast für den Fall, dass der Spieler trotz gesperrtem Button baut (Tastatur,
-## Doppeltipp im selben Frame). Der Regelfall ist der Hinweis in der
-## Platzier-Leiste – der Toast ist die Rückfallebene.
+## Antwort auf einen Bau-Versuch, der nicht durchgeht (Bestätigen-Button,
+## Tastatur, Doppeltipp im selben Frame).
+##
+## Seit HT-186 steht der Grund **an der Zelle**, sobald es eine gibt: dorthin
+## schaut der Spieler. Der Toast ist der Fall ohne Zelle geblieben – „zuerst ein
+## freies Feld antippen" hat keinen Ort, an dem es stehen könnte. Genau eine der
+## beiden Antworten kommt; zwei Formulierungen desselben Neins wären eine zu viel.
 ##
 ## Die Meldung nach außen (`action_blocked`) steht **vor** den Rückgaben: sie
-## gilt auch dann, wenn es gerade keinen Toast gibt. Ein Fehlversuch ohne
+## gilt auch dann, wenn es gerade keinen Text gibt. Ein Fehlversuch ohne
 ## sichtbaren Text soll trotzdem hörbar sein.
 func _notify_placement_blocked(status: StringName) -> void:
 	action_blocked.emit(status)
-	if _toast == null or _placement_data == null:
+	if _placement_data == null:
 		return
-	var name_text: String = _placement_data.display_name
+
+	var cell: Vector2i = _target_cell if GridState.is_valid_cell(_target_cell) else _hover_cell
+	if GridState.is_valid_cell(cell) and status != PLACEMENT_NO_TARGET:
+		# Über dieselbe Sperre wie ein Tipp: zweimal „Bauen" in derselben Sekunde
+		# ist derselbe Wunsch und bekommt eine Antwort, nicht zwei.
+		_reject_at_cell(cell, status)
+		return
+
+	# Ohne Zelle bleibt genau ein Grund übrig: es ist noch keine gewählt. Alle
+	# anderen `PLACEMENT_*` setzen eine gültige Zelle voraus – `get_status_for_cell`
+	# beantwortet eine ungültige immer mit `PLACEMENT_NO_TARGET`.
+	if _toast != null:
+		_toast.show_message("Zuerst ein freies Feld antippen")
+
+
+# --- Grund an der Zelle (HT-186) --------------------------------------------
+# Der Grund steht seit HT-151 als Farbe auf der Vorschau und seit HT-65 als Satz
+# in der Platzier-Leiste. Beides bleibt – aber die Leiste steht unten links, und
+# der Blick des Spielers ist in diesem Moment in der Bildmitte, auf der Zelle,
+# die er gerade angetippt hat. Dort steht ab jetzt auch der Klartext.
+
+## Beantwortet einen Fehlversuch auf `cell`, sofern er nicht gerade schon
+## beantwortet wurde (`REJECT_REPEAT_SECONDS`). Anders als
+## `_notify_placement_blocked` meldet das **kein** `action_blocked`: der Tipp auf
+## eine gesperrte Zelle ist ein Wunsch, keine abgewiesene Aktion – er hat den
+## Bau nie ausgelöst, und ein Fehlklang bei jedem Suchen wäre eine Strafe fürs
+## Ausprobieren.
+func _reject_at_cell(cell: Vector2i, status: StringName) -> void:
+	var now: int = Time.get_ticks_msec()
+	if (
+		cell == _last_reject_cell
+		and status == _last_reject_status
+		and now < _last_reject_msec + int(REJECT_REPEAT_SECONDS * 1000.0)
+	):
+		return
+	_emit_rejection(cell, status)
+
+
+## Schickt den Grund an die UI und lässt das Gebäude, das im Weg steht, kurz
+## aufleuchten. Merkt sich den Versuch für die Wiederholungs-Sperre.
+func _emit_rejection(cell: Vector2i, status: StringName) -> void:
+	_last_reject_cell = cell
+	_last_reject_status = status
+	_last_reject_msec = Time.get_ticks_msec()
+
+	if status == PLACEMENT_OCCUPIED:
+		var blocker := _blocking_building(cell)
+		if blocker != null:
+			blocker.flash_blocked()
+
+	var size: Vector2i = _placement_data.get_footprint() if _placement_data != null else Vector2i.ONE
+	var anchor: Vector3 = GridState.area_to_world(cell, size) + Vector3.UP * WORLD_TEXT_LIFT
+	placement_rejected.emit(anchor, status, rejection_detail(cell, status))
+
+
+## Das Gebäude, das dem Bau auf `cell` im Weg steht. Gesucht wird über den ganzen
+## Grundriss (HT-156): bei einem 2×2 kann die Ecke frei sein und trotzdem ein
+## Nachbarfeld belegt – gemeint ist dann das Gebäude auf diesem Nachbarfeld.
+func _blocking_building(cell: Vector2i) -> Building:
+	var size: Vector2i = _placement_data.get_footprint() if _placement_data != null else Vector2i.ONE
+	for area_cell in GridState.cells_in_area(cell, size):
+		var building := _grid.get_building(area_cell) as Building
+		if building != null:
+			return building
+	return null
+
+
+## Die Zahlen und Namen hinter einem Fehlversuch – alles, was die UI braucht, um
+## einen Satz daraus zu machen, und nichts davon ein Satz.
+##
+## Öffentlich und ohne Seiteneffekte, damit sich die Zuordnung ohne Szenenbaum
+## prüfen lässt; die Schlüssel fehlen, wo sie zum Grund nichts beitragen – die UI
+## fragt sie mit Vorgabewert ab.
+func rejection_detail(cell: Vector2i, status: StringName) -> Dictionary:
+	var detail: Dictionary = {}
+	if _placement_data == null:
+		return detail
+
 	match status:
+		PLACEMENT_BUILT:
+			detail["building"] = _placement_data.display_name
 		PLACEMENT_OCCUPIED:
-			_toast.show_message("Dieses Feld ist schon belegt")
-		PLACEMENT_LOCKED_LAND:
-			_toast.show_message("Hier endet der Staat – ein größeres Rathaus schafft Platz")
+			var blocker := _blocking_building(cell)
+			if blocker != null and blocker.data != null:
+				detail["blocker"] = blocker.data.display_name
 		PLACEMENT_LOCKED:
-			_toast.show_message(
-				"%s braucht Staatslevel %d"
-					% [name_text, BuildingCosts.unlock_level(_placement_data)]
-			)
+			var wonder := _placement_data as WonderData
+			if wonder != null:
+				detail["unlock_text"] = wonder.unlock_text()
+			else:
+				detail["level"] = BuildingCosts.unlock_level(_placement_data)
 		PLACEMENT_NO_MONEY:
-			_toast.show_message(
-				"Nicht genug Geld für %s (%.0f)"
-					% [name_text, BuildingCosts.build_cost(_placement_data)]
+			detail["missing"] = maxf(
+				BuildingCosts.build_cost(_placement_data) - _game_state.money, 0.0
 			)
 		PLACEMENT_NO_CAPACITY:
-			_toast.show_message(
-				"Nicht genug Staatskapazität für %s (%d)"
-				% [name_text, BuildingCosts.capacity_cost(_placement_data)]
+			detail["missing"] = maxi(
+				BuildingCosts.capacity_cost(_placement_data) - _progression.free_capacity(), 0
 			)
-		PLACEMENT_BUILT:
-			_toast.show_message("%s gibt es nur einmal" % name_text)
 		PLACEMENT_NO_BUILDER:
-			_toast.show_message(
-				"Alle %d Bauarbeiter sind beschäftigt" % BuildTimes.BUILDER_COUNT
-			)
-		_:
-			_toast.show_message("Zuerst ein freies Feld antippen")
+			detail["builders"] = BuildTimes.BUILDER_COUNT
+
+	return detail
 
 
 # --- Auswahl --------------------------------------------------------------

@@ -52,6 +52,22 @@ const UNSTAFFED_PRODUCTIVITY: float = 0.15
 ## härter durchschlagen, < 1.0 milder.
 const PRODUCTIVITY_EXPONENT: float = 1.0
 
+# --- Steuereinnahmen (HT-E8, neu gefasst in HT-188) -------------------------
+# Vorher waren die Steuern `Einwohner × Steuersatz` – bei 10 % also 0,1 Geld je
+# Einwohner und Minute. Neben einem Büro, das 24 pro Minute abwirft, war das
+# keine zweite Einnahmequelle, sondern ein Rundungsfehler: die Bevölkerung, laut
+# Game-DNA **der** Motor der Wirtschaft, verdiente praktisch nichts.
+#
+# Das Modell dahinter ist jetzt ausgesprochen: ein Einwohner **mit Arbeit**
+# erwirtschaftet `CITIZEN_OUTPUT` pro Minute, und der Steuersatz ist der Anteil,
+# den sich der Staat davon nimmt. Damit hängt die Steuerkraft an zwei Dingen,
+# die der Spieler baut – Wohnraum **und** Arbeitsplätze – statt nur an einem.
+
+## Wirtschaftsleistung eines beschäftigten Einwohners pro Minute. Bei den
+## voreingestellten 10 % Steuer bleiben davon 3 pro Einwohner und Minute im
+## Staatshaushalt. Zentraler Balancing-Wert der frühen Minuten (HT-188).
+const CITIZEN_OUTPUT: float = 30.0
+
 # --- Synergie-Produktivität (HT-91) -----------------------------------------
 # Die Nachbarschaft entscheidet mit, wie produktiv ein Staat ist: Regeln aus
 # `Data/Synergies/` mit `effect = &"productivity"` liefern je benachbartem Paar
@@ -273,8 +289,10 @@ func _on_building_changed(_cell: Vector2i) -> void:
 
 func _on_workforce_changed(_value: int) -> void:
 	# Mehr / weniger Arbeitskräfte verschieben nur den Deckungsgrad, nicht den
-	# Jobbedarf (HT-E10).
+	# Jobbedarf (HT-E10) – seit HT-188 aber auch die Beschäftigungsquote und
+	# damit die Steuerkraft.
 	_recompute_coverage()
+	_recompute_tax_income()
 
 
 func _on_population_changed(_value: int) -> void:
@@ -318,6 +336,8 @@ func _recompute_jobs_and_coverage() -> void:
 		jobs_total = total
 		jobs_total_changed.emit(jobs_total)
 	_recompute_coverage()
+	# Neue Stellen heben die Beschäftigungsquote und damit die Steuern (HT-188).
+	_recompute_tax_income()
 
 
 ## Leitet `job_coverage` aus `jobs_total` und den Arbeitskräften ab und zieht
@@ -352,9 +372,16 @@ func _recompute_income() -> void:
 	income_per_minute_changed.emit(income_per_minute)
 
 
-## Leitet `tax_income_per_minute` frisch aus Bevölkerung und Steuersatz ab.
+## Leitet `tax_income_per_minute` frisch aus Bevölkerung, Steuersatz und
+## Beschäftigung ab (HT-188). Die Beschäftigung kommt aus denselben zwei Zahlen
+## wie der Job-Deckungsgrad, damit beide Seiten derselben Waage dieselbe Quelle
+## haben.
 func _recompute_tax_income() -> void:
-	var total: float = tax_income(_game_state.population, _game_state.tax_rate)
+	var total: float = tax_income(
+		_game_state.population,
+		_game_state.tax_rate,
+		employment_ratio(_population.workforce, jobs_total)
+	)
 	if is_equal_approx(total, tax_income_per_minute):
 		return
 	tax_income_per_minute = total
@@ -520,10 +547,33 @@ static func tick_earnings(income_per_minute_rate: float, interval_seconds: float
 	return income_per_minute_rate * (interval_seconds / SECONDS_PER_MINUTE)
 
 
-## Steuereinnahmen pro Minute: `population × tax_rate` (HT-E8). Skaliert linear
-## mit beiden Größen; `tax_rate` ist der Anteil (0.10 = 10 %).
-static func tax_income(population: int, tax_rate: float) -> float:
-	return float(population) * tax_rate
+## Steuereinnahmen pro Minute (HT-E8, Formel aus HT-188): die
+## Wirtschaftsleistung der **beschäftigten** Einwohner, mal Steuersatz.
+##
+## `employment` ist der Anteil der Arbeitskräfte mit Arbeit (siehe
+## `employment_ratio`); 1.0 heißt Vollbeschäftigung. Der Vorgabewert hält die
+## Funktion für sich allein prüfbar.
+static func tax_income(population: int, tax_rate: float, employment: float = 1.0) -> float:
+	return float(population) * tax_rate * CITIZEN_OUTPUT * clampf(employment, 0.0, 1.0)
+
+
+## Anteil der Arbeitskräfte, die Arbeit finden: `jobs / workforce`, geklemmt auf
+## 0.0–1.0. Das **Gegenstück** zu `job_coverage_ratio` (dort: Anteil der Stellen,
+## die besetzt werden können) – und der Grund, warum ein Staat beides braucht:
+##
+##  - Nur Häuser: viele Arbeitskräfte, kaum Stellen → niedrige Beschäftigung →
+##    kaum Steuern.
+##  - Nur Betriebe: viele Stellen, kaum Arbeitskräfte → niedriger Deckungsgrad →
+##    kaum Gebäude-Einkommen.
+##
+## Beide Kurven sind bei `jobs == workforce` gleichzeitig auf 1.0. Genau da liegt
+## das Optimum, und genau das ist die Entscheidung, die das Spiel stellen will.
+##
+## Ohne Arbeitskräfte gibt es niemanden, der arbeiten könnte -> 0.0.
+static func employment_ratio(workforce: int, jobs: int) -> float:
+	if workforce <= 0:
+		return 0.0
+	return clampf(float(jobs) / float(workforce), 0.0, 1.0)
 
 
 ## Die zu `rate` nächstgelegene Stufe aus `steps`. Leere Liste -> `rate`

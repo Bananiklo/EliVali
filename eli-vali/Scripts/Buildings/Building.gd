@@ -68,6 +68,18 @@ const UPGRADE_POP_OVERSHOOT: float = 1.18
 ## Kantenlänge des Platzhalter-Würfels, wenn eine BuildingData kein Mesh mitbringt.
 const FALLBACK_MESH_SIZE: float = 0.8
 
+# --- „Ich stehe hier im Weg" (HT-186) ----------------------------------------
+# Wer auf eine belegte Zelle tippt, sucht das, was dort steht. Der Grund allein
+# („Hier steht schon ein Haus") lässt ihn danach suchen; ein kurzes Aufleuchten
+# zeigt es ihm.
+
+## Wie lange das Aufleuchten dauert, bis es wieder abgeklungen ist.
+const BLOCKED_FLASH_SECONDS: float = 0.45
+
+## Deckkraft des Farbschleiers auf dem Höhepunkt (0 = unsichtbar, 1 = deckend).
+## Ein Schleier und keine Umfärbung: das Gebäude soll erkennbar bleiben.
+const BLOCKED_FLASH_ALPHA: float = 0.45
+
 # --- Standort-Vielfalt (HT-159) ---------------------------------------------
 # Zehn gleich ausgerichtete Häuser nebeneinander sehen aus wie ein Raster, nicht
 # wie ein Ort. Jede Instanz bekommt darum eine leichte, aber **deterministische**
@@ -97,6 +109,12 @@ var _model_instance: Node3D = null
 
 # Backing-Feld der `origin_cell`-Property.
 var _origin_cell: Vector2i = GridState.INVALID_CELL
+
+# Der Farbschleier des Aufleuchtens (HT-186) und die Meshes, auf denen er gerade
+# liegt. Beides nur während des Effekts gesetzt.
+var _blocked_overlay: StandardMaterial3D = null
+var _blocked_meshes: Array[MeshInstance3D] = []
+var _blocked_tween: Tween = null
 
 # Halter der Bauzeit-Darstellung (Klotz und/oder Restzeit), `null` außerhalb
 # eines laufenden Bauschritts.
@@ -560,6 +578,85 @@ func _play_upgrade_pop() -> void:
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(target, "scale", final_scale, UPGRADE_POP_SECONDS)
+
+
+# --- „Ich stehe hier im Weg" (HT-186) ----------------------------------------
+
+## Lässt das Gebäude kurz aufleuchten – die Antwort auf einen Bau-Versuch auf
+## einer Zelle, die es selbst belegt. Rein kosmetisch.
+##
+## Gearbeitet wird über `material_overlay` und nicht über die Materialien selbst:
+## ein importiertes GLB bringt seine eigenen mit (oft mehrere, oft geteilt), und
+## die umzufärben hieße, sie hinterher wieder zurückzusetzen – ein Weg, auf dem
+## ein abgebrochener Effekt dauerhafte Spuren hinterlässt. Ein Overlay legt sich
+## nur darüber und lässt sich rückstandsfrei wieder abnehmen.
+##
+## „Reduzierte Bewegung" (HT-180/HT-226) betrifft den Effekt nicht: er bewegt
+## nichts, er blendet. Ein Hinweis, der nur aus Text besteht, wäre für jemanden,
+## der die Einstellung anhat, gerade **weniger** auffindbar.
+func flash_blocked() -> void:
+	var target: Node3D = _model_instance if _model_instance != null else _mesh_instance
+	if target == null:
+		return
+
+	_clear_blocked_flash()
+
+	_blocked_meshes = collect_meshes(target)
+	if _blocked_meshes.is_empty():
+		return
+
+	_blocked_overlay = StandardMaterial3D.new()
+	_blocked_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_blocked_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_blocked_overlay.albedo_color = Color(UiTokens.COLOR_NEGATIVE, BLOCKED_FLASH_ALPHA)
+	for mesh in _blocked_meshes:
+		mesh.material_overlay = _blocked_overlay
+
+	_blocked_tween = create_tween()
+	_blocked_tween.tween_property(
+		_blocked_overlay, "albedo_color:a", 0.0, BLOCKED_FLASH_SECONDS
+	)
+	_blocked_tween.tween_callback(_finish_blocked_flash)
+
+
+## Leuchtet das Gebäude gerade auf? Für Tests und Debug-Ausgaben.
+func is_flashing_blocked() -> bool:
+	return _blocked_overlay != null
+
+
+## Bricht ein laufendes Aufleuchten ab – der Weg, auf dem ein zweiter Tipp den
+## Effekt von vorn beginnen lässt.
+func _clear_blocked_flash() -> void:
+	if _blocked_tween != null and _blocked_tween.is_valid():
+		_blocked_tween.kill()
+	_finish_blocked_flash()
+
+
+## Nimmt den Farbschleier wieder ab. Der Abschluss des Effekts – hier wird der
+## Tween nur noch losgelassen, nie beendet: gerufen wird das auch aus seinem
+## eigenen letzten Schritt.
+func _finish_blocked_flash() -> void:
+	_blocked_tween = null
+	for mesh in _blocked_meshes:
+		# Ein Ausbau mitten im Effekt tauscht das Modell aus; die alten Meshes
+		# sind dann schon weg.
+		if is_instance_valid(mesh):
+			mesh.material_overlay = null
+	_blocked_meshes.clear()
+	_blocked_overlay = null
+
+
+## Alle `MeshInstance3D` unter `root` (den Knoten selbst eingeschlossen). Ein
+## importiertes GLB ist ein Baum aus mehreren Meshes – ein Schleier auf nur einem
+## davon wäre ein halb angeleuchtetes Gebäude.
+static func collect_meshes(root: Node) -> Array[MeshInstance3D]:
+	var found: Array[MeshInstance3D] = []
+	var mesh := root as MeshInstance3D
+	if mesh != null:
+		found.append(mesh)
+	for child in root.get_children():
+		found.append_array(collect_meshes(child))
+	return found
 
 
 ## Platzhalter-Darstellung: `data.mesh` (oder ein Würfel, falls keins gesetzt

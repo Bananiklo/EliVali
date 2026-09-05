@@ -1,6 +1,6 @@
 extends SceneTree
 ## Selbsttest der Bau-Vorschau und des Platzier-Komforts (Epic HT-E39 /
-## HT-150 bis HT-154 und HT-193).
+## HT-150 bis HT-154, HT-193 und HT-186).
 ##
 ## Ausführen:
 ##   Godot --headless --script res://Tests/PlacementPreviewTest.gd
@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_test_ghost_status_mapping()
 	_test_quick_build_decision()
 	_test_synergy_text()
+	_test_rejection_text()
 	_test_thumbnail_keys()
 	_test_discovery_state()
 	_test_save_payload()
@@ -64,6 +65,7 @@ func _process(_delta: float) -> bool:
 		_test_ghost_in_world()
 		_test_first_build_reveals()
 		_test_impact_preview()
+		_test_rejection_hint()
 		_test_quick_build_setting()
 
 	if _failures == 0:
@@ -222,6 +224,54 @@ func _test_synergy_text() -> void:
 	_check(
 		both.contains("Zufriedenheit") and both.contains("Einkommen"),
 		"beide Wirkungen stehen im selben Satz (ist '%s')" % both
+	)
+
+
+## Der Grund für einen abgeprallten Bau-Versuch steht als Klartext da – und wo
+## eine Zahl dazugehört, nennt er sie (HT-186).
+func _test_rejection_text() -> void:
+	_check_text(
+		GameUi.rejection_text(BuildController.PLACEMENT_OCCUPIED, {"blocker": "Haus"}),
+		"Belegt: Haus",
+		"belegt nennt, was im Weg steht"
+	)
+	_check_text(
+		GameUi.rejection_text(BuildController.PLACEMENT_OCCUPIED, {}),
+		"Dieses Feld ist belegt",
+		"ohne bekannten Blocker bleibt der Satz allgemein"
+	)
+	var locked: String = GameUi.rejection_text(
+		BuildController.PLACEMENT_LOCKED, {"level": 4}
+	)
+	_check(
+		locked.contains("4"),
+		"gesperrt nennt das benoetigte Staatslevel (ist '%s')" % locked
+	)
+	_check_text(
+		GameUi.rejection_text(BuildController.PLACEMENT_LOCKED, {"unlock_text": "3 Schulen"}),
+		"Noch gesperrt: 3 Schulen",
+		"ein Grossprojekt nennt seine eigene Bedingung"
+	)
+	var money: String = GameUi.rejection_text(
+		BuildController.PLACEMENT_NO_MONEY, {"missing": 250.0}
+	)
+	_check(
+		money.contains("250"),
+		"kein Geld nennt den Fehlbetrag (ist '%s')" % money
+	)
+	var capacity: String = GameUi.rejection_text(
+		BuildController.PLACEMENT_NO_CAPACITY, {"missing": 7}
+	)
+	_check(
+		capacity.contains("7"),
+		"keine Kapazitaet nennt den Fehlbetrag (ist '%s')" % capacity
+	)
+	var builders: String = GameUi.rejection_text(
+		BuildController.PLACEMENT_NO_BUILDER, {"builders": BuildTimes.BUILDER_COUNT}
+	)
+	_check(
+		builders.contains(str(BuildTimes.BUILDER_COUNT)),
+		"kein Bauarbeiter nennt ihre Zahl (ist '%s')" % builders
 	)
 
 
@@ -484,6 +534,75 @@ func _test_impact_preview() -> void:
 		)
 
 	_controller.cancel_placement()
+
+
+## Ein abgeprallter Bau-Versuch erklärt sich an der Zelle (HT-186): mit Grund,
+## mit Fehlbetrag, mit einem kurzen Aufleuchten dessen, was im Weg steht – und
+## höchstens einmal, egal wie oft der Finger tippt.
+func _test_rejection_hint() -> void:
+	var floating := _world.get_node("GameUi").get_node("FloatingText") as FloatingTextLayer
+	_check(floating != null, "die Text-Schicht haengt in der GameUi")
+
+	var seen: Array[Dictionary] = []
+	var record := func(_position: Vector3, status: StringName, detail: Dictionary) -> void:
+		seen.append({"status": status, "detail": detail})
+	_controller.placement_rejected.connect(record)
+
+	# Auf FREE_CELL steht seit dem Nachbarschafts-Test ein fertiges Haus.
+	var blocker := _grid.get_building(FREE_CELL) as Building
+	_check(blocker != null, "auf der belegten Zelle steht ein Gebaeude")
+
+	_game_state.money = 50000.0
+	_controller.start_placement(_registry.get_data(&"house"))
+	_controller.set_target_cell(FREE_CELL)
+	_check(not _controller.confirm_placement(), "auf einer belegten Zelle wird nicht gebaut")
+	_check(seen.size() == 1, "der Fehlversuch meldet genau einen Grund")
+	if not seen.is_empty():
+		_check(
+			StringName(seen[0]["status"]) == BuildController.PLACEMENT_OCCUPIED,
+			"der gemeldete Grund ist 'belegt'"
+		)
+		_check_text(
+			String((seen[0]["detail"] as Dictionary).get("blocker", "")),
+			"Haus",
+			"der Grund nennt das Gebaeude, das im Weg steht"
+		)
+	_check(
+		blocker == null or blocker.is_flashing_blocked(),
+		"das Gebaeude im Weg leuchtet kurz auf"
+	)
+
+	# Zweiter Versuch im selben Augenblick: derselbe Wunsch, dieselbe Antwort –
+	# keine zweite Meldung (Sperre `REJECT_REPEAT_SECONDS`).
+	_check(not _controller.confirm_placement(), "der zweite Versuch scheitert genauso")
+	_check(seen.size() == 1, "ein schneller zweiter Versuch erzeugt keine zweite Meldung")
+	_check(
+		floating == null or floating.get_slot_count(GameUi.REJECT_SLOT) <= 1,
+		"es steht hoechstens ein Hinweis dieser Sorte im Bild"
+	)
+
+	# Anderer Grund, andere Zelle: der Fehlbetrag steht im Detail.
+	var house: BuildingData = _registry.get_data(&"house")
+	_game_state.money = 0.0
+	_controller.set_target_cell(FAR_CELL)
+	_check(not _controller.confirm_placement(), "ohne Geld wird nicht gebaut")
+	_check(seen.size() == 2, "ein anderer Grund an einer anderen Zelle meldet sich")
+	if seen.size() >= 2:
+		_check(
+			StringName(seen[1]["status"]) == BuildController.PLACEMENT_NO_MONEY,
+			"der gemeldete Grund ist 'kein Geld'"
+		)
+		_check(
+			is_equal_approx(
+				float((seen[1]["detail"] as Dictionary).get("missing", 0.0)),
+				BuildingCosts.build_cost(house)
+			),
+			"ohne einen Cent fehlen genau die Baukosten"
+		)
+
+	_controller.placement_rejected.disconnect(record)
+	_controller.cancel_placement()
+	_game_state.money = 50000.0
 
 
 ## Der Schnellbau-Schalter (HT-152) hängt an den Einstellungen (HT-153) und

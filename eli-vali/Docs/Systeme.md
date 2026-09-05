@@ -222,8 +222,8 @@ mehr Spielraum im Puzzle.
     | Stufe | ab Rathaus-Stufe | Fläche | Plattform |
     | --- | --- | --- | --- |
     | `stage_start` „Staatsgebiet" | 1 | 12 × 12 | `citybuildkarte.glb` |
-    | `stage_expanded` „Erweitertes Staatsgebiet" | 5 | 16 × 16 | noch keine |
-    | `stage_metropolis` „Großes Staatsgebiet" | 10 | 20 × 20 | noch keine |
+    | `stage_expanded` „Erweitertes Staatsgebiet" | 5 | 16 × 16 | `citybuildkarte2.glb` |
+    | `stage_metropolis` „Großes Staatsgebiet" | 10 | 20 × 20 | `citybuildkarte3.glb` |
 
   - Die größte Stufe füllt das Grid genau aus, die erste ist genau die
     Startfläche – beides prüft `LandStageTest`, damit Daten und Grid nicht
@@ -231,8 +231,9 @@ mehr Spielraum im Puzzle.
   - Das Rathaus reicht dafür bis `max_level = 10` (Stufen 7–10 in
     `Data/Buildings/TownHall.tres`, siehe „Gebäude-Upgrades"); `LandStageTest`
     prüft, dass es die höchste verlangte Stufe wirklich erreichen kann.
-  - **Offen:** die Plattform-Modelle der Stufen 2 und 3 fehlen noch – bis dahin
-    füllt der `StateGround` den Ring um die Startplattform.
+  - Alle drei Plattformen liegen seit HT-187 in `Scenes/World/` und sind in den
+    `.tres` eingetragen; der Ersatzboden des `StateGround` ist damit wieder das,
+    was er sein soll – eine Rückfallebene und kein Regelfall.
 - **`LandStageManager`** (Autoload, `Scripts/World/LandStageManager.gd`,
   `class_name LandStageLedger`) – rechnet aus der Rathaus-Stufe die Fläche aus
   und überträgt sie ans Grid. `get_all()`, `get_current()`,
@@ -1190,10 +1191,12 @@ HT-E1 (`GameManager.tax_rate`: Property, Clamp `0..1`, Signal `tax_rate_changed`
 Start 10 %).
 
 - **`EconomyManager`** – zweiter Einnahmen-Posten neben dem Gebäude-Einkommen:
-  - **`tax_income_per_minute`** – Steuereinnahmen `population × tax_rate` pro
-    Minute. Wird bei jedem `GameManager.population_changed` und
-    `tax_rate_changed` frisch berechnet (Neuberechnung statt Delta-Buchhaltung,
-    wie `income_per_minute`). Signal `tax_income_per_minute_changed(value)`.
+  - **`tax_income_per_minute`** – Steuereinnahmen pro Minute. Seit HT-188
+    `population × tax_rate × CITIZEN_OUTPUT × employment_ratio` (siehe
+    „Balancing der sechs Startgebäude"). Wird bei `population_changed`,
+    `tax_rate_changed`, `workforce_changed` und jeder Änderung des Jobbestands
+    frisch berechnet (Neuberechnung statt Delta-Buchhaltung, wie
+    `income_per_minute`). Signal `tax_income_per_minute_changed(value)`.
   - **`get_total_income_per_minute()`** – Gebäude-Einkommen plus Steuern; der
     Einnahmen-Tick bucht diese Gesamtrate. Gebäude- und Steuerposten bleiben
     getrennt auslesbar (Overlay).
@@ -1202,16 +1205,21 @@ Start 10 %).
     (`[5, 10, 15, 20, 25] %`); an den Enden bleibt der Satz stehen. Das
     Einkommen reagiert über `tax_rate_changed` sofort.
   - Reine, seiteneffektfreie Helfer (in `EconomyManagerTest` getestet):
-    `tax_income(population, tax_rate)`, `next_tax_rate(current, steps, direction)`.
+    `tax_income(population, tax_rate, employment)`, `employment_ratio(workforce,
+    jobs)`, `next_tax_rate(current, steps, direction)`.
 - **`GameManager.TAX_RATE_STEPS`** – die wählbaren Stufen als reine Daten; die
   Auswahl-Logik liegt im EconomyManager (der Autoload bleibt „dumm").
 - **`DebugOverlay`** – neue Zeile „Steuern/min" und zwei Buttons `–` / `+` in
   der Steuersatz-Zeile, die `EconomyManager.step_tax_rate()` aufrufen. Damit ist
   der Satz zur Laufzeit umstellbar.
 
-Kein Balancing: Die Steuerformel ist bewusst literal `population × tax_rate` –
-gebalanced wird über den Steuersatz selbst und (für den Zuzug) über die
-`TAX_GROWTH_*`-Konstanten im PopulationManager.
+Die Steuerformel war bis HT-188 literal `population × tax_rate`; bei 10 % waren
+das 0,1 Geld je Einwohner und Minute – neben einem Büro mit 24 pro Minute kein
+zweiter Einnahmen-Posten, sondern ein Rundungsfehler. Seit HT-188 steht das
+Modell dahinter ausdrücklich da: ein Einwohner **mit Arbeit** erwirtschaftet
+`CITIZEN_OUTPUT` (30) pro Minute, und der Steuersatz ist der Anteil, den der
+Staat davon nimmt. Gebalanced wird weiter über den Steuersatz selbst und (für den
+Zuzug) über die `TAX_GROWTH_*`-Konstanten im PopulationManager.
 
 ### Arbeitskräfte & Produktivität (HT-E10)
 
@@ -1849,9 +1857,13 @@ denselben Helfern wie im `ProgressionManager`
 
 | Ausbaustufe | Staat | Wissen/min | Erster offener Skill |
 | --- | --- | --- | --- |
-| früh | 2 Schulen (Stufe 1), 100 Einwohner, keine Skills | 14,5 | Tiefe 0 (40) nach **2,7 min** |
-| mittel | 4 Schulen (Stufe 2), 350 Einwohner, +20 % | 62,8 | Tiefe 2 (230) nach 3,7 min |
-| spät | 6 Schulen (Stufe 3), 900 Einwohner, +63 % | 184,1 | Tiefe 4 (1330) nach **7,2 min** |
+| früh | 2 Schulen (Stufe 1), 100 Einwohner, keine Skills | 17,5 | Tiefe 0 (40) nach **2,3 min** |
+| mittel | 4 Schulen (Stufe 2), 350 Einwohner, +20 % | 75,4 | Tiefe 2 (230) nach 3,1 min |
+| spät | 6 Schulen (Stufe 3), 900 Einwohner, +63 % | 220,9 | Tiefe 4 (1330) nach **6,0 min** |
+
+Die Raten sind seit HT-188 um ein Fünftel höher: die Schule wirft je Stufe 6
+statt 5 Wissen ab (siehe „Balancing der sechs Startgebäude"). Der Rahmen des
+Tests (2–5 min bzw. höchstens 30 min) hält weiter.
 
 Der erste Skill fällt damit nach etwa drei Minuten frühem Spiel, die tiefste
 Stufe bleibt ein Fernziel, das ein ausgebauter Staat innerhalb einer Sitzung
@@ -3888,6 +3900,218 @@ Modals deckt zusätzlich `GameUiTest` ab.
 Verifikationsscreenshot: `Docs/Screenshots/HT-94/offline_report_1280x720.png`
 (echter Spielstart mit einem um 3 h 12 min zurückdatierten Spielstand).
 
+## Kanten & Bugs: unfertige Stellen (Epic HT-E46)
+
+Einzeln kleine Dinge, zusammen der Unterschied zwischen „Prototyp" und „Spiel":
+ein Bau-Versuch, der wortlos abprallt; Altlasten, die beim Lesen des Projekts
+jedes Mal Fragen aufwerfen; und ein Startbalancing, das laut eigener Doku aus
+Platzhaltern bestand – und in der Messung auch so lief.
+
+### Der Grund steht an der Zelle (HT-186)
+
+`get_placement_status()` liefert den Grund, seit HT-151 trägt ihn die Vorschau
+als Farbe und seit HT-65 die Platzier-Leiste als Satz. Die Leiste steht aber
+unten links, und der Blick des Spielers ist in diesem Moment in der Bildmitte –
+auf der Zelle, die er gerade angetippt hat. Ergebnis: Es passiert scheinbar
+nichts.
+
+- **`BuildController.placement_rejected(world_position, status, detail)`** – neues
+  Signal neben `action_blocked`. Der Unterschied ist der Ort: `action_blocked`
+  sagt „das ging nicht" und trägt den Klang, `placement_rejected` sagt zusätzlich
+  **wo** und **wie viel fehlt**.
+  - `detail` trägt nur Zahlen und Namen, nie Sätze (`rejection_detail()`):
+    `blocker` (Name des Gebäudes im Weg), `level`, `unlock_text`, `missing`
+    (Fehlbetrag an Geld bzw. Staatskapazität), `builders`, `building`.
+  - Ausgelöst wird es auf **beiden** Wegen: vom Tipp auf eine gesperrte Zelle
+    (auch im Schnellbau, wo es vorher gar keine Rückmeldung gab) und vom
+    Bestätigen-Schritt (`_notify_placement_blocked`).
+  - `WORLD_TEXT_LIFT` (1,6) ist die Höhe, in der Text an einer Zelle steht –
+    dieselbe wie für die Synergie-Zahl (HT-148). Über der Zelle statt auf ihr:
+    der Hinweis verdeckt nie das Feld, um das es geht.
+- **Höchstens ein Hinweis.** Zwei Sperren greifen ineinander:
+  - `REJECT_REPEAT_SECONDS` (0,8 s) im Controller – derselbe Grund auf derselben
+    Zelle gilt so lange als beantwortet. Die Frist liegt unter der Standzeit des
+    Hinweises; nach dem Verblassen wird wieder geantwortet.
+  - Das **Fach** in der Text-Schicht (`FloatingTextLayer.show_at_world(..., slot)`):
+    ein neuer Floater mit demselben, nicht leeren Fach löst den vorigen ab. Ohne
+    Fach stapeln sich Floater weiter wie bisher – zwei Synergie-Zahlen an zwei
+    Zellen sind ja zwei Aussagen und nicht dieselbe zweimal.
+- **`Building.flash_blocked()`** – das Gebäude im Weg leuchtet kurz auf (0,45 s).
+  Gearbeitet wird über `material_overlay` und nicht über die Materialien des
+  Modells: ein importiertes GLB bringt seine eigenen mit, oft mehrere und oft
+  geteilt, und ein abgebrochener Effekt hinterließe darauf dauerhafte Spuren. Ein
+  Overlay legt sich nur darüber und lässt sich rückstandsfrei abnehmen.
+  „Reduzierte Bewegung" betrifft den Effekt nicht – er bewegt nichts, er blendet.
+- **`GameUi.rejection_text(status, detail)`** – die Formulierung, statisch und
+  ohne Szenenbaum prüfbar (Muster wie `PlacementBar.synergy_text`). Die Farbe
+  kommt aus `PlacementGhost.color_for_status()`: Vorschau, Leiste und Hinweis
+  sagen damit garantiert dasselbe.
+
+  | Zustand | Hinweis an der Zelle |
+  | --- | --- |
+  | `occupied` | „Belegt: Haus" – plus das Aufleuchten des Gebäudes |
+  | `locked_land` | „Hier endet der Staat – Rathaus ausbauen" |
+  | `locked` | „Erst ab Staatslevel 3" bzw. „Noch gesperrt: …" (Großprojekt) |
+  | `built` | „Großer Park steht schon" |
+  | `no_money` | „Es fehlen 250 Geld" |
+  | `no_capacity` | „Es fehlen 7 Staatskapazität" |
+  | `no_builder` | „Alle 3 Bauarbeiter sind beschäftigt" |
+
+- **Der Toast bleibt nur für den Fall ohne Zelle.** „Zuerst ein freies Feld
+  antippen" hat keinen Ort, an dem es stehen könnte. Genau eine der beiden
+  Antworten kommt – zwei Formulierungen desselben Neins wären eine zu viel.
+- **Klang:** der Tipp auf eine gesperrte Zelle meldet bewusst **kein**
+  `action_blocked`. Er hat den Bau nie ausgelöst; ein Fehlklang bei jedem Suchen
+  wäre eine Strafe fürs Ausprobieren. Der Bestätigen-Schritt klingt weiter.
+
+### Projekt-Hygiene (HT-187)
+
+- `Scripts/Econemy` (Schreibfehler) und `Scripts/Save` gibt es nicht mehr – der
+  `SaveManager` liegt in `Scripts/Core`, die Wirtschaft in `Scripts/Economy`.
+- `citybuildkarte2.glb` und `citybuildkarte3.glb` lagen unreferenziert in
+  `Scenes/Buildings/`. Sie sind keine Gebäude, sondern genau die beiden
+  Plattformen, die den Ausbaustufen des Staatsgebiets fehlten: sie liegen jetzt
+  in `Scenes/World/` neben `citybuildkarte.glb` und sind in `Stage2.tres` /
+  `Stage3.tres` als `map_scene` eingetragen (siehe „Bauland-Expansion").
+- `hauslvl1-1.glb` war ein zweites, ungenutztes Modell für die Haus-Stufe 1 –
+  ein Modell-Varianten-System gibt es nicht (die Standort-Vielfalt aus HT-159
+  streut Drehung, Größe und Versatz, nicht das Modell). Entfernt; die
+  Git-Historie hält es fest.
+- Die sechs `.gitkeep` in `Assets/`, `Data/Buildings/`, `Data/Levels/`,
+  `Data/Skills/`, `Scenes/` und `Scripts/` standen in längst gefüllten Ordnern.
+- Der **Platzhalter-Würfel** ist weiterhin nur Notfall-Darstellung im Code:
+  `BuildingRegistryTest._test_models_complete` schlägt fehl, sobald ein
+  Gebäudetyp für irgendeine Stufe kein Modell auflöst. Wo ein Modell fehlt,
+  steht das einer vorigen Stufe – Rathaus 7–10 und Büro 5–6; beides ist in der
+  `.tres` als Kommentar vermerkt, statt stillschweigend dazustehen.
+- Kein `.uid` und kein `.import` ohne zugehörige Datei, und keine Quelldatei
+  ohne `.import` (geprüft über den ganzen Baum).
+
+### Balancing der sechs Startgebäude (HT-188)
+
+Bis hierher stand in dieser Doku zu den Gebäudewerten „grobe Platzhalter". Wie
+grob, zeigt eine Nachrechnung der Formeln aus `EconomyManager`,
+`PopulationManager` und `ProgressionManager` für einen vernünftig spielenden
+Anfänger:
+
+| Messwert | vorher | nachher |
+| --- | --- | --- |
+| 2. Gebäude | 0:30 | 0:30 |
+| 5. Gebäude | 1:00 | 1:00 |
+| 10. Gebäude | 13:38 | **5:31** |
+| 15. Gebäude | nie | **7:42** |
+| 20. Gebäude | nie | **10:51** |
+| Staatslevel 2 | nie | **4:19** |
+| Staatslevel 3 | nie | **10:38** |
+| längste Wartezeit ohne mögliche Handlung (erste 10 min) | 130 s | **27 s** |
+
+„Nie" heißt hier: in 25 gerechneten Minuten nicht erreicht. Die ersten anderthalb
+Minuten waren ein Kaufrausch, danach stand der Staat still.
+
+**Die Zielkurve.** In den ersten zehn Minuten soll nicht das Geld die Bremse
+sein, sondern die Bauarbeiter. Bauen muss sich sofort lohnen, aber es darf nicht
+alles auf einmal gehen – und Warten ohne mögliche Handlung ist der schnellste
+Weg, jemanden zu verlieren. Daraus folgen die Zielzeiten oben und die Regel:
+**der Preis des billigsten Gebäudes darf nie länger als eine Bauzeit (30 s)
+außer Reichweite liegen.**
+
+**Warum es vorher nicht lief.** Zwei Ursachen, beide strukturell:
+
+1. **Die Bevölkerung verdiente nichts.** Die Steuer war `Einwohner ×
+   Steuersatz`, bei 10 % also 0,1 Geld je Einwohner und Minute. Ein Haus zahlte
+   sich damit nie zurück; die Bevölkerung – laut Game-DNA *der* Motor der
+   Wirtschaft – war wirtschaftlich eine Randnotiz.
+2. **Das Geld-Minimum als Aufstiegsbedingung.** Staatslevel 2 verlangte 400 Geld
+   auf der Hand, Level 3 sogar 1200. Das bestraft genau das Verhalten, das das
+   Spiel verlangt: wer baut, hat kein Geld auf der Hand. In der Rechnung wurde
+   Level 2 dadurch **überhaupt nicht** erreicht.
+
+**Was geändert wurde.**
+
+- **Steuern hängen an der Beschäftigung** (`EconomyManager`, siehe
+  „Steuersystem"): ein Einwohner mit Arbeit erwirtschaftet `CITIZEN_OUTPUT` = 30
+  pro Minute, der Steuersatz ist der Anteil des Staates. Bei den
+  voreingestellten 10 % sind das 3 pro beschäftigtem Einwohner und Minute.
+  - `employment_ratio(workforce, jobs)` ist das Gegenstück zu
+    `job_coverage_ratio(workforce, jobs)`. Nur Häuser → viele Arbeitskräfte,
+    kaum Stellen → kaum Steuern. Nur Betriebe → viele Stellen, kaum
+    Arbeitskräfte → kaum Gebäude-Einkommen. Beide Kurven stehen genau dann auf
+    1.0, wenn Stellen und Arbeitskräfte sich decken. Das ist die Entscheidung,
+    die das Spiel stellen will – und der Grund, warum abwechselnd gebaut wird.
+- **Die Aufstiegsbedingungen kommen ohne Geld aus.** `min_money` ist in
+  `Level2.tres` und `Level3.tres` auf 0; gefragt ist, was bleibt: Einwohner,
+  Gebäude, Wissen.
+- **Die sechs Startgebäude, Stufe 1** (Vollbesetzung unterstellt; „Ertrag/min"
+  ist Gebäude-Einkommen plus die Steuer der Einwohner, die das Gebäude
+  ermöglicht):
+
+  | Gebäude | ab Level | Kosten | Ausbau 1→2 | Einkommen/min | Jobs | Wohnraum | Zufriedenheit | Wissen/min | Kapazität | Ertrag/min | Amortisation |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Haus | 1 | 80 | 120 | – | – | 8 | +1 | – | 3 | 24 | 3:20 |
+  | Büro | 1 | 180 | 270 | 24 | 6 | – | – | – | 5 | 42 | 4:17 |
+  | Schule | 2 | 240 | 360 | – | 3 | – | +5 | 6 | 6 | 9 | – |
+  | Fabrik | 2 | 320 | 480 | 55 | 14 | – | −6 | – | 12 | 97 | 3:18 |
+  | Krankenhaus | 3 | 300 | 450 | – | 4 | – | +10 | – | 8 | 12 | – |
+  | Rathaus | – | (steht) | 750 | – | 5 | – | +2 | – | liefert 100 | – | – |
+
+- **Eine Regel statt sechs Meinungen:** die erste Ausbaustufe kostet
+  `1,5 × Baukosten`. Schule, Fabrik und Rathaus erfüllten sie schon; Haus
+  (200 → 120), Büro (280 → 270) und Krankenhaus (420 → 450) sind nachgezogen.
+- **Einkommen und Wissen skalieren wie bisher** mit `+50 %` der Stufe-1-Werte je
+  Ausbaustufe – nur von der neuen Grundlage aus: Büro 24/36/48/60/72/84, Fabrik
+  55/83/110/138/165/193, Schule 6/9/12/15/18/21 Wissen.
+- **Startgeld bleibt bei 1000.** Es reicht für die erste Runde aller drei
+  Bauarbeiter plus die zweite – genau der Anschub, nach dem die Steuerkraft der
+  ersten Einwohner übernimmt.
+
+**Jedes Gebäude hat ein Fenster.** Kein Bau ist zu jedem Zeitpunkt die richtige
+Antwort:
+
+- **Haus** – wenn der Wohnraum voll ist. Der Zuzug stoppt hart an der Kapazität;
+  ohne neue Häuser wächst gar nichts mehr. Bestes Verhältnis von Ertrag zu Geld,
+  aber nur, solange es Arbeit für die Neuen gibt.
+- **Büro** – wenn Arbeitskräfte ohne Stelle dastehen und die Staatskapazität
+  knapp ist: 6 Stellen für 5 Kapazität ist der beste Wert im Spiel, und das Büro
+  kostet keine Zufriedenheit.
+- **Fabrik** – ab Staatslevel 2 der stärkste Ertrag je Geld, aber 12 Kapazität
+  und **−6 Zufriedenheit**. Zwei Fabriken fressen den Bonus aus zwei Schulen
+  auf; wer nur Fabriken baut, drückt die Zufriedenheit unter 20 und der Zuzug
+  steht (`HAPPINESS_STAGNATION_THRESHOLD`). Der Malus ist damit eine echte
+  Abwägung und keine Selbstverständlichkeit.
+- **Schule** – die Antwort auf zu viele Fabriken (+5) und die einzige Quelle für
+  Wissen; ohne sie gibt es weder Staatslevel 3 noch einen Skill.
+- **Krankenhaus** – ab Staatslevel 3 der stärkste Zufriedenheits-Bau (+10) und
+  damit der Wachstums-Beschleuniger, wenn der Zuzug an der Zufriedenheit hängt.
+- **Rathaus-Ausbau** – wenn die Staatskapazität die Bremse ist. 100 Kapazität
+  reichen für gut 30 Gebäude; danach ist der Ausbau die einzige Antwort, und er
+  bindet 60 Sekunden lang einen Bauarbeiter.
+
+**Der Referenzlauf bis Staatslevel 3** (drei Bauarbeiter, 30 s je Bauschritt,
+Steuersatz 10 %, keine Skills):
+
+| Zeit | Ereignis |
+| --- | --- |
+| 0:00 | 3 Häuser (Startgeld 1000 → 760) |
+| 0:30 | 3 Büros – die ersten Einwohner brauchen Arbeit |
+| 1:00 | 4. Büro |
+| 1:30 – 2:00 | 27 s ohne bezahlbaren Bau: die einzige echte Wartezeit |
+| 3:06 | 2 weitere Häuser |
+| 4:19 | **Staatslevel 2** (25 Einwohner, 3 Häuser) – Schule und Fabrik offen |
+| 5:01 | Schule – Wissen läuft an |
+| 5:31 – 7:42 | 5 Häuser, Gebäude 10 bis 15 |
+| 8:31 | 1. Fabrik |
+| 9:01 – 9:23 | 3 Häuser für die 14 neuen Stellen |
+| 10:21 | 2. Fabrik |
+| 10:38 | **Staatslevel 3** (70 Einwohner, 40 Wissen, 6 Häuser + Schule) |
+
+**Was bewusst offen bleibt.** Der Ertrag der frühen Minuten ist jetzt rund
+sechsmal so hoch wie vorher. Die Geld-Beträge im späteren Spiel – Großprojekte
+(6000–12 000), Geldkosten im Skill-Baum, Auftrags- und Erfolgs-Schwellen – sind
+noch auf die alte, langsame Wirtschaft geeicht und werden dadurch früher
+erreichbar. Das ist ein eigener Balancing-Pass und kein Nebenbei-Fix; er gehört
+in ein eigenes Ticket. Ebenso die Ausbaukosten ab Stufe 2: sie sind hier nur für
+den ersten Schritt geregelt, weil die ersten zehn Minuten nicht weiter reichen.
+
 ## Debug
 
 `DebugOverlay` (Autoload, F3) zeigt den kompletten `GameState` live plus die
@@ -3974,7 +4198,11 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Job-Deckungsgrad (`job_coverage_ratio`), Produktivitätskurve
   (`productivity_factor`), Einkommen pro Gebäude und in Summe
   (`building_income`, `effective_income`) inkl. Unterbesetzung, anteilige
-  Tick-Gutschrift (`tick_earnings`), Steuereinnahmen (`tax_income`) und das
+  Tick-Gutschrift (`tick_earnings`), Steuereinnahmen (`tax_income`, seit HT-188
+  inkl. Beschäftigungsanteil) samt der Beschäftigungsquote (`employment_ratio`:
+  ohne Arbeitskräfte 0, halb so viele Stellen wie Kräfte 0,5, Überangebot 1,0 –
+  und die Kernaussage, dass sie zusammen mit `job_coverage_ratio` genau dann
+  beide auf 1,0 stehen, wenn Stellen und Arbeitskräfte sich decken) und das
   Durchschalten der Steuersatz-Stufen (`next_tax_rate`) inkl. Rändern und
   krummen Ausgangswerten. Dazu der Nachbarschafts-Synergie-Faktor aufs Einkommen
   (`synergy_income_factor`, HT-91): neutral bei 0 Prozentpunkten, Umrechnung von
@@ -4194,14 +4422,17 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   Slop wählt nichts aus. Der Boden-Raycast des Taps ist headless nicht prüfbar
   und wird mit Hinweis übersprungen.
 - `Tests/PlacementPreviewTest.gd` – Bau-Vorschau und Platzier-Komfort (Epic
-  HT-E39 / HT-150–HT-154 und HT-193). Zwei Teile:
+  HT-E39 / HT-150–HT-154, HT-193 und HT-186). Zwei Teile:
   1. reine Helfer: die Einstellungs-Ablage (`defaults`, `merge_with_defaults`
      inkl. unbekanntem Schlüssel aus einer neueren Version, `encode`/`decode`
      inkl. kaputter Eingaben), die Zustandsfarben und -symbole der Vorschau
      (`PlacementGhost.color_for_status` / `icon_for_status`), die
      Schnellbau-Entscheidung (`BuildController.should_build_immediately` – nur
      `PLACEMENT_OK` baut), der Nachbarschafts-Satz
-     (`PlacementBar.synergy_text`, positiv wie negativ), die Cache-Schlüssel der
+     (`PlacementBar.synergy_text`, positiv wie negativ), der Grund für einen
+     abgeprallten Bau-Versuch (`GameUi.rejection_text`: jeder Zustand nennt
+     seine Zahl – Staatslevel, Fehlbetrag, Bauarbeiter – und „belegt" den Namen
+     dessen, was im Weg steht), die Cache-Schlüssel der
      3D-Ansicht und der Entdeckt-Zustand im `GameState` (Signal genau einmal je
      Typ, Wiederherstellen feiert nichts, `reset_state()` leert die Sammlung)
      sowie im Spielstand (`build_payload` mit `discovered`, Roundtrip,
@@ -4214,7 +4445,10 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
      ein Abriss nimmt das nicht zurück; die Wirkungs-Vorschau liefert auf einer
      belegten Zelle nichts und rechnet neben einem Haus exakt den Beitrag der
      Synergie-Regeln; die Schnellbau-Einstellung erreicht den Controller und
-     verwirft dabei keine Zielzelle.
+     verwirft dabei keine Zielzelle; und ein abgeprallter Bau-Versuch (HT-186)
+     meldet **genau einen** Grund mit dem Namen des Gebäudes im Weg, lässt dieses
+     aufleuchten, antwortet auf einen schnellen zweiten Versuch nicht noch einmal
+     und nennt bei leerer Kasse genau die fehlenden Baukosten.
   Die 3D-Ansicht selbst ist headless nicht prüfbar (kein Renderer) – geprüft wird,
   dass die Karten dann sauber auf ihr flaches Icon zurückfallen; das Bild steht
   als Screenshot unter `Docs/Screenshots/HT-193/`.

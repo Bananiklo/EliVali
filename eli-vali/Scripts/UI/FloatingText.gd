@@ -46,6 +46,8 @@ const FONT_SIZE: int = UiTokens.FONT_MD
 class Floater extends VBoxContainer:
 	var world_position: Vector3 = Vector3.ZERO
 	var rise: float = 0.0
+	## Fach, in dem dieser Floater steht (leer = eigenständig, siehe `show_at_world`).
+	var slot: StringName = &""
 
 
 var _root: Control
@@ -59,14 +61,25 @@ func _ready() -> void:
 
 ## Zeigt eine oder mehrere Zeilen an `world_position` an. Jede Zeile ist ein
 ## Dictionary `{text: String, color: Color}`; eine leere Liste tut nichts.
-func show_at_world(world_position: Vector3, lines: Array[Dictionary]) -> void:
+##
+## `slot` ist ein **Fach** (HT-186): ein neuer Floater mit demselben, nicht leeren
+## Fach löst den vorigen sofort ab. Damit bleibt von einer Sorte Meldung immer
+## höchstens eine im Bild – schnelle Mehrfach-Tipps auf dieselbe gesperrte Zelle
+## erzeugen keine Hinweis-Kaskade. Ohne Fach (Standard) stapeln sich Floater wie
+## bisher bis `MAX_FLOATERS`; zwei Synergie-Zahlen an zwei Zellen sind ja zwei
+## Aussagen und nicht dieselbe zweimal.
+func show_at_world(
+	world_position: Vector3, lines: Array[Dictionary], slot: StringName = &""
+) -> void:
 	if lines.is_empty() or _root == null:
 		return
 
+	_clear_slot(slot)
 	_trim_to_limit()
 
 	var floater := Floater.new()
 	floater.world_position = world_position
+	floater.slot = slot
 	floater.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	floater.add_theme_constant_override("separation", 0)
 	# Bis zur ersten Projektion im nächsten Frame steht der Floater sonst kurz
@@ -112,6 +125,30 @@ func _animate(floater: Floater) -> void:
 	tween.chain().tween_interval(SECONDS * HOLD_RATIO)
 	tween.chain().tween_property(floater, "modulate:a", 0.0, SECONDS * (1.0 - HOLD_RATIO))
 	tween.chain().tween_callback(floater.queue_free)
+
+
+## Räumt das Fach `slot` (siehe `show_at_world`), bevor ein neuer Floater
+## hineinkommt. Ein leeres Fach heißt „kein Fach" und räumt nichts.
+func _clear_slot(slot: StringName) -> void:
+	if slot.is_empty():
+		return
+	for child in _root.get_children():
+		var floater := child as Floater
+		if floater != null and floater.slot == slot:
+			_root.remove_child(floater)
+			floater.queue_free()
+
+
+## Anzahl der gerade stehenden Floater im Fach `slot` – für Tests.
+func get_slot_count(slot: StringName) -> int:
+	var total: int = 0
+	if _root == null:
+		return total
+	for child in _root.get_children():
+		var floater := child as Floater
+		if floater != null and floater.slot == slot:
+			total += 1
+	return total
 
 
 ## Hält die Zahl der gleichzeitig stehenden Floater unter der Grenze, indem der

@@ -10,16 +10,16 @@
 
 [sub_resource type="Resource" id="Resource_eooa1"]
 script = ExtResource("2_wupal")
-build_cost = 200.0
-income = 12.0
+build_cost = 180.0
+income = 24.0
 jobs = 6
 state_capacity_cost = 5
 model_scene = ExtResource("2_lvl1")
 
 [sub_resource type="Resource" id="Resource_6tccg"]
 script = ExtResource("2_wupal")
-upgrade_cost = 280.0
-income = 18.0
+upgrade_cost = 270.0
+income = 36.0
 jobs = 9
 state_capacity_cost = 8
 model_scene = ExtResource("3_lvl2")
@@ -27,7 +27,7 @@ model_scene = ExtResource("3_lvl2")
 [sub_resource type="Resource" id="Resource_cu5oh"]
 script = ExtResource("2_wupal")
 upgrade_cost = 448.0
-income = 24.0
+income = 48.0
 jobs = 12
 state_capacity_cost = 10
 model_scene = ExtResource("4_lvl3")
@@ -35,15 +35,18 @@ model_scene = ExtResource("4_lvl3")
 [sub_resource type="Resource" id="Resource_vjvwo"]
 script = ExtResource("2_wupal")
 upgrade_cost = 616.0
-income = 30.0
+income = 60.0
 jobs = 15
 state_capacity_cost = 13
 model_scene = ExtResource("5_lvl4")
 
+; Stufen 5 und 6: eigene Modelle gibt es fuer das Buero bis Stufe 4 - bis dahin
+; steht das Modell von Stufe 4. Bewusst notiert und kein Platzhalter-Wuerfel: der
+; Ausbau bringt weiter Einkommen und Jobs, nur das Bild bleibt eine Stufe zurueck.
 [sub_resource type="Resource" id="Resource_off5"]
 script = ExtResource("2_wupal")
 upgrade_cost = 860.0
-income = 36.0
+income = 72.0
 jobs = 18
 state_capacity_cost = 15
 model_scene = ExtResource("5_lvl4")
@@ -51,7 +54,7 @@ model_scene = ExtResource("5_lvl4")
 [sub_resource type="Resource" id="Resource_off6"]
 script = ExtResource("2_wupal")
 upgrade_cost = 1200.0
-income = 42.0
+income = 84.0
 jobs = 21
 state_capacity_cost = 18
 model_scene = ExtResource("5_lvl4")
@@ -62,11 +65,11 @@ id = &"office"
 display_name = "Büro"
 sound_id = &"office"
 sort_order = 2
-cost = 200.0
+cost = 180.0
 max_level = 6
 levels = Array[ExtResource("2_wupal")]([SubResource("Resource_eooa1"), SubResource("Resource_6tccg"), SubResource("Resource_cu5oh"), SubResource("Resource_vjvwo"), SubResource("Resource_off5"), SubResource("Resource_off6")])
-upgrade_cost = 280.0
-income = 12.0
+upgrade_cost = 270.0
+income = 24.0
 jobs = 6
 state_capacity_cost = 5
 state_capacity_per_level = PackedInt32Array()

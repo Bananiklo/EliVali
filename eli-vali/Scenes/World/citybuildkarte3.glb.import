@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://xul71b60nxgl"
-path="res://.godot/imported/citybuildkarte3.glb-324b72d83272c133763362139ee02c65.scn"
+path="res://.godot/imported/citybuildkarte3.glb-48c074d4c7d5a7511cf4e5f18683acc5.scn"
 
 [deps]
 
-source_file="res://Scenes/Buildings/citybuildkarte3.glb"
-dest_files=["res://.godot/imported/citybuildkarte3.glb-324b72d83272c133763362139ee02c65.scn"]
+source_file="res://Scenes/World/citybuildkarte3.glb"
+dest_files=["res://.godot/imported/citybuildkarte3.glb-48c074d4c7d5a7511cf4e5f18683acc5.scn"]
 
 [params]
 

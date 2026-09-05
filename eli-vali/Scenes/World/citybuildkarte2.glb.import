@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ddglt1krugss8"
-path="res://.godot/imported/hauslvl1-1.glb-54a191377bc9d3f9fc92f52ea6738bf6.scn"
+uid="uid://bhbd8003587ji"
+path="res://.godot/imported/citybuildkarte2.glb-7ed485c13ffbfd9db134f67a806be664.scn"
 
 [deps]
 
-source_file="res://Scenes/Buildings/hauslvl1-1.glb"
-dest_files=["res://.godot/imported/hauslvl1-1.glb-54a191377bc9d3f9fc92f52ea6738bf6.scn"]
+source_file="res://Scenes/World/citybuildkarte2.glb"
+dest_files=["res://.godot/imported/citybuildkarte2.glb-7ed485c13ffbfd9db134f67a806be664.scn"]
 
 [params]
 
