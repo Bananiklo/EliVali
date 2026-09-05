@@ -104,6 +104,7 @@ func _process(_delta: float) -> bool:
 		_test_toasts()
 		_test_safe_area()
 		_test_skip_build_button()
+		_test_cheat_money_button()
 
 		# Der Skill-Tree wird hier nur geoeffnet. Ein Overlay wird erst
 		# ausgelegt, wenn es sichtbar ist - seine Zeichenflaeche bekommt ihre
@@ -777,6 +778,24 @@ func _test_skip_build_button() -> void:
 	_check(button.disabled, "und der Knopf ist wieder gesperrt")
 
 	_controller.deselect()
+
+
+## Der Geld-Knopf daneben schreibt genau `GameHud.CHEAT_MONEY` gut.
+func _test_cheat_money_button() -> void:
+	var button := _hud.find_child("CheatMoneyButton", true, false) as Button
+	_check(button != null, "das HUD hat den Geld-Knopf")
+	if button == null:
+		return
+
+	_check(not button.disabled, "der Geld-Knopf ist immer frei")
+
+	_game_state.money = 1000.0
+	button.pressed.emit()
+	_check(
+		is_equal_approx(_game_state.money, 1000.0 + GameHud.CHEAT_MONEY),
+		"ein Druck schreibt %s gut (ist %.0f)"
+			% [UiFormat.compact_number(GameHud.CHEAT_MONEY), _game_state.money]
+	)
 
 
 ## Die Beschriftungen der aktuell gezeigten Stat-Zeilen.

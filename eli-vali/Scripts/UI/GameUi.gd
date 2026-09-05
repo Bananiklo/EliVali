@@ -68,6 +68,7 @@ func _ready() -> void:
 	_hud.wonders_pressed.connect(_wonder_panel.toggle)
 	_hud.missions_pressed.connect(_mission_panel.toggle)
 	_hud.skip_construction_pressed.connect(_on_skip_construction_pressed)
+	_hud.cheat_money_pressed.connect(_on_cheat_money_pressed)
 
 	# Platz für die Schublade (HT-196): die Kopfzeile rückt nach links, damit die
 	# Schublade sie nicht verdeckt. Die Kamera bleibt dabei bewusst fix – die
@@ -368,6 +369,29 @@ func _on_skip_construction_pressed() -> void:
 			&"builder",
 			"Bauzeit übersprungen",
 			"%d %s sofort fertiggestellt" % [busy, "Bau" if busy == 1 else "Bauten"]
+		)
+
+
+## Test-Knopf im HUD: schreibt Testgeld gut.
+##
+## Kein Spielinhalt, sondern ein Werkzeug – sonst kostet jeder Versuch, etwas
+## Teures auszuprobieren (eine hohe Rathaus-Stufe, ein Großprojekt), erst eine
+## Viertelstunde Einnahmen-Tick. Der Weg führt über `EconomyLedger.earn()` und
+## nicht über `GameManager.money`, damit auch das Testgeld dieselbe eine Stelle
+## nimmt wie jede andere Einnahme.
+func _on_cheat_money_pressed() -> void:
+	var economy := get_node_or_null("/root/EconomyManager") as EconomyLedger
+	if economy == null:
+		return
+
+	economy.earn(GameHud.CHEAT_MONEY)
+
+	var toast := get_node_or_null("/root/Toast") as ToastLayer
+	if toast != null:
+		toast.show_notice(
+			&"money",
+			"Testgeld gutgeschrieben",
+			"+%s" % UiFormat.compact_number(GameHud.CHEAT_MONEY)
 		)
 
 

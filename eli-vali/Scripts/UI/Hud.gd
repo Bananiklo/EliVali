@@ -48,12 +48,19 @@ signal missions_pressed()
 ## Absicht: das HUD schreibt nichts (siehe Kopf der Datei), `GameUi` verteilt.
 signal skip_construction_pressed()
 
+## Schreibt Testgeld gut – **Test-Knopf**, kein Spielinhalt. Gleicher Weg und
+## gleicher Grund wie `skip_construction_pressed`.
+signal cheat_money_pressed()
+
 ## CanvasLayer-Ebene: über der 3D-Welt, unter Panels (11), Modals (20),
 ## Skill-Tree (50), Toasts (100) und dem DebugOverlay (128).
 const LAYER: int = 10
 
 ## Ab diesem Auslastungsgrad wird die Staatskapazität als Warnung eingefärbt.
 const CAPACITY_WARN_RATIO: float = 0.9
+
+## Betrag, den der Test-Knopf gutschreibt.
+const CHEAT_MONEY: float = 100_000.0
 
 ## Sicherheitsabstand des HUD zum Bildschirmrand. Einmal benannt, weil
 ## `set_right_inset()` ihn mitrechnen muss: der Abstand hält schon einen Teil des
@@ -74,8 +81,10 @@ var _happiness_chip: KitStatChip
 var _capacity_chip: KitStatChip
 var _builder_chip: KitStatChip
 
-# Test-Knopf neben der Einwohnerzahl (siehe `skip_construction_pressed`).
+# Test-Knöpfe neben der Einwohnerzahl (siehe `skip_construction_pressed` und
+# `cheat_money_pressed`).
 var _skip_build_button: KitIconButton
+var _cheat_money_button: KitIconButton
 
 var _construction: ConstructionLedger
 
@@ -159,17 +168,26 @@ func _build_left_column() -> VBoxContainer:
 	row.add_child(_money_chip)
 	row.add_child(_population_chip)
 
-	# Test-Knopf: schließt jeden laufenden Bau sofort ab. Bewusst hier oben
-	# neben den Kernressourcen und nicht im Debug-Overlay (F3), weil man beim
-	# Ausprobieren einer Bauzeit die Welt im Blick behalten will – der Knopf muss
-	# ohne Umweg erreichbar sein. Er ist grau, solange nichts gebaut wird: so
-	# sagt er von selbst, ob es gerade etwas zu überspringen gibt.
+	# Test-Knöpfe: Bauzeiten überspringen und Geld gutschreiben. Bewusst hier
+	# oben neben den Kernressourcen und nicht im Debug-Overlay (F3), weil man
+	# beim Ausprobieren die Welt im Blick behalten will – sie müssen ohne Umweg
+	# erreichbar sein. Kein Spielinhalt; sie stehen darum am Ende der Reihe,
+	# hinter den beiden Werten, die wirklich zum Spiel gehören.
+	#
+	# Der Bau-Knopf ist grau, solange nichts gebaut wird: so sagt er von selbst,
+	# ob es gerade etwas zu überspringen gibt. Der Geld-Knopf kann immer.
 	_skip_build_button = UiBuild.icon_button(&"builder")
 	_skip_build_button.name = "SkipBuildButton"
 	_skip_build_button.tooltip_text = "Test: alle Bauzeiten sofort abschließen"
 	_skip_build_button.disabled = true
 	_skip_build_button.pressed.connect(func() -> void: skip_construction_pressed.emit())
 	row.add_child(_skip_build_button)
+
+	_cheat_money_button = UiBuild.icon_button(&"money")
+	_cheat_money_button.name = "CheatMoneyButton"
+	_cheat_money_button.tooltip_text = "Test: %s Geld gutschreiben" % UiFormat.compact_number(CHEAT_MONEY)
+	_cheat_money_button.pressed.connect(func() -> void: cheat_money_pressed.emit())
+	row.add_child(_cheat_money_button)
 
 	# Raten-Anzeige (HT-63) direkt unter den Kernressourcen – dieselbe Spalte,
 	# damit der Blick nicht springt.

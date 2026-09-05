@@ -36,6 +36,8 @@ const _ROWS: Array[Dictionary] = [
 	{"key": "state_capacity", "label": "Kapazität"},
 	{"key": "tax_rate", "label": "Steuersatz"},
 	{"key": "built", "label": "Bebaut"},
+	{"key": "town_hall", "label": "Rathaus-Stufe"},
+	{"key": "land_stage", "label": "Staatsgebiet"},
 ]
 
 # Der GameState-Singleton (Autoload-Name "GameManager").
@@ -52,6 +54,11 @@ const _ROWS: Array[Dictionary] = [
 
 # Der ProgressionManager (Autoload-Name "ProgressionManager"), für die Wissensrate.
 @onready var _progression: ProgressionCore = get_node("/root/ProgressionManager")
+
+# Der LandStageManager (Autoload-Name "LandStageManager"), für die Ausbaustufe
+# des Staatsgebiets. `get_node_or_null`, weil Werkzeuge und Tests das Overlay
+# auch ohne ihn hochziehen.
+@onready var _land_stages: LandStageLedger = get_node_or_null("/root/LandStageManager")
 
 # key -> Value-Label
 var _value_labels: Dictionary = {}
@@ -72,6 +79,9 @@ func _ready() -> void:
 	_game_state.tax_rate_changed.connect(_on_tax_rate_changed)
 
 	_grid.cell_changed.connect(_on_cell_changed)
+	_grid.building_changed.connect(_on_building_changed)
+	if _land_stages != null:
+		_land_stages.stage_changed.connect(_on_stage_changed)
 	_economy.income_per_minute_changed.connect(_on_income_changed)
 	_economy.tax_income_per_minute_changed.connect(_on_tax_income_changed)
 	_economy.jobs_total_changed.connect(_on_jobs_total_changed)
@@ -86,6 +96,7 @@ func _ready() -> void:
 	# Aktuellen Stand einmalig abgreifen.
 	_game_state.broadcast_state()
 	_update_built()
+	_update_land_stage()
 	_update_population()
 	_on_income_changed(_economy.income_per_minute)
 	_on_tax_income_changed(_economy.tax_income_per_minute)
@@ -230,7 +241,43 @@ func _on_tax_rate_changed(value: float) -> void:
 
 func _on_cell_changed(_cell: Vector2i, _state: GridState.CellState) -> void:
 	_update_built()
+	_update_land_stage()
+
+
+func _on_building_changed(_cell: Vector2i) -> void:
+	_update_land_stage()
+
+
+func _on_stage_changed(_stage: LandStageData) -> void:
+	_update_land_stage()
 
 
 func _update_built() -> void:
 	_set_value("built", "%d / %d" % [_grid.get_occupied_count(), GridState.CELL_COUNT])
+
+
+## Rathaus-Stufe und die daraus folgende Ausbaustufe des Staatsgebiets (HT-E29).
+##
+## Zwei Zeilen und nicht eine, weil beim Wachsen genau dazwischen der Fehler
+## sitzen kann: steht das Rathaus schon auf 10, während das Gebiet noch 16
+## Felder breit ist, liegt es an der Stufen-Regel; stimmen beide und die Karte
+## fehlt trotzdem, liegt es an der Plattform. Ohne diese Auskunft ist „die neue
+## Karte kommt nicht" nicht auseinanderzuhalten.
+func _update_land_stage() -> void:
+	var level: int = ProgressionCore.town_hall_level(_grid.get_all_buildings())
+	_set_value("town_hall", str(level))
+
+	var edge: int = _grid.get_active_area_size()
+	if _land_stages == null:
+		_set_value("land_stage", "%d x %d (keine Stufen)" % [edge, edge])
+		return
+
+	var stage: LandStageData = _land_stages.get_current()
+	var next: int = _land_stages.next_town_hall_level()
+	var outlook: String = "letzte Stufe"
+	if next > 0:
+		outlook = "naechste ab Rathaus %d" % next
+	_set_value(
+		"land_stage",
+		"%d x %d · %s · %s" % [edge, edge, stage.id if stage != null else "-", outlook]
+	)
