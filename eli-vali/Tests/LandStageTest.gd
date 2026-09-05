@@ -98,6 +98,15 @@ func _test_stages_fit_the_grid(stages: LandStageLedger) -> void:
 			% [last.area_size, GridState.GRID_SIZE]
 	)
 
+	# Und das Rathaus muss die verlangte Stufe ueberhaupt erreichen koennen –
+	# sonst waere die letzte Ausbaustufe totes Bauland.
+	var town_hall := (root.get_node("BuildingRegistry") as BuildingCatalog).get_data(&"town_hall")
+	_check(
+		town_hall != null and town_hall.effective_max_level() >= last.required_town_hall_level,
+		"das Rathaus reicht bis Stufe %d (ist %d)"
+			% [last.required_town_hall_level, town_hall.effective_max_level() if town_hall != null else 0]
+	)
+
 
 ## `stage_for_level` liefert die letzte erfüllte Stufe – die reine Regel dahinter.
 func _test_stage_for_level(stages: LandStageLedger) -> void:

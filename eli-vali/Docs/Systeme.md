@@ -228,8 +228,11 @@ mehr Spielraum im Puzzle.
   - Die größte Stufe füllt das Grid genau aus, die erste ist genau die
     Startfläche – beides prüft `LandStageTest`, damit Daten und Grid nicht
     auseinanderlaufen.
-  - **Offen:** das Rathaus hat derzeit `max_level = 6`; die dritte Stufe greift
-    also erst, wenn seine Ausbaustufen bis 10 reichen.
+  - Das Rathaus reicht dafür bis `max_level = 10` (Stufen 7–10 in
+    `Data/Buildings/TownHall.tres`, siehe „Gebäude-Upgrades"); `LandStageTest`
+    prüft, dass es die höchste verlangte Stufe wirklich erreichen kann.
+  - **Offen:** die Plattform-Modelle der Stufen 2 und 3 fehlen noch – bis dahin
+    füllt der `StateGround` den Ring um die Startplattform.
 - **`LandStageManager`** (Autoload, `Scripts/World/LandStageManager.gd`,
   `class_name LandStageLedger`) – rechnet aus der Rathaus-Stufe die Fläche aus
   und überträgt sie ans Grid. `get_all()`, `get_current()`,
@@ -577,14 +580,21 @@ Staatslevel-Sockel (HT-E15): erst ein Rathaus-Upgrade hebt `state_level` über 1
   Auswählen zeigt ein Toast Stufe und Ausbau-Preis. Das Rathaus
   (`demolishable = false`) ist wählbar und damit ausbaubar.
 - **`Data/Buildings/*.tres`** – Haus (`max_level = 6`, `HausLvl1..6`), Büro
-  (`max_level = 4`, `Bürolvl1..4`), Rathaus (`max_level = 6`,
-  `VerwaltungsgebaeudeLvl1..6`, `state_capacity_per_level` auf 6 Einträge
+  (`max_level = 4`, `Bürolvl1..4`), Rathaus (`max_level = 10`,
+  `VerwaltungsgebaeudeLvl1..6`, `state_capacity_per_level` auf 10 Einträge
   erweitert). Fabrik, Krankenhaus und Schule bleiben bei `max_level = 3` ohne
   Level-Modell (sichtbar über die Skalierung).
 - **`project.godot`** – neue Input-Action `build_upgrade` (U).
 
 Kein Balancing-Anspruch: alle Wachstumsraten, `max_level`-Werte und die
-Rathaus-Kapazitäten `[100, 250, 500, 850, 1300, 1900]` sind Platzhalter.
+Rathaus-Kapazitäten `[100, 250, 500, 850, 1300, 1900, 2600, 3400, 4300, 5300]`
+sind Platzhalter.
+
+Das Rathaus reicht seit Epic HT-E29 bis **Stufe 10**, weil daran das
+Staatsgebiet hängt (Stufe 5 und 10 vergrößern es). Die Stufen 7–10 setzen die
+bisherige Reihe fort – `upgrade_cost` weiter in 450er-Schritten (3000, 3450,
+3900, 4350), Jobs 20/23/25/28, gelieferte Staatskapazität 2600/3400/4300/5300.
+Eigene Modelle gibt es für sie noch nicht: sie tragen das Modell von Stufe 6.
 
 > **Seit HT-E19** kommen die Stufenwerte primär aus einer expliziten Tabelle
 > (`BuildingData.levels`); die hier beschriebene Wachstumsformel

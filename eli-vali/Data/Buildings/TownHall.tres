@@ -58,6 +58,42 @@ happiness = 2.0
 state_capacity_supply = 1900
 model_scene = ExtResource("7_lvl6")
 
+; Stufen 7-10 (Epic HT-E29): ab Stufe 5 und 10 waechst das Staatsgebiet, das
+; Rathaus muss also so weit reichen. Kosten steigen weiter um 450 je Ausbau,
+; die gelieferte Staatskapazitaet zieht staerker an. Eigene Modelle gibt es fuer
+; diese Stufen noch nicht - bis dahin steht das Modell von Stufe 6.
+[sub_resource type="Resource" id="Resource_lvl7"]
+script = ExtResource("2_foacu")
+upgrade_cost = 3000.0
+jobs = 20
+happiness = 2.0
+state_capacity_supply = 2600
+model_scene = ExtResource("7_lvl6")
+
+[sub_resource type="Resource" id="Resource_lvl8"]
+script = ExtResource("2_foacu")
+upgrade_cost = 3450.0
+jobs = 23
+happiness = 2.0
+state_capacity_supply = 3400
+model_scene = ExtResource("7_lvl6")
+
+[sub_resource type="Resource" id="Resource_lvl9"]
+script = ExtResource("2_foacu")
+upgrade_cost = 3900.0
+jobs = 25
+happiness = 2.0
+state_capacity_supply = 4300
+model_scene = ExtResource("7_lvl6")
+
+[sub_resource type="Resource" id="Resource_lvl10"]
+script = ExtResource("2_foacu")
+upgrade_cost = 4350.0
+jobs = 28
+happiness = 2.0
+state_capacity_supply = 5300
+model_scene = ExtResource("7_lvl6")
+
 [resource]
 script = ExtResource("1_data")
 id = &"town_hall"
@@ -66,12 +102,12 @@ sort_order = 6
 player_buildable = false
 demolishable = false
 cost = 500.0
-max_level = 6
-levels = Array[ExtResource("2_foacu")]([SubResource("Resource_swy6e"), SubResource("Resource_pkv3p"), SubResource("Resource_wq6hp"), SubResource("Resource_67q1f"), SubResource("Resource_esicx"), SubResource("Resource_5jo2c")])
+max_level = 10
+levels = Array[ExtResource("2_foacu")]([SubResource("Resource_swy6e"), SubResource("Resource_pkv3p"), SubResource("Resource_wq6hp"), SubResource("Resource_67q1f"), SubResource("Resource_esicx"), SubResource("Resource_5jo2c"), SubResource("Resource_lvl7"), SubResource("Resource_lvl8"), SubResource("Resource_lvl9"), SubResource("Resource_lvl10")])
 upgrade_cost = 750.0
 jobs = 5
 happiness = 2.0
-state_capacity_per_level = PackedInt32Array(100, 250, 500, 850, 1300, 1900)
+state_capacity_per_level = PackedInt32Array(100, 250, 500, 850, 1300, 1900, 2600, 3400, 4300, 5300)
 footprint = Vector2i(2, 2)
 allow_variation = false
 icon = ExtResource("8_icon")
