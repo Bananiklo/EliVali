@@ -551,6 +551,38 @@ func _clamp_to_area() -> void:
 	global_position = pos
 
 
+# --- Hinfahren (HT-173 / HT-226) --------------------------------------------
+
+## Wie lange eine Kamerafahrt dauert, wenn der Aufrufer nichts anderes sagt.
+const FOCUS_SECONDS: float = 0.6
+
+
+## Fährt den Zielpunkt auf `target` (Welt-Koordinaten; die Höhe ist egal, das
+## Rig bewegt sich in der XZ-Ebene).
+##
+## Bei „reduzierter Bewegung" (HT-180) **springt** die Kamera statt zu fahren.
+## Genau dafür gibt es diese Methode: eine Kamerafahrt ist die Bewegung, die
+## Betroffenen am meisten zusetzt, und sie darf deshalb nicht an fünf Stellen
+## einzeln gebaut werden. Wer die Kamera irgendwohin haben will, ruft das hier —
+## dann gilt die Einstellung automatisch mit.
+##
+## Angelegt für HT-173 („zeig mir, wo das passiert ist"), das die Fahrt selbst
+## noch bringt. Der Anschlag der Pan-Grenze (HT-115) gilt in beiden Fällen: die
+## Kamera fährt nicht aus der Fläche heraus, nur weil jemand es verlangt.
+func focus_on(target: Vector3, seconds: float = FOCUS_SECONDS) -> void:
+	var destination := Vector3(target.x, global_position.y, target.z)
+
+	if seconds <= 0.0 or SettingsStore.motion_reduced():
+		global_position = destination
+		_clamp_to_area()
+		return
+
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(self, ^"global_position", destination, seconds)
+	tween.tween_callback(_clamp_to_area)
+
+
 # --- Pan-Grenze (HT-115) ----------------------------------------------------
 
 ## Der erlaubte Bereich des Zielpunkts in der XZ-Ebene (x/y des `Rect2` sind

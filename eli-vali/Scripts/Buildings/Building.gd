@@ -17,7 +17,13 @@ signal upgraded(level: int)
 ## Ein Bauschritt ist abgeschlossen (Epic HT-E33): das Gebäude steht fertig da.
 ## Der `BuildController` stößt daraufhin die Neuberechnung der Fach-Manager an
 ## und gibt den Bauarbeiter wieder frei.
-signal construction_finished()
+##
+## `was_upgrade` unterscheidet den fertigen **Ausbau** vom fertigen **Neubau**
+## (HT-224). Der Unterschied lässt sich am Gebäude selbst nicht mehr ablesen:
+## `pending_level` ist beim Emit schon zurückgesetzt, und die Stufe sagt nichts
+## darüber, ob sie gerade gestiegen ist. Wer darauf verschieden reagieren will –
+## und sei es nur mit einem anderen Klang –, braucht die Angabe hier.
+signal construction_finished(was_upgrade: bool)
 
 # --- Bauzeit (Epic HT-E33) ---------------------------------------------------
 # Kein Bauschritt ist mehr sofort fertig: ein Neubau steht erst als Baustelle da,
@@ -270,7 +276,7 @@ func finish_construction() -> void:
 		_apply_data()
 		_play_upgrade_pop()
 
-	construction_finished.emit()
+	construction_finished.emit(pending > 0)
 
 
 ## Baukosten dieses Gebäudes (0, wenn keine Daten gesetzt sind). Der
@@ -526,6 +532,14 @@ func _play_upgrade_pop() -> void:
 	if target == null:
 		return
 	var final_scale: Vector3 = target.scale
+
+	# „Reduzierte Bewegung" (HT-180/HT-226): das Gebäude steht sofort auf seiner
+	# neuen Größe. Wer die Einstellung anhat, will keine Bewegung – und nicht
+	# eine kürzere. Dasselbe Muster wird HT-181 für die Bau-Animation brauchen.
+	if SettingsStore.motion_reduced():
+		target.scale = final_scale
+		return
+
 	target.scale = final_scale * UPGRADE_POP_OVERSHOOT
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

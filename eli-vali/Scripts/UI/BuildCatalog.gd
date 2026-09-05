@@ -213,9 +213,11 @@ func _set_open(value: bool) -> void:
 	_slide_tween.tween_method(_apply_slide, _slide, target, SLIDE_SECONDS)
 
 
+## Spieler-Einstellung „reduzierte Bewegung" (HT-180). Die Antwort steht seit
+## HT-226 an einer Stelle: sechs Kopien derselben zwei Zeilen waren sechs
+## Gelegenheiten, sie auseinanderlaufen zu lassen.
 func _reduce_motion() -> bool:
-	var settings := get_node_or_null("/root/Settings") as SettingsStore
-	return settings != null and settings.get_bool(SettingsStore.KEY_REDUCE_MOTION)
+	return SettingsStore.motion_reduced()
 
 
 ## Die einzige Stelle, die die Schublade bewegt: sie setzt Schublade und Knopf

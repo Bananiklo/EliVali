@@ -8,8 +8,8 @@ class_name SettingsStore
 ## Warum eine zweite Ablage neben `SaveManager`? Weil beides verschiedenen Dingen
 ## gehört: der Spielstand beschreibt **den Staat** (Geld, Gebäude, Wissen) und
 ## wird von „Neues Spiel" gelöscht; die Einstellungen beschreiben **den Spieler**
-## (Schnellbau, später Lautstärke HT-176, Haptik HT-179, reduzierte Bewegung
-## HT-180) und überleben jeden Neustart. Läge der Schnellbau-Schalter im
+## (Schnellbau, Lautstärke HT-177, Haptik/Vibration HT-180, reduzierte
+## Bewegung) und überleben jeden Neustart. Läge der Schnellbau-Schalter im
 ## Spielstand, stünde er nach jedem „Neues Spiel" wieder auf Aus – das wäre eine
 ## Bevormundung, keine Einstellung.
 ##
@@ -41,6 +41,29 @@ const KEY_QUICK_BUILD: StringName = &"quick_build"
 ## animiert. Bereits hier angelegt, weil die Freischalt-Überblendung der
 ## Bau-Karten (HT-193) sie schon respektieren soll.
 const KEY_REDUCE_MOTION: StringName = &"reduce_motion"
+
+# --- Ton & Haptik (Epic HT-E44) ----------------------------------------------
+# Vier Regler statt einem: wer die Musik leiser dreht, will meist trotzdem hören,
+# ob sein Bau angekommen ist. Gespeichert wird **linear 0..1** – so, wie der
+# Regler steht. Die Umrechnung nach Dezibel gehört dem `AudioDirector`; stünde
+# sie hier, hätte die Einstellung zwei Wahrheiten (Zahl und Kurve).
+
+## Summenlautstärke (HT-177). Wirkt auf alles, auch auf die Musik.
+const KEY_VOLUME_MASTER: StringName = &"volume_master"
+
+## Lautstärke der Musikschichten (HT-225).
+const KEY_VOLUME_MUSIC: StringName = &"volume_music"
+
+## Lautstärke der Weltklänge: bauen, abreißen, fertig werden (HT-224).
+const KEY_VOLUME_SFX: StringName = &"volume_sfx"
+
+## Lautstärke der Oberflächen-Klänge: Menüs, Karten, Skills (HT-224).
+const KEY_VOLUME_UI: StringName = &"volume_ui"
+
+## Vibration (HT-180). Voreinstellung **an**: die kurze Rückmeldung im Daumen
+## ist auf dem Handy ein Teil der Bedienung, kein Effekt. Auf Geräten ohne
+## Vibration bleibt der Schalter folgenlos – `Haptics` fragt zuerst das Gerät.
+const KEY_HAPTICS: StringName = &"haptics"
 
 # --- Skill-Tree (HT-160 / HT-163) -------------------------------------------
 # Wo der Spieler im Baum zuletzt war, gehört zu ihm und nicht zum Staat: nach
@@ -82,6 +105,13 @@ static func defaults() -> Dictionary:
 	return {
 		String(KEY_QUICK_BUILD): false,
 		String(KEY_REDUCE_MOTION): false,
+		# Musik leiser als die Klangeffekte: sie läuft dauernd, die Effekte
+		# antworten auf eine Handlung – und die soll man hören.
+		String(KEY_VOLUME_MASTER): 0.8,
+		String(KEY_VOLUME_MUSIC): 0.5,
+		String(KEY_VOLUME_SFX): 0.9,
+		String(KEY_VOLUME_UI): 0.7,
+		String(KEY_HAPTICS): true,
 		String(KEY_SKILL_TAB): "",
 		String(KEY_SKILL_FILTER): 0,
 		String(KEY_SKILL_HINT_HIDDEN): false,
@@ -108,6 +138,21 @@ func set_value(key: StringName, value: Variant) -> void:
 	_values[name] = value
 	save()
 	changed.emit(key, value)
+
+
+## Ist „reduzierte Bewegung" (HT-180) eingeschaltet?
+##
+## Statisch und hier, weil inzwischen ein halbes Dutzend UI-Stellen dieselbe
+## Frage stellt und jede ihren eigenen Helfer dafür hatte – sechs Kopien
+## derselben zwei Zeilen sind sechs Gelegenheiten, die Antwort auseinanderlaufen
+## zu lassen. Ohne laufendes `Settings`-Autoload (Unit-Test) gilt „nein": eine
+## Animation zu zeigen ist der harmlosere Fehler.
+static func motion_reduced() -> bool:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return false
+	var store := tree.root.get_node_or_null(^"Settings") as SettingsStore
+	return store != null and store.get_bool(KEY_REDUCE_MOTION)
 
 
 ## Alle Einstellungen als Kopie (Debug, Tests).

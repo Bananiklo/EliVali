@@ -3176,12 +3176,17 @@ Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Abla
   Spielstand). `process_mode = ALWAYS`, damit die Schalter im pausierten
   Pause-Menü reagieren.
 - Schlüssel als Konstanten statt loser Strings: `KEY_QUICK_BUILD` (HT-152),
-  `KEY_REDUCE_MOTION` (vorbereitet für HT-180, schon von der Freischalt-
-  Überblendung der Bau-Karten respektiert) sowie `KEY_SKILL_TAB`,
-  `KEY_SKILL_FILTER` und `KEY_SKILL_HINT_HIDDEN` (HT-160/HT-163: wo der Spieler
-  im Skill-Tree zuletzt war und ob er die Empfehlung weggeklickt hat). Später
-  kommen Lautstärke (HT-176) und Haptik (HT-179) dazu – es reicht, sie in
-  `defaults()` einzutragen.
+  `KEY_REDUCE_MOTION` (HT-180) sowie `KEY_SKILL_TAB`, `KEY_SKILL_FILTER` und
+  `KEY_SKILL_HINT_HIDDEN` (HT-160/HT-163: wo der Spieler im Skill-Tree zuletzt
+  war und ob er die Empfehlung weggeklickt hat). Dazu seit Epic HT-E44 die vier
+  Lautstärken `KEY_VOLUME_MASTER` / `_MUSIC` / `_SFX` / `_UI` (HT-177,
+  gespeichert **linear 0..1** – so, wie der Regler steht; die Umrechnung nach
+  Dezibel gehört dem `AudioDirector`) und `KEY_HAPTICS` (HT-180, Voreinstellung
+  **an**). Eine neue Einstellung dazuzunehmen heißt nach wie vor: eine Zeile in
+  `defaults()`.
+- `SettingsStore.motion_reduced()` ist die **eine** Antwort auf „reduzierte
+  Bewegung“ (HT-180). Vorher hatte jede Animationsstelle ihre eigene Kopie
+  derselben zwei Zeilen – sechs Gelegenheiten, sie auseinanderlaufen zu lassen.
 - API: `get_value` / `get_bool` / `set_value` (schreibt sofort und meldet
   `changed(key, value)`) / `get_all` / `reset_to_defaults` / `load_settings` /
   `save`.
@@ -3194,10 +3199,205 @@ Aus – das wäre eine Bevormundung, keine Einstellung. Deshalb eine zweite Abla
   in der `PlacementBar` **und** im Pause-Menü. Beide schreiben nach `Settings`;
   der `BuildController` hängt an `changed` und zieht nach.
 
+## Klang & Haptik (Epic HT-E44)
+
+Vor diesem Epic war das Spiel vollständig stumm. Ton ist der billigste große
+Sprung im Spielgefühl: ein Bau ohne Geräusch fühlt sich an wie ein Klick auf
+einen Knopf, ein Bau mit Geräusch wie eine Handlung.
+
+### Woher der Ton kommt
+
+Das Repo bringt **keine Audiodateien** mit und soll auch keine mitbringen:
+`.gitattributes` steht auf `* text=auto`, Binärdaten gehören hier nicht hinein,
+und jede fremde Datei zöge eine Lizenzfrage nach sich. Stattdessen wird jeder
+Klang zur Laufzeit gerechnet – `ToneForge` (`Scripts/Core/Audio/ToneForge.gd`)
+erzeugt aus einem Rezept-`Dictionary` einen `AudioStreamWAV`.
+
+Das ist keine Notlösung, sondern hat drei handfeste Vorteile: die Lizenzlage ist
+trivial (Eigenerzeugung), eine Schleife lässt sich **mathematisch** nahtlos
+machen statt in einem Editor „gut genug" geschnitten, und das Ergebnis ist im
+Headless-Test nachrechenbar – Rahmenzahl, Format, Spitzenpegel, Schleifenstoß.
+
+**Datei-Vorrang als Hintertür:** zu jeder id sucht der `AudioDirector` zuerst
+`res://Audio/SFX/<id>.wav` bzw. `.ogg`. Gibt es die Datei, gewinnt sie. Ein
+später gekaufter Klangsatz ist damit ein reiner Datei-Drop ohne Code-Änderung;
+Bus, Pegel, Streuung und Vibration aus der `.tres` gelten weiter.
+
+### Arbeitsteilung
+
+| Wer | weiß | weiß nicht |
+|---|---|---|
+| `AudioManager` (`class_name AudioDirector`) | **wie** etwas klingt: Bus, Pegel, Stimmen, Entprellung, Musik-Mischung | kein einziges Spielereignis |
+| `AudioCues` (`class_name AudioCueBoard`) | **wann** etwas klingt: die vollständige Liste der Ereignisse | keine Klangparameter |
+| UI und Welt | nichts von beidem – sie melden sich einmal an | |
+
+Das ist der Grund, warum in der UI keine `play_sfx`-Aufrufe verstreut liegen.
+Wer einen Klang sucht, sucht in einer Datei; wer einen hinzufügt, fügt eine
+Zeile hinzu.
+
+### Busse und Lautstärke (HT-177)
+
+`Master → Music / SFX / UI`, erzeugt von `Tools/BuildAudioBuses.gd` nach
+`Data/Audio/DefaultBusLayout.tres` (dasselbe Muster wie `Tools/BuildTheme.gd`:
+ein `.tres` mit Effekt-Unterressourcen ist im Diff unlesbar). Auf dem Musik-Bus
+hängt ein `AudioEffectLowPassFilter` – der Schalter für den Menü-Kontext.
+
+Vier Busse statt einem, damit der Spieler die Musik leiser drehen kann, ohne die
+Rückmeldung auf seine eigenen Aktionen zu verlieren. Die Regler stehen im
+Pause-Menü in einer eigenen Ansicht (`_show_settings()`); sie schreiben nach
+`Settings` und kennen den `AudioServer` nicht. Fehlt das Bus-Layout, legt
+`_ensure_buses()` die Busse zur Laufzeit selbst an – die Lautstärke-Regelung
+darf an einer verlegten Datei nicht scheitern.
+
+**Vier Mechaniken, die sonst jede Aufrufstelle einzeln lösen müsste:**
+
+- **Doppelklang.** Zwei Ereignisse derselben id im selben Frame ergeben einen
+  Klang, nicht zwei (`should_play`) – sonst klänge jeder Mehrfeld-Bau doppelt so
+  laut wie ein normaler. Für Ereignisse, die über viele Frames rattern können
+  (Wischen über die Bau-Leiste), gibt es zusätzlich `retrigger_seconds`.
+- **Stimmen.** Ein fester Pool aus 12 `AudioStreamPlayer`; ist keine Stimme
+  frei, wird die älteste gestohlen (`pick_voice`). Dazu ein harter Deckel von 3
+  gleichzeitigen Stimmen je id – das ist die eigentliche Übersteuerungs-Bremse,
+  wenn jemand zwanzig Häuser in einer Sekunde setzt.
+- **Fehlende Klänge.** Eine unbekannte id ist eine Warnung und Stille, nie ein
+  Absturz.
+- **Ladevorgang.** `set_suspended(true/false)` klammert `load_game()` und
+  `new_game()`. Ohne das feuerte ein Spielstand mit vierzig Gebäuden vierzig
+  Fertigstellungs-Klänge in denselben Frame.
+
+### Das Klang-Set (HT-178)
+
+Zwölf `SoundData` in `Data/Audio/SFX/`. Datengetrieben wie alles im Projekt:
+einen Klang lauter zu drehen oder tiefer zu stimmen ist eine Änderung an einer
+`.tres`, kein Umbau.
+
+| id | Ereignis | Signal-Quelle | Bus |
+|---|---|---|---|
+| `build_place` | Gebäude gesetzt | `BuildController.building_placed` | SFX |
+| `build_done` | Neubau fertig | `BuildController.construction_finished(false)` | SFX |
+| `upgrade_done` | Ausbau fertig | `BuildController.construction_finished(true)` | SFX |
+| `demolish` | Abriss | `BuildController.building_demolished` | SFX |
+| `skill_bought` | Skill gekauft | `SkillManager.skill_purchased` | UI |
+| `research_done` | Forschung fertig | `SkillManager.research_completed` | UI |
+| `level_up` | Staatslevel-Aufstieg | `ProgressionManager.state_level_up` | SFX |
+| `achievement` | Auszeichnung | `AchievementManager.achievement_unlocked` | UI |
+| `blocked` | blockierte Aktion | `BuildController.action_blocked` | UI |
+| `menu_open` / `menu_close` | Panel auf/zu | `visibility_changed` der 9 Panels | UI |
+| `card_tap` | Bau-Karte angetippt | `BuildCatalog.building_selected` | UI |
+
+**Erfolg gegen Fehler** ist die halbe Miete des Tickets und deshalb bewusst
+gebaut: Erfolg klingt **aufwärts, konsonant, hell**; der Fehler **abwärts,
+kleine Sekunde, gedämpft und 4 dB leiser**. Kein Buzzer – das Ticket verlangt
+ausdrücklich „ohne unangenehm zu sein".
+
+**Gemeinsame Lautheit und ein Format** sind Eigenschaften des Generators, nicht
+Handarbeit: `ToneForge` liefert ausschließlich 22050 Hz, mono, 16 Bit und
+normiert jedes Ergebnis auf denselben Spitzenpegel; die Feinabstimmung läuft
+danach über `gain_db` je `.tres`. `MAX_SFX_SECONDS = 1.2` ist die harte
+Obergrenze, im Test geprüft.
+
+**Fünf Signale mussten dafür angelegt werden** – ohne sie gäbe es keine
+„bestehende Signal-Stelle", an die die Klänge andocken könnten:
+`building_placed`, `building_demolished`, `action_blocked` und das
+weitergereichte `construction_finished` im `BuildController`, dazu
+`research_completed` im `SkillManager`. Außerdem trägt
+`Building.construction_finished` jetzt ein `was_upgrade` – vorher war ein
+fertiger Neubau von einem fertigen Ausbau nicht zu unterscheiden, weil
+`pending_level` beim Emit schon zurückgesetzt ist.
+
+### Musik mit Intensitätsstufen (HT-179)
+
+**Kein Stück, das gewechselt wird, sondern ein Stapel.** Drei Schichten gleicher
+Länge, gleichen Tempos und gleicher Tonart laufen gleichzeitig und synchron; die
+Intensität ist ihre Lautstärke. Damit ist ein Schnitt **strukturell unmöglich** –
+es gibt nie einen Sprung in der Wiedergabeposition, und ein Wechsel mitten im
+Takt klingt trotzdem richtig. Zwischen zwei getrennten Stücken wäre ein sauberer
+Wechsel Glückssache.
+
+| Schicht | Inhalt | hörbar ab | im Menü |
+|---|---|---|---|
+| `pad` | ruhige Fläche, Grundakkorde | Staatslevel 1 | bleibt |
+| `pulse` | Achtel-Arpeggio | Staatslevel 3 | geht |
+| `lift` | Gegenstimme oben | Staatslevel 6 | geht |
+
+Die Schwellen stehen als `min_state_level` in den `.tres`, nicht im Code – wann
+sich der Staat „größer anhören" soll, ist Balancing.
+
+Gekoppelt an `GameManager.state_level_changed` und bewusst **nicht** an
+`state_level_up`: Ersteres feuert auch beim Laden, sodass ein Staat auf Stufe 8
+sofort nach Stufe 8 klingt. Der Menü-Kontext (`set_music_context`) lässt nur
+`pad` stehen, nimmt 6 dB weg und fährt den Tiefpass von 20 kHz auf 900 Hz:
+dieselbe Fläche, aber hinter Glas. HT-172 (Startbildschirm) findet damit eine
+fertige Schnittstelle vor.
+
+**Die Musik setzt einige Sekunden nach dem Spielstart ein, und das ist Absicht.**
+Eine Minute Klang zu rechnen kostet gemessene ~7 Sekunden; auf dem Hauptfaden
+wäre das ein eingefrorener Start. Die Synthese läuft deshalb auf einem
+`WorkerThreadPool`-Faden, der Stapel wird eingehängt, sobald er fertig ist, und
+blendet dann über 2,5 s auf. Ein Spiel, das nach fünf Sekunden zu klingen
+beginnt, fällt niemandem auf; eines, das fünf Sekunden steht, jedem.
+
+Musik ganz aus (`volume_music = 0`) mutet den Musik-Bus. Die Klangeffekte hängen
+an SFX/UI und bleiben unberührt.
+
+### Haptik (HT-180)
+
+`Scripts/Core/Haptics.gd`, rein statisch und **kein Autoload**: es gibt keinen
+Zustand zu halten, und ein weiteres Autoload in einer 24 Einträge langen Liste
+wäre Ballast.
+
+Ausgelöst wird die Vibration **nicht** über einen zweiten Satz Signale, sondern
+über `SoundData.haptic_ms`: wer den Klang bekommt, bekommt auch den Impuls. So
+steht die Liste der Ereignisse, die sich „anfühlen" sollen, genau einmal im
+Projekt, und die Entprellung aus HT-177 schützt automatisch beides.
+
+| Ereignis | Dauer |
+|---|---|
+| Gebäude gesetzt | `MS_LIGHT` 10 ms |
+| Ausbau fertig | `MS_MEDIUM` 22 ms |
+| blockierte Aktion | `MS_ERROR` 45 ms |
+| Staatslevel-Aufstieg | `MS_TRIUMPH` 60 ms |
+
+Der Fehler ist **länger als jeder Erfolg** – der Daumen erkennt den Unterschied
+schneller, als das Auge den Toast liest. Auf dem Desktop erreicht `pulse()` die
+Engine-Funktion gar nicht erst (`OS.has_feature("mobile")` wird vorher gefragt):
+das ist der Unterschied zwischen „wirkungslos" und „wirkungslos ohne Warnungen".
+
+### Reduzierte Bewegung (HT-180)
+
+Die Sammelstelle für alle, denen Bewegung zu viel wird. Der Schalter liegt in
+`Settings`, die Antwort gibt `SettingsStore.motion_reduced()`, und ausgewertet
+wird sie in: Bau-Karten-Freischaltung (`BuildCard`), Schublade (`BuildCatalog`),
+Zelebrierungen (`Celebration`, HT-149 – auch die Funken bleiben aus),
+Zahlen-Ticks (`KitStatChip`), aufsteigende Zahlen (`FloatingText`), der
+Ausbau-Animation (`Building._play_upgrade_pop`), dem Toast (`Toast._animate`)
+und der Kamerafahrt (`CameraRig.focus_on` springt statt zu fahren).
+
+`focus_on()` ist zugleich der Aufhänger für **HT-173**: eine Kamerafahrt ist die
+Bewegung, die Betroffenen am meisten zusetzt, und sie darf deshalb nicht an fünf
+Stellen einzeln gebaut werden. Wer die Kamera irgendwohin haben will, ruft das –
+dann gilt die Einstellung automatisch mit. Dasselbe gilt für **HT-181**
+(Bau-Animation), das dem Muster in `_play_upgrade_pop` folgen soll.
+
+Bewusst **nicht** abgeschaltet wird die Eingabe-Glättung der Kamera
+(`_update_pan` / `_update_rotation` / `_update_zoom`): das ist Eingabelatenz,
+keine „Bewegung" – sie abzuschalten macht die Steuerung schlechter, nicht
+zugänglicher.
+
+### Lizenzlage
+
+Alle Klänge und Musikschichten entstehen zur Laufzeit aus `ToneForge`. Es gibt
+**keine fremden Audiodateien und keine Drittlizenz**. Wird später eine Datei nach
+`Audio/SFX/` oder `Audio/Music/` gelegt, ist sie vorher in `Audio/LIZENZEN.md`
+mit Quelle, Lizenz und Datum einzutragen – erst dann greift der Datei-Vorrang.
+
 ## Spielstand & Pause (HT-E20)
 
-Escape hält das Spiel an und zeigt ein Menü mit **Weiter**, den
-**Einstellungs-Schaltern** (HT-153: „Direkt bauen", „Reduzierte Bewegung"),
+Escape hält das Spiel an und zeigt ein Menü mit **Weiter**,
+**Einstellungen** (HT-153/HT-177/HT-180: seit Epic HT-E44 eine eigene Ansicht
+mit vier Lautstärke-Reglern und den Schaltern „Direkt bauen", „Reduzierte
+Bewegung" und „Vibration" – sieben Bedienelemente hätten die Hauptansicht
+gesprengt, in der die eine wichtige Aktion „Weiter" heißt),
 **Jetzt speichern**, **Speichern & Beenden**, **Staat neu gründen** samt
 **Verfassung & Perks** (HT-124, siehe Epic HT-E31) und **Neues Spiel**. Der
 Spielstand liegt als lesbares
@@ -3783,5 +3983,25 @@ Selbsttests als `SceneTree`-Skripte (Exit-Code 0 = bestanden):
   zieht die Ränder sofort nach und der Container hängt an `size_changed` des
   Fensters. Dass HUD, Baukatalog, Platzier-Leiste, Gebäude-Panel und Skill-Tree
   ihn tatsächlich einsetzen, prüft `GameUiTest.gd` an der echten `World.tscn`.
+
+- `Tests/AudioTest.gd` – Klang und Haptik (Epic HT-E44). Braucht **kein
+  Audiogerät**; genau dafür sind die Rechenteile der Klangschicht statisch und
+  seiteneffektfrei. Geprüft werden die reinen Entscheidungen (Lautstärke-Kurve
+  inkl. Stummschwelle und endlicher Untergrenze, Entprellung im selben Frame,
+  Stimmenvergabe „freie zuerst, sonst die älteste", beidseitige
+  Tonhöhen-Streuung, Intensitätsstufen: auf Stufe 1 klingt etwas, sie wachsen
+  monoton, der Menü-Kontext ist eine echte Teilmenge, alle Musikschichten sind
+  exakt gleich lang), `ToneForge` (Rahmenzahl, 16 Bit mono, gemeinsame
+  Abtastrate, Normierung auf den Zielpegel, Kürzung eines zu langen Klangs,
+  leeres Rezept = stumm statt Absturz, Frequenz-Quantisierung) und vor allem der
+  **Schleifenstoß**: `loop_mode`/`loop_begin`/`loop_end` und dass der Sprung vom
+  letzten zum ersten Sample unter der Hörschwelle liegt – die maschinenprüfbare
+  Fassung von „läuft nicht hörbar in eine Wiederholung". Dazu die Vollzähligkeit
+  des Katalogs (zu jeder id in `AudioCueBoard.CUES` gibt es eine `SoundData`;
+  gültiger Bus, Rezept vorhanden, Länge unter der Obergrenze; genau die vier
+  Haptik-Ereignisse vibrieren und sonst keines; der Fehlerklang ist leiser und
+  fühlt sich länger an als der Erfolg; der Bau-Klang streut), die Haptik-Dauern
+  (Fehler länger als jeder Erfolg, `pulse()` läuft ohne Gerät durch) und die
+  neuen Einstellungs-Schlüssel samt Voreinstellungen.
 
 Ausführen: `Godot --headless --script res://Tests/<Name>.gd`

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"achievement"
+bus = "UI"
+gain_db = -1.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.0
+haptic_ms = 0
+recipe = {"seconds": 0.8, "layers": [{"wave": "sine", "notes": [1046.5], "attack": 0.002, "curve": 1.4, "gain": 1.0}, {"wave": "sine", "notes": [1567.98], "seconds": 0.5, "attack": 0.002, "curve": 2.5, "gain": 0.35}, {"wave": "sine", "notes": [2093.0], "seconds": 0.25, "curve": 3.5, "gain": 0.18}]}

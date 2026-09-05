@@ -195,6 +195,10 @@ func load_game() -> bool:
 		return false
 
 	_loading = true
+	# Ein Spielstand mit vierzig Gebäuden baut die Welt in einem Rutsch wieder
+	# auf. Ohne diese Klammer feuerte jedes davon seinen Fertigstellungs-Klang
+	# in denselben Frame – das Laden klänge wie ein Feuerwerk (HT-223).
+	_set_audio_suspended(true)
 
 	# Erfolge zuerst (HT-145): der AchievementManager prüft bei jeder Änderung
 	# von Geld/Wissen/Bevölkerung nach. Stünde die Wiederherstellung nach
@@ -261,6 +265,7 @@ func load_game() -> bool:
 	_last_offline_report = _apply_offline_progress(_last_offline_seconds)
 
 	_loading = false
+	_set_audio_suspended(false)
 	return true
 
 
@@ -274,6 +279,9 @@ func load_game() -> bool:
 ## Rekord noch eine Auszeichnung kosten.
 func new_game() -> void:
 	_loading = true
+	# Wie beim Laden: der Wiederaufbau ist kein Spielgeschehen und soll nicht
+	# klingen (HT-223).
+	_set_audio_suspended(true)
 
 	# Ein Neustart hat keine Abwesenheit – sonst würde der Bericht des vorigen
 	# Ladevorgangs weiterhin bereitliegen.
@@ -310,6 +318,15 @@ func new_game() -> void:
 		meta.apply_start_bonuses()
 
 	_loading = false
+	_set_audio_suspended(false)
+
+
+## Klammert einen Wiederaufbau, damit er stumm bleibt (HT-223). Ohne
+## `AudioManager`-Autoload (Unit-Test) passiert nichts.
+func _set_audio_suspended(value: bool) -> void:
+	var audio := get_node_or_null(^"/root/AudioManager") as AudioDirector
+	if audio != null:
+		audio.set_suspended(value)
 
 
 # --- Offline-Fortschritt (HT-E25) -------------------------------------------

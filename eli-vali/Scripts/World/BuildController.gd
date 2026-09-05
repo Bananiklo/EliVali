@@ -50,6 +50,35 @@ signal placement_impact_changed(impact: Dictionary)
 ## ist Sache der UI.
 signal synergy_applied(world_position: Vector3, happiness: float, income: float)
 
+## Ein Gebäude ist gesetzt worden (HT-224). Der Moment des **Setzens**, nicht
+## der Fertigstellung: die kommt später über `construction_finished`. Bis hierher
+## meldete der Controller nur `synergy_applied`, und das feuert nur, wenn die
+## Nachbarschaft tatsächlich etwas beiträgt – ein Bau auf freiem Feld war für
+## alles außerhalb dieser Datei unsichtbar.
+signal building_placed(data: BuildingData, cell: Vector2i)
+
+## Ein Gebäude ist abgerissen worden (HT-224). `data` ist die Kopie, die zu
+## diesem Gebäude gehörte – der Knoten selbst ist gleich weg.
+signal building_demolished(data: BuildingData, cell: Vector2i)
+
+## Ein Bauschritt an einem Gebäude dieses Controllers ist fertig (HT-224);
+## `was_upgrade` trennt Ausbau von Neubau.
+##
+## Weitergereicht statt direkt am `Building` abgegriffen: sonst müsste jeder
+## Zuhörer sich an jedes einzelne Gebäude hängen – auch an die, die es beim
+## Verbinden noch gar nicht gibt.
+signal construction_finished(was_upgrade: bool)
+
+## Eine Aktion des Spielers hat nicht stattgefunden (HT-224). `reason` ist einer
+## der `PLACEMENT_*`- oder `BLOCKED_*`-Schlüssel.
+##
+## Der Grund steht schon in den Toasts – aber als Satz, nicht als Schlüssel, und
+## nur für die Fälle des Platzierens. Damit „höchste Stufe", „kein Bauarbeiter"
+## und „nicht abreißbar" nicht stumm bleiben, gibt es dieses Signal zusätzlich
+## zum Text: `_notify()` bleibt so ein reiner Toast-Helfer und muss nicht raten,
+## was eine Meldung bedeutet.
+signal action_blocked(reason: StringName)
+
 ## Ein Gebäude wurde ausgewählt (`null` = Auswahl aufgehoben).
 signal selection_changed(building: Building)
 
@@ -82,6 +111,21 @@ const PLACEMENT_NO_CAPACITY: StringName = &"no_capacity"
 const PLACEMENT_BUILT: StringName = &"built"
 ## Alle Bauarbeiter sind beschäftigt (HT-E33): erst muss ein Bau fertig werden.
 const PLACEMENT_NO_BUILDER: StringName = &"no_builder"
+
+# --- Blockade-Gründe außerhalb des Platzierens (HT-224) ----------------------
+# Ausbauen und Abreißen scheitern an anderen Dingen als das Setzen. Eigene
+# Schlüssel statt der `PLACEMENT_*`, wo sich die Bedeutung unterscheidet – nur
+# `no_money`, `no_capacity` und `no_builder` heißen in beiden Fällen dasselbe
+# und werden deshalb wiederverwendet.
+
+## Es ist gar nichts ausgewählt (Taste ohne Auswahl).
+const BLOCKED_NO_SELECTION: StringName = &"no_selection"
+## Das Gebäude steht schon auf seiner höchsten Stufe (HT-E16).
+const BLOCKED_MAX_LEVEL: StringName = &"max_level"
+## An diesem Gebäude läuft bereits ein Bauschritt (HT-E33).
+const BLOCKED_UNDER_CONSTRUCTION: StringName = &"under_construction"
+## Dieser Gebäudetyp lässt sich nicht abreißen (Rathaus, HT-E17).
+const BLOCKED_NOT_DEMOLISHABLE: StringName = &"not_demolishable"
 
 ## Generische Gebäude-Szene (`Building.tscn`), die auf eine freie Zelle gesetzt
 ## und mit der aktiven `BuildingData` bestückt wird.
@@ -217,6 +261,14 @@ func _ready() -> void:
 	_game_state.state_capacity_used_changed.connect(_on_placement_condition_changed)
 	_game_state.state_capacity_max_changed.connect(_on_placement_condition_changed)
 	_game_state.state_level_changed.connect(_on_placement_condition_changed)
+
+	# Klang (HT-224): die Welt meldet sich einmal an und weiß danach nichts mehr
+	# davon – welches Ereignis wie klingt, steht in `AudioCues`. Bewusst **vor**
+	# dem Laden: der Ladevorgang klammert sich selbst in `set_suspended()`, und
+	# so ist die Verdrahtung fertig, bevor der erste echte Bau passiert.
+	var cues := get_node_or_null("/root/AudioCues") as AudioCueBoard
+	if cues != null:
+		cues.register_world(self)
 
 	# Spielstand (HT-E20): gibt es einen, baut ihn der SaveManager über die
 	# Rückrufe unten wieder auf – sonst startet ein frisches Spiel mit dem
@@ -788,8 +840,8 @@ func confirm_placement() -> bool:
 		_refresh_builders()
 	else:
 		# Ein Gebäudetyp ohne Bauzeit steht sofort – derselbe Abschluss-Weg,
-		# nur ohne Warten.
-		_on_construction_finished(building)
+		# nur ohne Warten. `false`, weil ein Neubau nie ein Ausbau ist.
+		_on_construction_finished(false, building)
 
 	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
@@ -798,6 +850,7 @@ func confirm_placement() -> bool:
 		_ghost.set_building(_placement_data, true, _placement_data.get_footprint())
 
 	_announce_synergy(cell, size, impact)
+	building_placed.emit(building.data, cell)
 
 	_set_target(GridState.INVALID_CELL)
 	_update_placement_status()
@@ -829,7 +882,7 @@ func _announce_synergy(cell: Vector2i, size: Vector2i, impact: Dictionary) -> vo
 ## Ein Bauschritt ist fertig: die Fach-Manager rechnen neu (ein Ausbau hat gerade
 ## erst seine Stufe bekommen), der Bauarbeiter ist wieder frei, und ein
 ## Großprojekt wird jetzt – und keine Sekunde früher – wirksam.
-func _on_construction_finished(building: Building) -> void:
+func _on_construction_finished(was_upgrade: bool, building: Building) -> void:
 	# `is_instance_valid`, nicht nur `null`: ein Gebäude aus dem Spielstand, das
 	# nicht ins Grid gepasst hat, ist beim aufgeschobenen Abschluss schon
 	# abgeräumt.
@@ -845,6 +898,8 @@ func _on_construction_finished(building: Building) -> void:
 	var wonder := building.data as WonderData
 	if wonder != null and _wonders != null:
 		_wonders.complete(wonder.id)
+
+	construction_finished.emit(was_upgrade)
 
 
 ## Sagt dem `ConstructionManager`, dass sich die Zahl der belegten Bauarbeiter
@@ -998,7 +1053,12 @@ func _on_placement_condition_changed(_value: Variant) -> void:
 ## Toast für den Fall, dass der Spieler trotz gesperrtem Button baut (Tastatur,
 ## Doppeltipp im selben Frame). Der Regelfall ist der Hinweis in der
 ## Platzier-Leiste – der Toast ist die Rückfallebene.
+##
+## Die Meldung nach außen (`action_blocked`) steht **vor** den Rückgaben: sie
+## gilt auch dann, wenn es gerade keinen Toast gibt. Ein Fehlversuch ohne
+## sichtbaren Text soll trotzdem hörbar sein.
 func _notify_placement_blocked(status: StringName) -> void:
+	action_blocked.emit(status)
 	if _toast == null or _placement_data == null:
 		return
 	var name_text: String = _placement_data.display_name
@@ -1077,12 +1137,14 @@ func get_selected_building() -> Building:
 ## (HT-165). Einzigartige Gebäude (Rathaus, HT-E17) prallen mit Hinweis ab.
 func demolish_selected() -> bool:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
+		action_blocked.emit(BLOCKED_NO_SELECTION)
 		return false
 
 	var building := _selected_building as Building
 	if building != null and building.data != null and not building.data.demolishable:
 		if _toast != null:
 			_toast.show_message("%s kann nicht abgerissen werden" % building.data.display_name)
+		action_blocked.emit(BLOCKED_NOT_DEMOLISHABLE)
 		return false
 
 	var refund := _building_cost(_selected_building) * BuildingCosts.refund_ratio(refund_ratio)
@@ -1095,6 +1157,11 @@ func demolish_selected() -> bool:
 	if _wonders != null and building != null and building.data is WonderData:
 		_wonders.remove(building.data.id)
 
+	# Vor dem Abräumen festhalten: `deselect()` und `queue_free()` nehmen gleich
+	# beides mit, die Meldung braucht es aber noch.
+	var demolished_data: BuildingData = building.data if building != null else null
+	var demolished_cell: Vector2i = _selected_cell
+
 	# `_selected_cell` ist die Ursprungszelle – ein Mehrfeld-Gebäude gibt damit
 	# alle seine Zellen frei, nicht nur die angetippte (HT-156).
 	_grid.free_area(_selected_cell, _footprint_of(_selected_building))
@@ -1102,6 +1169,7 @@ func demolish_selected() -> bool:
 	deselect()
 	# Ein abgerissener Bau gibt seinen Bauarbeiter zurück (HT-E33).
 	_refresh_builders()
+	building_demolished.emit(demolished_data, demolished_cell)
 	return true
 
 
@@ -1116,35 +1184,42 @@ func demolish_selected() -> bool:
 ## Derselbe Pfad für die Taste U und den Ausbauen-Button im Gebäude-Panel.
 func upgrade_selected() -> bool:
 	if _selected_building == null or not GridState.is_valid_cell(_selected_cell):
+		action_blocked.emit(BLOCKED_NO_SELECTION)
 		return false
 
 	var building := _selected_building as Building
 	if building == null or building.data == null:
+		action_blocked.emit(BLOCKED_NO_SELECTION)
 		return false
 
 	var data := building.data
 	if not data.can_upgrade():
 		_notify("%s ist auf der höchsten Stufe (%d)" % [data.display_name, data.effective_max_level()])
+		action_blocked.emit(BLOCKED_MAX_LEVEL)
 		return false
 
 	# An einem Gebäude wird immer nur ein Schritt gebaut (HT-E33) – sonst ließe
 	# sich eine ganze Ausbaureihe in einer Sekunde bezahlen.
 	if building.is_under_construction():
 		_notify("An %s wird schon gebaut" % data.display_name)
+		action_blocked.emit(BLOCKED_UNDER_CONSTRUCTION)
 		return false
 
 	if _construction != null and not _construction.has_free_builder():
 		_notify("Alle Bauarbeiter sind beschäftigt")
+		action_blocked.emit(PLACEMENT_NO_BUILDER)
 		return false
 
 	var price := BuildingCosts.upgrade_cost(data)
 	if not _economy.can_afford(price):
 		_notify("Nicht genug Geld für den Ausbau von %s (%.0f)" % [data.display_name, price])
+		action_blocked.emit(PLACEMENT_NO_MONEY)
 		return false
 
 	var extra_capacity := data.capacity_cost_delta_for_next_level()
 	if extra_capacity > 0 and not _progression.has_capacity_for(extra_capacity):
 		_notify("Nicht genug Staatskapazität für den Ausbau von %s (+%d)" % [data.display_name, extra_capacity])
+		action_blocked.emit(PLACEMENT_NO_CAPACITY)
 		return false
 
 	_economy.spend(price)

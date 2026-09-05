@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="SoundData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Core/Audio/SoundData.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"level_up"
+bus = "SFX"
+gain_db = 0.0
+pitch = 1.0
+pitch_jitter = 0.0
+retrigger_seconds = 0.0
+haptic_ms = 60
+recipe = {"seconds": 0.9, "layers": [{"wave": "triangle", "notes": [440.0, 587.33, 880.0], "note_seconds": 0.2, "attack": 0.006, "curve": 2.0, "gain": 1.0}, {"wave": "sine", "notes": [293.66], "gain": 0.35, "attack": 0.02, "sustain": 0.35, "curve": 1.5}]}

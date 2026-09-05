@@ -25,6 +25,12 @@ const OUT_PATH: String = "res://Data/UI/MainTheme.tres"
 ## Strichstärke der Haarlinie um Glasflächen.
 const HAIRLINE: int = 1
 
+## Halbe Höhe der Regler-Bahn – die Bahn wird also doppelt so dick.
+const SLIDER_TRACK_HALF: int = 3
+
+## Kantenlänge der Griff-Textur eines Reglers.
+const SLIDER_KNOB_SIZE: int = 22
+
 # Die beiden Schnitte der System-Schrift. Einmal gebaut und überall im Theme
 # wiederverwendet, damit die Ressource nicht je Variation neu entsteht.
 var _font_regular: SystemFont
@@ -63,6 +69,7 @@ func _build_theme() -> Theme:
 	_build_labels(theme)
 	_build_buttons(theme)
 	_build_progress(theme)
+	_build_slider(theme)
 	_build_scrolling(theme)
 	_build_separators(theme)
 
@@ -293,6 +300,58 @@ func _build_progress(theme: Theme) -> void:
 	theme.set_font("font", "ProgressBar", _font_semibold)
 	theme.set_font_size("font_size", "ProgressBar", UiTokens.FONT_SM)
 	theme.set_color("font_color", "ProgressBar", UiTokens.COLOR_TEXT)
+
+
+# --- Regler (HT-177) --------------------------------------------------------
+
+## Lautstärke-Regler im Pause-Menü. Ohne diesen Block stünde der `HSlider` als
+## einziges Element auf Godots Default-Stil – und sein Griff ist dort eine
+## graue Editor-Textur, die mit nichts im Spiel zusammenpasst.
+##
+## Die Bahn ist derselbe gedämpfte Streifen wie der Hintergrund eines
+## Fortschrittsbalkens, der zurückgelegte Teil dieselbe Akzentfläche: ein
+## Regler ist ein Balken, den man anfassen kann, und soll auch so aussehen.
+func _build_slider(theme: Theme) -> void:
+	# Die Innenabstände geben die Höhe vor – ein `StyleBoxFlat` ist sonst
+	# nulldick, und die Bahn verschwände.
+	theme.set_stylebox(
+		"slider", "HSlider",
+		_flat(Color(UiTokens.COLOR_TEXT, 0.12), UiTokens.RADIUS_PILL, 0, SLIDER_TRACK_HALF)
+	)
+	theme.set_stylebox(
+		"grabber_area", "HSlider",
+		_flat(UiTokens.COLOR_ACCENT, UiTokens.RADIUS_PILL, 0, SLIDER_TRACK_HALF)
+	)
+	theme.set_stylebox(
+		"grabber_area_highlight", "HSlider",
+		_flat(UiTokens.COLOR_ACCENT.lightened(0.12), UiTokens.RADIUS_PILL, 0, SLIDER_TRACK_HALF)
+	)
+
+	# Der Griff ist eine gezeichnete Kreisscheibe statt einer Bilddatei: so
+	# bleibt er an den Tokens hängen und das Theme kommt weiter ohne Assets aus.
+	theme.set_icon("grabber", "HSlider", _knob(UiTokens.COLOR_TEXT, SLIDER_KNOB_SIZE))
+	theme.set_icon("grabber_highlight", "HSlider", _knob(Color.WHITE, SLIDER_KNOB_SIZE))
+	theme.set_icon("grabber_disabled", "HSlider", _knob(Color(UiTokens.COLOR_TEXT, 0.3), SLIDER_KNOB_SIZE))
+	# Der Griff sitzt mittig auf der Bahn, nicht darunter.
+	theme.set_constant("center_grabber", "HSlider", 1)
+
+
+## Runde Griff-Fläche als Radial-Verlauf: innen deckend, am Rand in einem
+## Pixel-Bruchteil auf null – das ergibt einen sauberen Kreis mit weicher Kante,
+## ohne dass eine Textur im Repo liegen müsste.
+func _knob(color: Color, size: int) -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.86, 1.0])
+	gradient.colors = PackedColorArray([color, color, Color(color, 0.0)])
+
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = size
+	texture.height = size
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	return texture
 
 
 # --- Scrollen --------------------------------------------------------------

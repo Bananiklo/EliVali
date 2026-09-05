@@ -161,6 +161,15 @@ signal skill_purchased(id: StringName)
 ## wirksam. Andockpunkt fürs UI, um den Fortschritt anzuzeigen.
 signal research_started(id: StringName)
 
+## Feuert, wenn ein Forschungsprojekt **abgelaufen** ist (HT-224) – zusätzlich zu
+## `skill_purchased`, nicht statt dessen.
+##
+## Warum ein zweites Signal? Weil ein sofort wirksamer Kauf und ein nach Minuten
+## fertig gewordenes Projekt für den Spieler zwei verschiedene Ereignisse sind:
+## das eine hat er gerade ausgelöst, das andere kommt zu ihm. Wer beides gleich
+## behandeln will, hört weiter nur auf `skill_purchased`.
+signal research_completed(id: StringName)
+
 ## Feuert, wenn sich die Summe eines Effekt-Typs geändert hat (HT-165) – beim
 ## Wirksamwerden eines Skills und beim Laden eines Spielstands. Andockpunkt für
 ## die Fach-Manager, die ihre Kennwerte daraufhin neu ableiten. Bewusst mit dem
@@ -512,6 +521,7 @@ func _complete_research(id: StringName) -> void:
 	# selbst einführt, gilt damit schon für sein eigenes Projekt.
 	_apply_effect(data)
 	_refund_research(data)
+	research_completed.emit(id)
 	skill_purchased.emit(id)
 	_show_completion_toast(data)
 

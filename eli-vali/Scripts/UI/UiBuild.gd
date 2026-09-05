@@ -20,6 +20,18 @@ const SECONDARY_BUTTON_SCENE: PackedScene = preload("res://Scenes/UI/Kit/Seconda
 const ICON_BUTTON_SCENE: PackedScene = preload("res://Scenes/UI/Kit/IconButton.tscn")
 const DIVIDER_SCENE: PackedScene = preload("res://Scenes/UI/Kit/Divider.tscn")
 
+## Schrittweite der Regler-Zeile (HT-177). 5 % sind fein genug zum Einstellen
+## und grob genug, dass ein Daumen einen Wert wieder trifft.
+const SLIDER_STEP: float = 0.05
+
+## Feste Breite der Beschriftung einer Regler-Zeile, damit vier Regler
+## untereinander eine Spalte bilden statt zu treppen.
+const SLIDER_CAPTION_WIDTH: int = 120
+
+## Feste Breite der Prozent-Anzeige – sonst wackelt der Schieber, sobald aus
+## „5 %" ein „100 %" wird.
+const SLIDER_VALUE_WIDTH: int = 52
+
 
 ## Icon-Textur aus dem Satz. Ein leerer Schlüssel liefert bewusst `null` (Platz
 ## für ein später gesetztes Icon), ein unbekannter zusätzlich eine Warnung – die
@@ -191,6 +203,54 @@ static func stat_row(icon_id: StringName, caption: String, value: String, value_
 ## sich später ändert.
 static func stat_row_value(row: Control) -> Label:
 	return row.get_node_or_null(^"Value") as Label
+
+
+## Regler-Zeile „Beschriftung – Schieber – Wert" für einen Anteil 0..1
+## (Lautstärke, HT-177).
+##
+## Warum eine eigene Zeile und kein nackter `HSlider`? Weil ein Schieber ohne
+## Zahl auf dem Handy nicht ablesbar ist: der Daumen verdeckt genau die Stelle,
+## an der der Griff steht. Das Prozent-Label rechts ist deshalb Teil des
+## Bedienelements, nicht Zierde – es heißt `Value` wie in [method stat_row] und
+## zieht bei jeder Bewegung sofort nach.
+##
+## `on_changed` bekommt den neuen Wert (`float`) und schreibt ihn üblicherweise
+## nach `Settings`; die Zeile selbst kennt weder Einstellungen noch Mischer.
+static func slider_row(caption: String, value: float, on_changed: Callable) -> HBoxContainer:
+	var row := hbox(UiTokens.SPACE_MD)
+	# Die Zeile trägt ein Bedienelement, muss Eingaben also durchlassen – die
+	# Voreinstellung von `hbox()` ist `IGNORE`, weil Reihen sonst nur tragen.
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
+
+	var caption_label := label(caption, &"MutedLabel")
+	caption_label.custom_minimum_size = Vector2(SLIDER_CAPTION_WIDTH, 0)
+	row.add_child(caption_label)
+
+	var value_label := label(UiFormat.percent(value))
+	value_label.name = "Value"
+	value_label.custom_minimum_size = Vector2(SLIDER_VALUE_WIDTH, 0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = SLIDER_STEP
+	slider.value = clampf(value, 0.0, 1.0)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
+	# Wie bei den `CheckButton`s: kein Fokusrahmen. Bedient wird mit dem Finger,
+	# und ein hängengebliebener Fokus fängt sonst die nächste Pfeiltaste ab.
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.value_changed.connect(func(new_value: float) -> void:
+		value_label.text = UiFormat.percent(new_value)
+		on_changed.call(new_value)
+	)
+	row.add_child(slider)
+	row.add_child(value_label)
+
+	return row
 
 
 ## Ein "primärer Druck" auf eine Fläche: Linksklick **oder** Finger-Tipp. Seit

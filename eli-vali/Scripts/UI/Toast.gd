@@ -422,10 +422,15 @@ func _hide_card() -> void:
 func _animate(target_alpha: float, target_slide: float) -> Tween:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
+	# „Reduzierte Bewegung" (HT-180/HT-226): die Meldung steht sofort da statt
+	# hereinzugleiten. Der Tween wird trotzdem gebaut – die Aufrufer hängen ihre
+	# Wartezeit daran, und ein `null` hier hieße, jeden von ihnen anzufassen.
+	var seconds: float = 0.0 if SettingsStore.motion_reduced() else UiTokens.ANIM_MED
+
 	_tween = create_tween()
 	_tween.set_parallel(true)
-	_tween.tween_property(_center, "modulate:a", target_alpha, UiTokens.ANIM_MED)
-	_tween.tween_method(_set_slide, _current_slide(), target_slide, UiTokens.ANIM_MED)
+	_tween.tween_property(_center, "modulate:a", target_alpha, seconds)
+	_tween.tween_method(_set_slide, _current_slide(), target_slide, seconds)
 	return _tween.chain()
 
 

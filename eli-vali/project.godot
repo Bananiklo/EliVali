@@ -19,9 +19,14 @@ run/main_scene="uid://dqcnljfwhheee"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
+[audio]
+
+buses/default_bus_layout="res://Data/Audio/DefaultBusLayout.tres"
+
 [autoload]
 
 Settings="*res://Scripts/Core/Settings.gd"
+AudioManager="*res://Scripts/Core/AudioManager.gd"
 GameManager="*res://Scripts/Core/GameManager.gd"
 GridManager="*res://Scripts/Core/GridManager.gd"
 BuildingRegistry="*res://Scripts/Buildings/BuildingRegistry.gd"
@@ -44,6 +49,7 @@ SynergyRegistry="*res://Scripts/Core/SynergyRegistry.gd"
 SaveManager="*res://Scripts/Core/SaveManager.gd"
 PauseMenu="*res://Scenes/UI/PauseMenu.tscn"
 MetaPerkPanel="*res://Scenes/UI/MetaPerkPanel.tscn"
+AudioCues="*res://Scripts/Core/AudioCues.gd"
 
 [display]
 

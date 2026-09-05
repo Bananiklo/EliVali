@@ -4,10 +4,12 @@ class_name PauseMenuUI
 ##
 ## Escape hält das Spiel an (`get_tree().paused`) und zeigt eine abgedunkelte
 ## Fläche mit den Aktionen:
-##   - **Einstellungen** – die Schalter, die dem Spieler gehören und nicht dem
-##     Staat (HT-153): aktuell „Direkt bauen" (HT-152) und „Reduzierte Bewegung".
-##     Dieselbe Einstellung ist in der Platzier-Leiste bedienbar; die Quelle der
-##     Wahrheit ist in beiden Fällen das `Settings`-Autoload.
+##   - **Einstellungen** – eine eigene Ansicht (HT-177) mit dem, was dem Spieler
+##     gehört und nicht dem Staat (HT-153): vier Lautstärke-Regler sowie die
+##     Schalter „Direkt bauen" (HT-152), „Reduzierte Bewegung" und „Vibration"
+##     (HT-180). Dieselben Einstellungen sind zum Teil auch in der
+##     Platzier-Leiste bedienbar; die Quelle der Wahrheit ist in jedem Fall das
+##     `Settings`-Autoload – das Pause-Menü kennt weder Mischer noch Gerät.
 ##   - **Weiter** – schließt das Menü, das Spiel läuft weiter.
 ##   - **Jetzt speichern** – schreibt den Spielstand (`SaveManager`), das Menü
 ##     bleibt offen (kurze Rückmeldung als Toast).
@@ -33,8 +35,10 @@ class_name PauseMenuUI
 const LAYER: int = 80
 
 var _content_box: VBoxContainer
-# True, solange die "Neues Spiel"-Bestätigung angezeigt wird.
-var _confirming_new_game: bool = false
+# True, solange eine Unteransicht (Einstellungen, Bestätigung) statt des
+# Hauptmenüs im Blatt steht. Escape ist dann der Rückweg dorthin und nicht
+# „Weiter" – ein Druck soll nie zwei Schritte auf einmal machen.
+var _in_subview: bool = false
 
 
 func _ready() -> void:
@@ -53,8 +57,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if visible:
-		# In der Bestätigung ist Escape der Rückweg zum Hauptmenü, nicht "Weiter".
-		if _confirming_new_game:
+		# In einer Unteransicht ist Escape der Rückweg zum Hauptmenü, nicht "Weiter".
+		if _in_subview:
 			_show_main_menu()
 		else:
 			resume()
@@ -75,12 +79,25 @@ func open() -> void:
 	_show_main_menu()
 	visible = true
 	get_tree().paused = true
+	_set_music_context(AudioDirector.CONTEXT_MENU)
 
 
 ## Schließt das Menü und lässt das Spiel weiterlaufen.
 func resume() -> void:
 	visible = false
 	get_tree().paused = false
+	_set_music_context(AudioDirector.CONTEXT_GAME)
+
+
+## Sagt der Musik, dass jetzt Menü ist (oder wieder Spiel) – HT-225.
+##
+## Das Pause-Menü hält das Spiel an; die Musik läuft weiter, rückt aber hinter
+## Glas. Genau das ist die „eigene, ruhigere Stufe" für Menüs: nicht Stille, denn
+## eine Pause soll kein Abbruch sein.
+func _set_music_context(context: StringName) -> void:
+	var audio := get_node_or_null(^"/root/AudioManager") as AudioDirector
+	if audio != null:
+		audio.set_music_context(context)
 
 
 func _on_save_now() -> void:
@@ -167,7 +184,7 @@ func _clear_content() -> void:
 
 ## Hauptansicht: Weiter / Jetzt speichern / Speichern & Beenden / Neues Spiel.
 func _show_main_menu() -> void:
-	_confirming_new_game = false
+	_in_subview = false
 	_clear_content()
 	_add_header("Pause")
 
@@ -175,7 +192,9 @@ func _show_main_menu() -> void:
 	resume_button.pressed.connect(resume)
 	_content_box.add_child(resume_button)
 
-	_add_settings_switches()
+	var settings_button := UiBuild.secondary_button("Einstellungen")
+	settings_button.pressed.connect(_show_settings)
+	_content_box.add_child(settings_button)
 
 	var save_button := UiBuild.secondary_button("Jetzt speichern")
 	save_button.pressed.connect(_on_save_now)
@@ -199,22 +218,66 @@ func _show_main_menu() -> void:
 	_content_box.add_child(new_game_button)
 
 
-# --- Einstellungen (HT-153) -------------------------------------------------
-# Bewusst hier und nicht in einem eigenen Screen: es sind zwei Schalter. Kommen
-# später Lautstärke (HT-176) und Haptik (HT-179) dazu, zieht der Block in ein
-# eigenes Blatt um – die Quelle der Wahrheit (`Settings`) bleibt dieselbe.
+# --- Einstellungen (HT-153 / HT-177 / HT-180) --------------------------------
+# Bis HT-177 hingen die zwei Schalter direkt unter den Hauptaktionen. Mit vier
+# Lautstärke-Reglern dazu wäre das Hauptmenü eine Liste aus zehn Zeilen gewesen,
+# in der die eine wichtige Aktion („Weiter") untergeht – deshalb jetzt eine
+# eigene Ansicht, aufgebaut wie die Bestätigungen: Kopf, Inhalt, Rückweg.
+#
+# Das Menü kennt weder `AudioServer` noch `Input.vibrate_handheld`. Es schreibt
+# ausschließlich nach `Settings`; wer darauf hört (`AudioDirector`, `Haptics`,
+# `BuildController`), ist seine Sache. Genau deshalb wirkt ein Regler auch dann,
+# wenn dieselbe Einstellung woanders bedient wird.
 
-## Hängt für jede bekannte Einstellung einen Schalter unter die Hauptaktionen.
-func _add_settings_switches() -> void:
+## Ansicht „Ton & Bedienung": erst hören, dann sehen, dann fühlen.
+func _show_settings() -> void:
+	_in_subview = true
+	_clear_content()
+	_add_header("Einstellungen")
+
 	var settings := _settings()
 	if settings == null:
+		# Ohne `Settings`-Autoload (Unit-Test ohne Autoloads) gibt es nichts zu
+		# stellen – dann bleibt nur der Rückweg stehen.
+		_content_box.add_child(UiBuild.wrapped_label(
+			"Einstellungen sind gerade nicht verfügbar.", 320
+		))
+		_add_settings_back_button()
 		return
 
+	_content_box.add_child(UiBuild.label("Ton", &"AccentLabel"))
+	_add_slider(settings, SettingsStore.KEY_VOLUME_MASTER, "Gesamt")
+	_add_slider(settings, SettingsStore.KEY_VOLUME_MUSIC, "Musik")
+	_add_slider(settings, SettingsStore.KEY_VOLUME_SFX, "Effekte")
+	_add_slider(settings, SettingsStore.KEY_VOLUME_UI, "Oberfläche")
+
 	_content_box.add_child(UiBuild.divider())
+	_content_box.add_child(UiBuild.label("Bedienung", &"AccentLabel"))
 	_add_switch(settings, SettingsStore.KEY_QUICK_BUILD, "Direkt bauen",
 		"Ein Tipp auf ein freies Feld baut sofort – ohne Bestätigen.")
 	_add_switch(settings, SettingsStore.KEY_REDUCE_MOTION, "Reduzierte Bewegung",
 		"Übergänge und Effekte werden übersprungen statt animiert.")
+	_add_switch(settings, SettingsStore.KEY_HAPTICS, "Vibration",
+		"Kurze Rückmeldung im Gerät. Auf Geräten ohne Vibration folgenlos.")
+
+	_add_settings_back_button()
+
+
+func _add_settings_back_button() -> void:
+	_content_box.add_child(UiBuild.divider())
+	var back_button := UiBuild.secondary_button("Zurück")
+	back_button.pressed.connect(_show_main_menu)
+	_content_box.add_child(back_button)
+
+
+## Ein Lautstärke-Regler. Der Wert geht ungefiltert nach `Settings` – gehört
+## wird die Änderung sofort, weil der `AudioDirector` am selben Signal hängt.
+func _add_slider(settings: SettingsStore, key: StringName, caption: String) -> void:
+	var current: float = float(settings.get_value(key, SettingsStore.defaults().get(String(key), 1.0)))
+	_content_box.add_child(UiBuild.slider_row(
+		caption, current,
+		func(value: float) -> void: settings.set_value(key, value)
+	))
 
 
 func _add_switch(settings: SettingsStore, key: StringName, caption: String, hint: String) -> void:
@@ -235,7 +298,7 @@ func _settings() -> SettingsStore:
 ## Bestätigungsschritt für "Neues Spiel": zerstörende Aktion, deshalb bewusst als
 ## zweiter Schritt mit deutlichem Hinweis.
 func _show_new_game_confirm() -> void:
-	_confirming_new_game = true
+	_in_subview = true
 	_clear_content()
 	_add_header("Neues Spiel")
 
@@ -286,7 +349,7 @@ func _add_founding_entry() -> void:
 ## Bestätigungsschritt der Neugründung: was sie einbringt, was sie kostet. Wie
 ## bei "Neues Spiel" ist das der zweite Schritt – gefragt wird erst hier.
 func _show_founding_confirm() -> void:
-	_confirming_new_game = true
+	_in_subview = true
 	_clear_content()
 	_add_header("Staat neu gründen")
 
@@ -339,7 +402,7 @@ func _on_founding_confirmed() -> void:
 
 ## Abschluss-Blatt: was es gab und der direkte Weg in den Perk-Baum.
 func _show_founding_done(gain: int) -> void:
-	_confirming_new_game = false
+	_in_subview = false
 	_clear_content()
 	_add_header("Neu gegründet")
 

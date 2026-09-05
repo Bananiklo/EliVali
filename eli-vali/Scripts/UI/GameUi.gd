@@ -49,6 +49,13 @@ func _ready() -> void:
 	if _land_stages != null:
 		_land_stages.stage_reached.connect(_on_land_stage_reached)
 
+	# Klang der Panels (HT-224). Verdrahtet über `visibility_changed` und nicht
+	# über die `toggle()`-Methoden, weil ein Panel auf mehreren Wegen zugeht
+	# (Knopf, Escape, ein anderes Panel, das es verdrängt) – und alle sollen
+	# gleich klingen. Hier und nicht in den Panels selbst, weil `GameUi` laut
+	# eigenem Kopfkommentar die eine Stelle ist, an der die UI verdrahtet wird.
+	_register_panel_sounds()
+
 	_hud.tax_pressed.connect(_tax_panel.toggle)
 	_hud.skills_pressed.connect(_on_skills_pressed)
 	_hud.leaderboard_pressed.connect(_leaderboard_panel.toggle)
@@ -108,6 +115,31 @@ func _ready() -> void:
 	# den Spielstand in seinem eigenen `_ready()`, und je nach Knoten-Reihenfolge
 	# ist das hier noch nicht passiert. Aufgeschoben steht der Bericht sicher.
 	show_offline_report.call_deferred()
+
+
+# --- Klang der Panels (HT-224) ----------------------------------------------
+
+## Meldet jedes Panel bei der Klang-Zuordnung an.
+##
+## Bewusst nur die Panels, die auf- und zugehen: HUD, Platzier-Leiste und die
+## Text-Schicht sind dauerhaft da und hätten nichts zu melden. Der Bau-Katalog
+## steht zuerst, weil an ihm zusätzlich das Antippen einer Karte hängt.
+func _register_panel_sounds() -> void:
+	var cues := get_node_or_null("/root/AudioCues") as AudioCueBoard
+	if cues == null:
+		return
+	for panel: Node in [
+		_build_catalog,
+		_building_panel,
+		_tax_panel,
+		_context_menu,
+		_leaderboard_panel,
+		_offline_report,
+		_achievement_panel,
+		_wonder_panel,
+		_mission_panel,
+	]:
+		cues.register_panel(panel)
 
 
 # --- Platz für die Schublade (HT-196) --------------------------------------
