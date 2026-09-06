@@ -4,12 +4,14 @@
 [ext_resource type="Script" path="res://Scripts/Buildings/BuildingLevelData.gd" id="2_level"]
 [ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="3_effect"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/wonder.svg" id="4_icon"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/handelsbörselvl1.glb" id="5_lvl1"]
 
 [sub_resource type="Resource" id="Level_exchange"]
 script = ExtResource("2_level")
 build_cost = 12000.0
 jobs = 12
 state_capacity_cost = 45
+model_scene = ExtResource("5_lvl1")
 
 [sub_resource type="Resource" id="Effect_income"]
 script = ExtResource("3_effect")
@@ -38,6 +40,7 @@ unlock_level = 3
 footprint = Vector2i(2, 2)
 allow_variation = false
 icon = ExtResource("4_icon")
+model_scene = ExtResource("5_lvl1")
 mesh_color = Color(1, 0.8, 0.039, 1)
 unique = true
 build_time_minutes = 20.0

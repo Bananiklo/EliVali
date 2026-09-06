@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://k11mfa1aitpo"
-path="res://.godot/imported/volkspark.glb-331bbe0b6339e83ddbc4cdfbe41213cd.scn"
+uid="uid://drj0sh5k4jtus"
+path="res://.godot/imported/bibliotheklvl1.glb-ba0de5c70d4150895349ab38f688b68f.scn"
 
 [deps]
 
-source_file="res://Scenes/Buildings/volkspark.glb"
-dest_files=["res://.godot/imported/volkspark.glb-331bbe0b6339e83ddbc4cdfbe41213cd.scn"]
+source_file="res://Scenes/Buildings/bibliotheklvl1.glb"
+dest_files=["res://.godot/imported/bibliotheklvl1.glb-ba0de5c70d4150895349ab38f688b68f.scn"]
 
 [params]
 

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bj2pqmddyp02k"
-path="res://.godot/imported/handelsbörse.glb-9c3318e604b5510a62512c12d8eb5b21.scn"
+uid="uid://k11mfa1aitpo"
+path="res://.godot/imported/volksparklvl1.glb-aee26450e855452d352a736b1488a40d.scn"
 
 [deps]
 
-source_file="res://Scenes/Buildings/handelsbörse.glb"
-dest_files=["res://.godot/imported/handelsbörse.glb-9c3318e604b5510a62512c12d8eb5b21.scn"]
+source_file="res://Scenes/Buildings/volksparklvl1.glb"
+dest_files=["res://.godot/imported/volksparklvl1.glb-aee26450e855452d352a736b1488a40d.scn"]
 
 [params]
 
