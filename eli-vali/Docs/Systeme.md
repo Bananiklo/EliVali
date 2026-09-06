@@ -1096,8 +1096,23 @@ Alle drei sind `player_buildable = false` (sie stehen nicht im Baukatalog) und
 `demolishable = false` (ein Wahrzeichen bleibt). Ihre eigenen Kennwerte
 (Einkommen, Jobs, Wissen) sind bewusst 0 bis auf Zufriedenheit und
 Kapazitätsverbrauch: die Kraft eines Wonders steckt in seinem globalen Effekt,
-nicht in seiner Kachel. Ein eigenes Modell haben sie noch nicht – sie nutzen den
-Platzhalter-Klotz in ihrer Astfarbe.
+nicht in seiner Kachel.
+
+**Ausbaustufen (seit HT-129-Nachtrag).** Jedes Wonder trägt drei Einträge in
+seiner `levels`-Tabelle (`max_level = 3`) und damit ein eigenes Modell je Stufe
+(`bibliotheklvl1..3.glb`, `handelsbörselvl1..3.glb`, `volksparklvl1..3.glb`).
+Das ist **kein** Sonderweg: derselbe generische Ausbau-Pfad wie bei jedem
+anderen Gebäude greift unverändert – `BuildController.upgrade_selected()`,
+`BuildingPanel` und `BuildTimes.seconds_for()` kennen `WonderData` gar nicht
+extra, sie fragen nur `BuildingData`-Getter ab. Nur die Bauzeit jedes Schritts
+bleibt die eigene (`build_time_minutes`, siehe unten) – auch ein Ausbau eines
+Großprojekts dauert also Minuten, nicht Sekunden. Skalieren mit der Stufe:
+`build_cost`/`upgrade_cost`, `happiness`/`jobs` und `state_capacity_cost`. Der
+globale Effekt (`effects`) bleibt bewusst stufenunabhängig – er greift einmalig
+bei der ersten Fertigstellung (`WonderLedger.complete()`), ein zweites
+Anwenden beim Ausbau ist absichtlich ein No-op (`_completed.has(id)`-Guard).
+„Einmal gebaut" (oben) heißt also: einmal platziert, danach optional dreimal
+gewachsen – nicht: für immer unverändert.
 
 #### Bauzeit & Baustelle (HT-130)
 

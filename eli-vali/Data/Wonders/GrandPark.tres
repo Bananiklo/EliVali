@@ -5,13 +5,29 @@
 [ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="3_effect"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/wonder.svg" id="4_icon"]
 [ext_resource type="PackedScene" path="res://Scenes/Buildings/volksparklvl1.glb" id="5_lvl1"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/volksparklvl2.glb" id="6_lvl2"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/volksparklvl3.glb" id="7_lvl3"]
 
-[sub_resource type="Resource" id="Level_park"]
+[sub_resource type="Resource" id="Level_park1"]
 script = ExtResource("2_level")
 build_cost = 9000.0
 happiness = 10.0
 state_capacity_cost = 20
 model_scene = ExtResource("5_lvl1")
+
+[sub_resource type="Resource" id="Level_park2"]
+script = ExtResource("2_level")
+upgrade_cost = 13500.0
+happiness = 15.0
+state_capacity_cost = 30
+model_scene = ExtResource("6_lvl2")
+
+[sub_resource type="Resource" id="Level_park3"]
+script = ExtResource("2_level")
+upgrade_cost = 22500.0
+happiness = 20.0
+state_capacity_cost = 40
+model_scene = ExtResource("7_lvl3")
 
 [sub_resource type="Resource" id="Effect_growth"]
 script = ExtResource("3_effect")
@@ -32,8 +48,8 @@ sort_order = 3
 player_buildable = false
 demolishable = false
 cost = 9000.0
-max_level = 1
-levels = Array[ExtResource("2_level")]([SubResource("Level_park")])
+max_level = 3
+levels = Array[ExtResource("2_level")]([SubResource("Level_park1"), SubResource("Level_park2"), SubResource("Level_park3")])
 happiness = 10.0
 state_capacity_cost = 20
 unlock_level = 3

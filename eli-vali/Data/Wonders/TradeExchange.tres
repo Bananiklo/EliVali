@@ -5,13 +5,29 @@
 [ext_resource type="Script" path="res://Scripts/Progression/EffectData.gd" id="3_effect"]
 [ext_resource type="Texture2D" path="res://Assets/Icons/wonder.svg" id="4_icon"]
 [ext_resource type="PackedScene" path="res://Scenes/Buildings/handelsbörselvl1.glb" id="5_lvl1"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/handelsbörselvl2.glb" id="6_lvl2"]
+[ext_resource type="PackedScene" path="res://Scenes/Buildings/handelsbörselvl3.glb" id="7_lvl3"]
 
-[sub_resource type="Resource" id="Level_exchange"]
+[sub_resource type="Resource" id="Level_exchange1"]
 script = ExtResource("2_level")
 build_cost = 12000.0
 jobs = 12
 state_capacity_cost = 45
 model_scene = ExtResource("5_lvl1")
+
+[sub_resource type="Resource" id="Level_exchange2"]
+script = ExtResource("2_level")
+upgrade_cost = 18000.0
+jobs = 18
+state_capacity_cost = 68
+model_scene = ExtResource("6_lvl2")
+
+[sub_resource type="Resource" id="Level_exchange3"]
+script = ExtResource("2_level")
+upgrade_cost = 30000.0
+jobs = 24
+state_capacity_cost = 90
+model_scene = ExtResource("7_lvl3")
 
 [sub_resource type="Resource" id="Effect_income"]
 script = ExtResource("3_effect")
@@ -32,8 +48,8 @@ sort_order = 2
 player_buildable = false
 demolishable = false
 cost = 12000.0
-max_level = 1
-levels = Array[ExtResource("2_level")]([SubResource("Level_exchange")])
+max_level = 3
+levels = Array[ExtResource("2_level")]([SubResource("Level_exchange1"), SubResource("Level_exchange2"), SubResource("Level_exchange3")])
 jobs = 12
 state_capacity_cost = 45
 unlock_level = 3
