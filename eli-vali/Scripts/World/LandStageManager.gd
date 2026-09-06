@@ -100,6 +100,17 @@ func get_current() -> LandStageData:
 	return _current
 
 
+## Die Stufe, deren Plattform zu sehen sein soll: die geltende, sonst die erste.
+##
+## Ohne Rathaus gilt keine Stufe – das ist im Spiel nur ein Augenblick beim
+## Aufbauen, im Startbildschirm (HT-172) aber der Normalfall: dort steht gar
+## kein Staat. Die Karte soll deswegen nicht leer bleiben.
+func visible_stage() -> LandStageData:
+	if _current != null:
+		return _current
+	return _stages[0] if not _stages.is_empty() else null
+
+
 ## Die Rathaus-Stufe, ab der es das nächste Mal mehr Platz gibt – 0, wenn die
 ## letzte Stufe erreicht ist. Grundlage für einen Ausblick im UI.
 func next_town_hall_level() -> int:

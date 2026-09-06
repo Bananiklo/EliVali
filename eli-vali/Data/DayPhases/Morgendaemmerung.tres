@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DayPhaseData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/World/DayPhaseData.gd" id="1_phase"]
+
+[resource]
+script = ExtResource("1_phase")
+time_of_day = 0.25
+display_name = "Morgendämmerung"
+sun_elevation_deg = 6.0
+sun_azimuth_deg = 95.0
+light_color = Color(1.0, 0.72, 0.52, 1)
+light_energy = 0.72
+ambient_color = Color(0.47, 0.44, 0.5, 1)
+ambient_energy = 0.52
+sky_top_color = Color(0.22, 0.28, 0.45, 1)
+sky_horizon_color = Color(0.85, 0.55, 0.4, 1)
+ground_color = Color(0.3, 0.26, 0.28, 1)
+window_glow = 0.45

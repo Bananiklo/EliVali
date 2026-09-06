@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DayPhaseData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/World/DayPhaseData.gd" id="1_phase"]
+
+[resource]
+script = ExtResource("1_phase")
+time_of_day = 0.36
+display_name = "Vormittag"
+sun_elevation_deg = 38.0
+sun_azimuth_deg = 112.0
+light_color = Color(1.0, 0.94, 0.83, 1)
+light_energy = 1.05
+ambient_color = Color(0.55, 0.58, 0.62, 1)
+ambient_energy = 0.44
+sky_top_color = Color(0.34, 0.45, 0.62, 1)
+sky_horizon_color = Color(0.68, 0.7, 0.72, 1)
+ground_color = Color(0.36, 0.38, 0.35, 1)
+window_glow = 0.0

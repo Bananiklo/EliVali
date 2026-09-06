@@ -61,7 +61,7 @@ func refresh() -> void:
 
 
 func _refresh() -> void:
-	_apply_stage(_stages.get_current() if _stages != null else null)
+	_apply_stage(_stages.visible_stage() if _stages != null else null)
 	_resize_ground()
 
 
@@ -113,8 +113,10 @@ func _find_ground() -> StateGround:
 
 # --- Anlässe ----------------------------------------------------------------
 
-func _on_stage_changed(stage: LandStageData) -> void:
-	_apply_stage(stage)
+func _on_stage_changed(_stage: LandStageData) -> void:
+	# Nicht die gemeldete Stufe, sondern die sichtbare: ohne geltende Stufe bleibt
+	# die Startplattform stehen (siehe `LandStageLedger.visible_stage`).
+	_apply_stage(_stages.visible_stage())
 	_resize_ground()
 
 

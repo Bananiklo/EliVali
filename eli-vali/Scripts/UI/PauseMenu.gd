@@ -66,8 +66,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _skill_tree_open():
 		return
 
+	# Ohne laufende Welt gibt es nichts zu pausieren (HT-172): im
+	# Startbildschirm gehört Escape dem Startbildschirm.
+	if not _in_game():
+		return
+
 	open()
 	get_viewport().set_input_as_handled()
+
+
+## Läuft gerade eine Welt? Der `SaveManager` weiß es, weil sich der
+## `BuildController` bei ihm an- und abmeldet.
+func _in_game() -> bool:
+	var save := _save_manager()
+	return save != null and save.has_world()
 
 
 ## Öffnet das Menü und hält das Spiel an.
@@ -91,6 +103,15 @@ func _on_save_now() -> void:
 func _on_save_and_quit() -> void:
 	_save_game()
 	get_tree().quit()
+
+
+## Zurück in den Startbildschirm (HT-172). Vorher wird gespeichert – der Weg
+## zurück ins Menü darf keinen Fortschritt kosten, und von dort führt
+## „Weiterspielen" wieder genau hierher.
+func _on_main_menu() -> void:
+	_save_game()
+	resume()
+	get_tree().change_scene_to_file(MainMenuScreen.MAIN_MENU_SCENE)
 
 
 func _on_new_game_confirmed() -> void:
@@ -181,6 +202,10 @@ func _show_main_menu() -> void:
 	save_button.pressed.connect(_on_save_now)
 	_content_box.add_child(save_button)
 
+	var menu_button := UiBuild.secondary_button("Hauptmenü")
+	menu_button.pressed.connect(_on_main_menu)
+	_content_box.add_child(menu_button)
+
 	var quit_button := UiBuild.secondary_button("Speichern & Beenden")
 	quit_button.pressed.connect(_on_save_and_quit)
 	_content_box.add_child(quit_button)
@@ -204,28 +229,15 @@ func _show_main_menu() -> void:
 # später Lautstärke (HT-176) und Haptik (HT-179) dazu, zieht der Block in ein
 # eigenes Blatt um – die Quelle der Wahrheit (`Settings`) bleibt dieselbe.
 
-## Hängt für jede bekannte Einstellung einen Schalter unter die Hauptaktionen.
+## Hängt die Einstellungs-Schalter unter die Hauptaktionen. Gebaut werden sie von
+## `SettingsSwitches` – dieselbe Reihe steht im Startbildschirm (HT-172).
 func _add_settings_switches() -> void:
 	var settings := _settings()
 	if settings == null:
 		return
 
 	_content_box.add_child(UiBuild.divider())
-	_add_switch(settings, SettingsStore.KEY_QUICK_BUILD, "Direkt bauen",
-		"Ein Tipp auf ein freies Feld baut sofort – ohne Bestätigen.")
-	_add_switch(settings, SettingsStore.KEY_REDUCE_MOTION, "Reduzierte Bewegung",
-		"Übergänge und Effekte werden übersprungen statt animiert.")
-
-
-func _add_switch(settings: SettingsStore, key: StringName, caption: String, hint: String) -> void:
-	var toggle := CheckButton.new()
-	toggle.text = caption
-	toggle.tooltip_text = hint
-	toggle.custom_minimum_size = Vector2(0, UiTokens.TOUCH_MIN)
-	toggle.focus_mode = Control.FOCUS_NONE
-	toggle.set_pressed_no_signal(settings.get_bool(key))
-	toggle.toggled.connect(func(enabled: bool) -> void: settings.set_value(key, enabled))
-	_content_box.add_child(toggle)
+	_content_box.add_child(SettingsSwitches.build(settings))
 
 
 func _settings() -> SettingsStore:

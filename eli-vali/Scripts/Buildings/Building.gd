@@ -52,6 +52,49 @@ const UPGRADE_POP_SECONDS: float = 0.28
 ## Überzeichnung der Darstellung zu Beginn des „Pop"-Effekts (1.18 = +18 %).
 const UPGRADE_POP_OVERSHOOT: float = 1.18
 
+# --- Erscheinen und Abriss (HT-181) -----------------------------------------
+# Ein Neubau ist die häufigste Handlung im Spiel und war bisher der einzige
+# Moment ganz ohne Bewegung: einen Frame lang nichts, im nächsten steht ein
+# Haus. Es fährt jetzt aus dem Boden hoch und federt kurz nach – dieselbe Kurve
+# wie beim Ausbau-Pop, nur länger und aus der Bodenfläche heraus. Der Abriss geht
+# denselben Weg zurück, kürzer und ohne Nachfedern: er soll nicht gefeiert
+# werden.
+#
+# Alles hier ist reine Darstellung: keine Kennwerte, keine Kollision, keine
+# Sperre. Ist „Reduzierte Bewegung" (HT-180) an, passiert nichts davon.
+
+## Dauer, in der ein neu gebautes Gebäude aus dem Boden hochfährt.
+const SPAWN_RISE_SECONDS: float = 0.4
+
+## Höhe zu Beginn der Auffahrt, als Anteil der Endhöhe (0.02 = fast flach im
+## Boden). Bewusst nicht 0: eine Skalierung von exakt null kippt die Normalen.
+const SPAWN_RISE_START: float = 0.02
+
+## Dauer der Abriss-Bewegung nach unten. Bewusst kürzer als die Auffahrt.
+const DEMOLISH_SINK_SECONDS: float = 0.22
+
+## Dauer der Ringwelle, die beim Erscheinen über die Kachel läuft.
+const SPAWN_PULSE_SECONDS: float = 0.45
+
+## Durchmesser der Ringwelle zu Beginn und am Ende, als Anteil der belegten
+## Grundfläche. Sie darf über die Kachel hinauslaufen – nach einer halben
+## Sekunde ist sie ohnehin weg.
+const SPAWN_PULSE_START: float = 0.35
+const SPAWN_PULSE_END: float = 1.4
+
+## Deckkraft der Ringwelle zu Beginn; sie blendet auf 0 aus.
+const SPAWN_PULSE_ALPHA: float = 0.45
+
+## Höhe der Ringwelle über dem Boden – knapp darüber, damit sie sich mit der
+## Plattform nicht um dieselbe Fläche streitet (Z-Fighting).
+const SPAWN_PULSE_HEIGHT: float = 0.03
+
+## Breite des Rings als Anteil seines Radius (0.16 = ein schmaler Reif).
+const SPAWN_PULSE_THICKNESS: float = 0.16
+
+## Farbe der Ringwelle: heller Staub, nicht das Warn-Orange der Baustelle.
+const SPAWN_PULSE_COLOR: Color = Color(0.92, 0.90, 0.84)
+
 ## Kantenlänge des Platzhalter-Würfels, wenn eine BuildingData kein Mesh mitbringt.
 const FALLBACK_MESH_SIZE: float = 0.8
 
@@ -156,8 +199,10 @@ func _ready() -> void:
 	# ist der Offline-Fall (HT-92): ein Gebäude aus dem Spielstand, dessen
 	# Bauzeit während der Abwesenheit verstrichen ist, steht beim Laden da.
 	# Aufgeschoben, damit der `BuildController` sein Signal noch verbinden kann.
+	# Ohne Animation (HT-181): dieses Gebäude ist beim Laden fertig geworden, es
+	# ist nicht gerade vor den Augen des Spielers entstanden.
 	if _construction_ends_at > 0.0 and not is_under_construction():
-		finish_construction.call_deferred()
+		finish_construction.call_deferred(false)
 
 
 # --- Bauzeit (Epic HT-E33) ---------------------------------------------------
@@ -219,12 +264,17 @@ func construction_progress() -> float:
 
 
 ## Schließt den laufenden Bauschritt ab: ein Ausbau hebt jetzt die Stufe (und
-## damit erst jetzt die Kennwerte), ein Neubau wird vom Bauplatz zum Gebäude –
-## beides mit demselben kurzen „Pop".
+## damit erst jetzt die Kennwerte), ein Neubau wird vom Bauplatz zum fertigen
+## Gebäude und fährt dabei aus dem Boden hoch (HT-181).
+##
+## `animated` ist der einzige Unterschied zwischen „gerade fertig geworden" und
+## „stand beim Laden schon fertig da": ein Bauschritt, dessen Zeit während der
+## Abwesenheit verstrichen ist, wird beim Laden still abgeschlossen. Sonst
+## wackelte der halbe Staat beim Start.
 ##
 ## Das Gebäude ruft das selbst, sobald seine Zeit um ist; die Uhr gehört ihm.
 ## Öffentlich bleibt es trotzdem, damit ein Test nicht warten muss.
-func finish_construction() -> void:
+func finish_construction(animated: bool = true) -> void:
 	if _construction_ends_at == 0.0:
 		return
 	_construction_ends_at = 0.0
@@ -240,10 +290,11 @@ func finish_construction() -> void:
 
 	if pending > 0:
 		# `upgrade()` ist der vollzogene Ausbau: Stufe, Darstellung, Pop, Signal.
-		upgrade()
+		upgrade(animated)
 	else:
 		_apply_data()
-		_play_upgrade_pop()
+		if animated:
+			play_spawn()
 
 	construction_finished.emit()
 
@@ -258,13 +309,14 @@ func get_cost() -> float:
 ## Darstellung neu auf (ggf. größeres Modell, größere Skalierung) und spielt
 ## einen kurzen Effekt. Kosten, Bezahlbarkeit und Kapazität prüft der Aufrufer
 ## (BuildController); hier passiert nur die reine Zustandsänderung.
-func upgrade() -> void:
+func upgrade(animated: bool = true) -> void:
 	if _data == null:
 		return
 	_data.level += 1
 	if is_node_ready():
 		_apply_data()
-		_play_upgrade_pop()
+		if animated:
+			_play_upgrade_pop()
 	upgraded.emit(_data.level)
 
 
@@ -497,14 +549,121 @@ static func _spread(bits: int) -> float:
 ## per Tween auf ihre Zielgröße zurück – ein knappes Feedback beim Ausbau
 ## (HT-E16). Rein kosmetisch, ohne Einfluss auf Kennwerte oder Kollision.
 func _play_upgrade_pop() -> void:
-	var target: Node3D = _model_instance if _model_instance != null else _mesh_instance
-	if target == null:
+	var target: Node3D = _visual_root()
+	if target == null or not motion_enabled():
 		return
 	var final_scale: Vector3 = target.scale
 	target.scale = final_scale * UPGRADE_POP_OVERSHOOT
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.tween_property(target, "scale", final_scale, UPGRADE_POP_SECONDS)
+
+
+# --- Erscheinen und Abriss (HT-181) -----------------------------------------
+
+## Lässt das Gebäude aus dem Boden hochfahren und schickt eine kurze Ringwelle
+## über die Kachel. Der `BuildController` ruft das nach dem Platzieren, und ein
+## fertig gewordener Neubau ruft es selbst (`finish_construction`).
+##
+## Bewusst öffentlich und bewusst **ohne** Zustand: wer nicht animiert haben
+## will, ruft es nicht. Deshalb bleibt ein Gebäude aus dem Spielstand still – der
+## Controller lässt den Aufruf beim Wiederaufbau einfach weg.
+##
+## Blockiert nichts: die Belegung im Grid steht längst, der Tween läuft nur über
+## die Darstellung. Das nächste Gebäude lässt sich sofort setzen.
+func play_spawn() -> void:
+	if not motion_enabled():
+		return
+	_play_rise()
+	_play_ground_pulse()
+
+
+## Die kurze Abriss-Bewegung (HT-181) und danach das Aufräumen: die Darstellung
+## sackt in den Boden, erst dann verschwindet der Knoten. Kürzer als die
+## Auffahrt und ohne Nachfedern – ein Abriss ist kein Moment zum Feiern.
+##
+## Der Aufrufer hat die Zellen zu diesem Zeitpunkt schon freigegeben; was hier
+## noch steht, ist reines Bild und hält niemanden auf. Ohne Bewegung (HT-180)
+## verschwindet das Gebäude sofort.
+func play_demolish() -> void:
+	_clear_construction()
+
+	var target: Node3D = _visual_root()
+	if target == null or not motion_enabled():
+		queue_free()
+		return
+
+	var sunk: Vector3 = Vector3(target.scale.x, target.scale.y * SPAWN_RISE_START, target.scale.z)
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tween.tween_property(target, "scale", sunk, DEMOLISH_SINK_SECONDS)
+	tween.tween_callback(queue_free)
+
+
+## Darf sich hier etwas bewegen? „Reduzierte Bewegung" (HT-180) ist die einzige
+## Antwort darauf; ohne `Settings` (Szene ohne Autoloads) wird animiert.
+## Öffentlich, damit auch der `BuildController` dieselbe Frage stellen kann,
+## ohne die Einstellung ein zweites Mal auszulegen.
+func motion_enabled() -> bool:
+	var settings := get_node_or_null("/root/Settings") as SettingsStore
+	return settings == null or not settings.get_bool(SettingsStore.KEY_REDUCE_MOTION)
+
+
+## Der Knoten, der die Darstellung trägt: der Modell-Halter, sonst der
+## Platzhalter-Würfel, sonst die Baustelle. Alle drei tragen ihre Größe selbst,
+## also greift jede Bewegung an genau einem von ihnen an.
+func _visual_root() -> Node3D:
+	if _model_instance != null:
+		return _model_instance
+	if _mesh_instance != null and _mesh_instance.mesh != null:
+		return _mesh_instance
+	return _construction_root
+
+
+## Die Auffahrt: die Darstellung startet flach im Boden und wächst auf ihre
+## Endhöhe. `TRANS_BACK` schießt dabei kurz darüber hinaus – dasselbe Nachfedern
+## wie beim Ausbau-Pop, nur über die Höhe statt über die ganze Größe.
+func _play_rise() -> void:
+	var target: Node3D = _visual_root()
+	if target == null:
+		return
+	var final_scale: Vector3 = target.scale
+	target.scale = Vector3(final_scale.x, final_scale.y * SPAWN_RISE_START, final_scale.z)
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(target, "scale", final_scale, SPAWN_RISE_SECONDS)
+
+
+## Die Ringwelle: ein flacher Reif, der über die belegte Grundfläche hinausläuft
+## und dabei ausblendet. Er hängt am Gebäude, räumt sich selbst ab und ist nach
+## einer halben Sekunde spurlos weg.
+func _play_ground_pulse() -> void:
+	var footprint: Vector2i = _data.get_footprint() if _data != null else Vector2i.ONE
+	var span: float = float(maxi(footprint.x, footprint.y)) * GridState.CELL_SIZE
+
+	var mesh := TorusMesh.new()
+	mesh.outer_radius = 0.5
+	mesh.inner_radius = 0.5 * (1.0 - SPAWN_PULSE_THICKNESS)
+
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(SPAWN_PULSE_COLOR, SPAWN_PULSE_ALPHA)
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var ring := MeshInstance3D.new()
+	ring.name = "SpawnPulse"
+	ring.mesh = mesh
+	ring.material_override = material
+	ring.position = Vector3(0.0, SPAWN_PULSE_HEIGHT, 0.0)
+	ring.scale = Vector3.ONE * span * SPAWN_PULSE_START
+	add_child(ring)
+
+	var tween := create_tween().set_parallel(true)
+	tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.tween_property(ring, "scale", Vector3.ONE * span * SPAWN_PULSE_END, SPAWN_PULSE_SECONDS)
+	tween.tween_property(material, "albedo_color", Color(SPAWN_PULSE_COLOR, 0.0), SPAWN_PULSE_SECONDS)
+	tween.chain().tween_callback(ring.queue_free)
 
 
 ## Platzhalter-Darstellung: `data.mesh` (oder ein Würfel, falls keins gesetzt

@@ -120,9 +120,17 @@ func _on_autosave_timeout() -> void:
 		save_game()
 
 
-## Der BuildController meldet sich hier an, sobald die Welt bereitsteht.
+## Der BuildController meldet sich hier an, sobald die Welt bereitsteht – und
+## mit `null` wieder ab, wenn sie verlassen wird (HT-172).
 func register_world(world: Node) -> void:
 	_world = world
+
+
+## Die angemeldete Welt (`null`, wenn keine läuft). Nur damit sich ein
+## Controller beim Verlassen vergewissern kann, dass er sich selbst abmeldet und
+## nicht die Welt, die schon nach ihm gekommen ist.
+func get_world() -> Node:
+	return _world
 
 
 ## Gibt es einen gespeicherten Spielstand?
@@ -134,6 +142,30 @@ func has_save() -> bool:
 func delete_save() -> void:
 	if has_save():
 		DirAccess.remove_absolute(SAVE_PATH)
+
+
+## Läuft gerade eine Welt? Der `BuildController` meldet sich beim Start an und
+## beim Verlassen wieder ab (HT-172). Wer wissen will, ob der Spieler im Spiel
+## ist oder im Startbildschirm steht, fragt hier – etwa das Pause-Menü, das ohne
+## Welt gar nicht aufgehen soll.
+func has_world() -> bool:
+	return _world != null
+
+
+## Liest den Spielstand roh aus der Datei, **ohne** ihn anzuwenden. Grundlage der
+## Zustandszeile am „Weiterspielen" im Startbildschirm (HT-172) – der ihn ja nur
+## beschreiben und nicht laden will. Leeres Dictionary ohne oder bei kaputtem
+## Spielstand.
+func read_payload() -> Dictionary:
+	if not has_save():
+		return {}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("SaveLedger: Spielstand nicht lesbar (%s)." % SAVE_PATH)
+		return {}
+	var payload := decode_payload(file.get_as_text())
+	file.close()
+	return payload
 
 
 ## Sammelt den aktuellen Zustand und schreibt ihn nach `SAVE_PATH`.
@@ -153,7 +185,8 @@ func save_game() -> bool:
 		_capture_research(),
 		_game_state().get_discovered_buildings(),
 		_capture_wonders(),
-		_capture_missions()
+		_capture_missions(),
+		_capture_world()
 	)
 
 	# Atomar schreiben: erst vollständig in die Zwischendatei, dann per Rename an
@@ -183,13 +216,7 @@ func load_game() -> bool:
 	if not has_save():
 		return false
 
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file == null:
-		push_warning("SaveLedger: Spielstand nicht lesbar (%s)." % SAVE_PATH)
-		return false
-	var payload := decode_payload(file.get_as_text())
-	file.close()
-
+	var payload := read_payload()
 	if payload.is_empty():
 		push_warning("SaveLedger: Spielstand ist leer oder ungültig – ignoriert.")
 		return false
@@ -217,6 +244,8 @@ func load_game() -> bool:
 	# Aufträge (HT-126): der Zustand gehört diesem Staat, nicht dem Spieler –
 	# darum liegt er im Spielstand und nicht im Meta-Save.
 	_apply_missions(payload.get("missions", {}))
+	# Tageszeit (HT-183): rein optisch, darum ohne Rücksicht auf die Reihenfolge.
+	_apply_world(payload.get("world", {}))
 
 	# Staatsgebiet (HT-116) unmittelbar vor dem Wiederaufbau: ein großer Staat
 	# steht zum Teil auf Fläche, die es erst ab einer Rathaus-Stufe gibt, und
@@ -274,7 +303,35 @@ func load_game() -> bool:
 ## Rekord noch eine Auszeichnung kosten.
 func new_game() -> void:
 	_loading = true
+	_reset_for_new_game()
 
+	if _world != null and _world.has_method("reset_to_new_game"):
+		_world.reset_to_new_game()
+
+	# Startboni der gekauften Meta-Perks (HT-123): ein frischer Staat fängt mit
+	# ihnen an, sonst wäre der Perk-Baum erst ab der übernächsten Gründung zu
+	# spüren. Läuft nach dem Reset, weil `reset_state()` das Geld sonst wieder
+	# auf den Startwert zöge.
+	var meta := get_node_or_null("/root/MetaManager") as MetaLedger
+	if meta != null:
+		meta.apply_start_bonuses()
+
+	_loading = false
+
+
+## Räumt den Zustand für ein neues Spiel ab, **ohne** die Welt anzufassen und
+## ohne die Startboni zu buchen (HT-172). Genau das braucht der Startbildschirm:
+## dort gibt es noch keine Welt, und den frischen Staat samt Boni stellt danach
+## der Weltstart selbst auf (`BuildController._ready()`).
+func prepare_new_game() -> void:
+	_loading = true
+	_reset_for_new_game()
+	_loading = false
+
+
+## Der gemeinsame Kern beider Wege: Spielstand weg, Ressourcen, Skills,
+## Großprojekte, Aufträge und Staatsgebiet auf Anfang.
+func _reset_for_new_game() -> void:
 	# Ein Neustart hat keine Abwesenheit – sonst würde der Bericht des vorigen
 	# Ladevorgangs weiterhin bereitliegen.
 	_last_offline_seconds = 0.0
@@ -297,19 +354,11 @@ func new_game() -> void:
 	# `reset_to_new_game()` laufen, denn das Rathaus stellt sich in die Mitte der
 	# dann aktiven Fläche.
 	_apply_land_stage(1)
-
-	if _world != null and _world.has_method("reset_to_new_game"):
-		_world.reset_to_new_game()
-
-	# Startboni der gekauften Meta-Perks (HT-123): ein frischer Staat fängt mit
-	# ihnen an, sonst wäre der Perk-Baum erst ab der übernächsten Gründung zu
-	# spüren. Läuft nach dem Reset, weil `reset_state()` das Geld sonst wieder
-	# auf den Startwert zöge.
-	var meta := get_node_or_null("/root/MetaManager") as MetaLedger
-	if meta != null:
-		meta.apply_start_bonuses()
-
-	_loading = false
+	# Und die Uhr auf Anfang (HT-183): ein neuer Staat fängt am Vormittag an und
+	# nicht mitten in der Nacht des vorigen.
+	var cycle := _day_cycle()
+	if cycle != null:
+		cycle.reset_time()
 
 
 # --- Offline-Fortschritt (HT-E25) -------------------------------------------
@@ -489,6 +538,24 @@ func _apply_missions(data: Dictionary) -> void:
 		missions.restore_state(data)
 
 
+## Die Tageszeit (HT-183): wer am Abend speichert, macht am Abend weiter. Sie
+## gehört zum Staat und nicht zum Spieler, liegt also im Spielstand und nicht in
+## den Einstellungen. Ohne laufende Welt (Startbildschirm) gibt es nichts zu
+## sichern.
+func _capture_world() -> Dictionary:
+	var cycle := _day_cycle()
+	return {} if cycle == null else {"time_of_day": cycle.get_time_of_day()}
+
+
+## Spielt die Tageszeit wieder ein. Ein Spielstand ohne den Eintrag (vor HT-183)
+## lässt sie stehen, wo sie ist – das ist die Voreinstellung eines neuen Tages
+## und keine falsche Uhrzeit.
+func _apply_world(data: Dictionary) -> void:
+	var cycle := _day_cycle()
+	if cycle != null and data.has("time_of_day"):
+		cycle.set_time_of_day(float(data["time_of_day"]))
+
+
 ## Setzt das Staatsgebiet auf die Ausbaustufe, die zu dieser Rathaus-Stufe gehört
 ## (HT-116) – ohne Meldung, denn ein wiederhergestelltes Gebiet ist kein
 ## Ereignis. Ohne Ausbaustufen-Katalog bleibt es bei der Startfläche.
@@ -550,7 +617,8 @@ static func build_payload(
 	research: Dictionary = {},
 	discovered: Array = [],
 	wonders: Dictionary = {},
-	missions: Dictionary = {}
+	missions: Dictionary = {},
+	world: Dictionary = {}
 ) -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -564,6 +632,7 @@ static func build_payload(
 		"discovered": discovered,
 		"wonders": wonders,
 		"missions": missions,
+		"world": world,
 	}
 
 
@@ -577,6 +646,20 @@ static func payload_saved_at(payload: Dictionary) -> float:
 	if raw is String:
 		return float(raw) if (raw as String).is_valid_float() else 0.0
 	return 0.0
+
+
+## Kurzbeschreibung eines Spielstands für den Startbildschirm (HT-172):
+## Staatslevel, Bevölkerung und Speicherzeitpunkt. Rein und statisch, damit sich
+## die Zeile ohne Spielstand-Datei prüfen lässt. Fehlende Werte werden zu den
+## Startwerten – ein Spielstand, der sie nicht enthält, beschreibt einen frisch
+## gegründeten Staat.
+static func save_summary(payload: Dictionary) -> Dictionary:
+	var game: Dictionary = payload.get("game", {})
+	return {
+		"state_level": int(game.get("state_level", GameState.START_STATE_LEVEL)),
+		"population": int(game.get("population", GameState.START_POPULATION)),
+		"saved_at_unix": payload_saved_at(payload),
+	}
 
 
 ## Leerer Offline-Bericht – zugleich die Beschreibung seines Aufbaus: die
@@ -702,3 +785,10 @@ func _land_stage_ledger() -> LandStageLedger:
 
 func _building_catalog() -> BuildingCatalog:
 	return get_node_or_null("/root/BuildingRegistry") as BuildingCatalog
+
+
+## Der Tag-und-Nacht-Zyklus der laufenden Welt (HT-183). Er ist kein Autoload,
+## sondern hängt in `World.tscn` – gefunden wird er darum über seine Gruppe,
+## genau wie der `StateGround`. `null` im Startbildschirm.
+func _day_cycle() -> DayCycle:
+	return get_tree().get_first_node_in_group(DayCycle.GROUP_NAME) as DayCycle

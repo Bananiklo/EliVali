@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" uid="uid://p1ivv8d32l6c" path="res://Scenes/Buildings/Building.tscn" id="4_building"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/GameUi.tscn" id="5_ui"]
 [ext_resource type="Script" path="res://Scripts/World/StateMap.gd" id="6_map"]
+[ext_resource type="Script" path="res://Scripts/World/DayCycle.gd" id="8_day"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
 sky_top_color = Color(0.38, 0.45, 0.55, 1)
@@ -39,6 +40,11 @@ ground_path = NodePath("../StateGround")
 [node name="StateGround" parent="." unique_id=26696604 instance=ExtResource("1_ground")]
 area_size = 12.0
 show_visuals = false
+
+[node name="DayCycle" type="Node3D" parent="." unique_id=1103455202]
+script = ExtResource("8_day")
+light_path = NodePath("../DirectionalLight3D")
+environment_path = NodePath("../WorldEnvironment")
 
 [node name="CameraRig" parent="." unique_id=2013728237 instance=ExtResource("2_rig")]
 

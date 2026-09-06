@@ -72,6 +72,15 @@ var _state_capacity_used: int = START_STATE_CAPACITY_USED
 var _state_capacity_max: int = START_STATE_CAPACITY_MAX
 var _tax_rate: float = START_TAX_RATE
 
+## Der nächste Weltstart ist der **erste Blick** auf einen frischen Staat
+## (HT-173): der Startbildschirm setzt das beim „Neues Spiel", die Kamera holt
+## es sich beim Aufbauen ab und fährt einmal in den Staat hinein.
+##
+## Bewusst kein gespeicherter Zustand, sondern eine Übergabe zwischen zwei
+## Szenen: nach dem Abholen ist es wieder `false`, und ein geladener Spielstand
+## setzt es nie.
+var pending_intro: bool = false
+
 # Entdeckte Gebäudetypen (HT-193): id (StringName) -> true. Ein Dictionary statt
 # eines Arrays, damit die Abfrage in der Bau-Leiste je Karte konstant bleibt.
 # Fortschritt *dieses* Staates – wird von `reset_state()` geleert und liegt

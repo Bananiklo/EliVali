@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="OnboardingStepData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/OnboardingStepData.gd" id="1_step"]
+
+[resource]
+script = ExtResource("1_step")
+id = &"town_hall"
+sort_order = 7
+text = "Bau das Rathaus aus: es hebt die Staatskapazität und damit deinen Spielraum."
+highlight = &""
+condition = &"town_hall_level"
+target = &""
+threshold = 2.0

@@ -42,6 +42,12 @@ const KEY_QUICK_BUILD: StringName = &"quick_build"
 ## Bau-Karten (HT-193) sie schon respektieren soll.
 const KEY_REDUCE_MOTION: StringName = &"reduce_motion"
 
+## Tag- und Nachtwechsel (HT-183): der langsame Lichtwechsel über dem Staat.
+## Rein optisch – aus heißt „immer dieselbe, freundliche Tageszeit", nicht
+## „weniger Ertrag". Bewusst **nicht** unter „Reduzierte Bewegung" mitgeschaltet:
+## das eine ist eine Zugänglichkeits-Frage, das andere ein Geschmack.
+const KEY_DAY_CYCLE: StringName = &"day_cycle"
+
 # --- Skill-Tree (HT-160 / HT-163) -------------------------------------------
 # Wo der Spieler im Baum zuletzt war, gehört zu ihm und nicht zum Staat: nach
 # einem "Neues Spiel" soll er seinen Reiter und seinen Filter wiederfinden.
@@ -82,6 +88,7 @@ static func defaults() -> Dictionary:
 	return {
 		String(KEY_QUICK_BUILD): false,
 		String(KEY_REDUCE_MOTION): false,
+		String(KEY_DAY_CYCLE): true,
 		String(KEY_SKILL_TAB): "",
 		String(KEY_SKILL_FILTER): 0,
 		String(KEY_SKILL_HINT_HIDDEN): false,

@@ -305,12 +305,19 @@ static func start_town_hall_origin(bounds: Rect2i, size: Vector2i) -> Vector2i:
 ##
 ## Ein Weg für alle drei Anlässe (Spielstart, Bau, Spielstand), damit ein
 ## geladenes Gebäude garantiert genauso dasteht wie das gerade gebaute.
-func _spawn_building(data: BuildingData, origin: Vector2i, size: Vector2i) -> Building:
+func _spawn_building(
+	data: BuildingData, origin: Vector2i, size: Vector2i, construction_ends_at: float = 0.0
+) -> Building:
 	var building := building_scene.instantiate() as Building
 	building.data = data
 	# Vor dem Einhängen: `Building._ready()` baut die Darstellung auf und braucht
 	# die Zelle schon für Drehung und Versatz.
 	building.origin_cell = origin
+	# Ebenfalls vor dem Einhängen: eine Bauzeit aus dem Spielstand entscheidet,
+	# ob das Gebäude als Baustelle aufgebaut wird – und ob sie beim Laden schon
+	# abgelaufen ist. Beides klärt `Building._ready()` von allein.
+	if construction_ends_at > 0.0:
+		building.begin_construction(construction_ends_at)
 	_buildings_root.add_child(building)
 	building.global_position = GridState.area_to_world(origin, size)
 	return building
@@ -372,7 +379,10 @@ func _clear_all_buildings() -> void:
 	deselect()
 	cancel_placement()
 
-	for node in _grid.get_all_buildings():
+	# Alle Kinder und nicht nur die im Grid: ein gerade abgerissenes Gebäude ist
+	# dort schon ausgetragen, seine Abriss-Bewegung (HT-181) läuft aber noch.
+	# Bliebe es stehen, stünde es nach dem Laden mitten im neuen Staat.
+	for node in _buildings_root.get_children():
 		node.queue_free()
 	_grid.reset_grid()
 
@@ -395,18 +405,39 @@ func _spawn_saved_building(entry: Dictionary) -> void:
 
 	var saved_data := data.duplicate()
 	saved_data.level = maxi(1, int(entry.get("level", 1)))
-	var building := _spawn_building(saved_data, origin, size)
 
 	# Ein Großprojekt, das beim Speichern noch im Bau war, steht auch nach dem
 	# Laden als Baustelle da – mit der Restzeit, die inzwischen wirklich
 	# vergangen ist (HT-130). Der Zeitpunkt kommt aus dem `WonderManager`, den
 	# der `SaveManager` vor dem Wiederaufbau schon eingespielt hat.
+	var ends_at: float = 0.0
 	if _wonders != null and _wonders.is_building(id):
-		building.construction_ends_at = _wonders.completion_time(id)
+		ends_at = _wonders.completion_time(id)
+
+	# Kein `play_spawn()` hier (HT-181): ein Gebäude aus dem Spielstand ist nicht
+	# gerade entstanden, es stand schon.
+	var building := _spawn_building(saved_data, origin, size, ends_at)
 
 	if not _grid.occupy_area(origin, size, building):
 		push_warning("BuildController: Spielstand-Gebäude '%s' bei %s passt nicht – übersprungen." % [id, origin])
 		building.queue_free()
+
+
+## Beim Verlassen der Welt (Rückweg ins Hauptmenü, HT-172) meldet sich der
+## Controller wieder ab: danach gibt es keine Welt mehr zu sichern, und das
+## Pause-Menü weiß, dass es nicht aufgehen darf.
+func _exit_tree() -> void:
+	var save := get_node_or_null("/root/SaveManager") as SaveLedger
+	if save != null and save.get_world() == self:
+		save.register_world(null)
+
+	# Und das Grid leeren. Der `GridManager` ist ein Autoload und überlebt die
+	# Welt; seine Belegung zeigt aber auf die Gebäude-Knoten, die mit der Szene
+	# gerade verschwinden. Bliebe sie stehen, liefe jeder Fach-Manager, der
+	# weiterhin tickt (Aufträge, Erfolge), in gelöschte Instanzen – im
+	# Startbildschirm stünde außerdem noch der Staat, den man eben verlassen hat.
+	if is_instance_valid(_grid):
+		_grid.reset_grid()
 
 
 func _process(_delta: float) -> void:
@@ -763,6 +794,11 @@ func confirm_placement() -> bool:
 	# `WonderManager`; das Gebäude bekommt ihn nur zum Anzeigen der Restzeit.
 	_begin_wonder_construction(building)
 
+	# Erst jetzt die Auffahrt (HT-181): der Bau ist zustande gekommen, und bei
+	# einem Großprojekt steht auch schon fest, dass es als Baustelle erscheint.
+	# Der Tween hält niemanden auf – das nächste Gebäude lässt sich sofort setzen.
+	building.play_spawn()
+
 	# Der **erste** Bau eines Typs deckt seine Ansicht dauerhaft auf (HT-193) –
 	# nicht das Erreichen des Staatslevels, nicht das Auswählen der Karte. Ein
 	# späterer Abriss nimmt das nicht zurück.
@@ -807,7 +843,7 @@ func _begin_wonder_construction(building: Building) -> void:
 		return
 	if not _wonders.start_construction(wonder.id):
 		return
-	building.construction_ends_at = _wonders.completion_time(wonder.id)
+	building.begin_construction(_wonders.completion_time(wonder.id))
 
 
 ## Ein Großprojekt ist fertig: seine Baustelle in der Welt wird zum Modell.
@@ -1066,7 +1102,14 @@ func demolish_selected() -> bool:
 	# `_selected_cell` ist die Ursprungszelle – ein Mehrfeld-Gebäude gibt damit
 	# alle seine Zellen frei, nicht nur die angetippte (HT-156).
 	_grid.free_area(_selected_cell, _footprint_of(_selected_building))
-	_selected_building.queue_free()
+
+	# Die Zellen sind frei, das Gebäude ist ab hier nur noch Bild: es sackt in
+	# den Boden und räumt sich danach selbst ab (HT-181). Auf die Zelle lässt
+	# sich sofort wieder bauen.
+	if building != null:
+		building.play_demolish()
+	else:
+		_selected_building.queue_free()
 	deselect()
 	return true
 

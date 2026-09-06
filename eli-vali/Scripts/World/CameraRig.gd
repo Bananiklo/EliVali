@@ -105,6 +105,18 @@ const FLATTEST_PITCH_DEG: float = -45.0
 ## Glättung des Zooms (höher = schneller am Ziel).
 @export var zoom_smoothing: float = 12.0
 
+## Dauer der Anflugfahrt beim ersten Blick auf einen neuen Staat (HT-173).
+## 0 schaltet sie ab.
+@export var intro_seconds: float = 2.0
+
+## Zoom, aus dem die Fahrt startet – die Übersicht. Wird auf `min_zoom`/`max_zoom`
+## geklemmt.
+@export var intro_zoom: float = 2.0
+
+## Wie weit die Fahrt hinter der Zielposition beginnt (Welt-Einheiten auf Z).
+## Zusammen mit dem Zoom ergibt das den Anflug von hinten oben.
+@export var intro_offset: float = 6.0
+
 ## Glättung der Drehung (höher = schneller am Ziel). Analog zu `zoom_smoothing`,
 ## damit sich beide Gesten gleich anfühlen.
 @export var rotate_smoothing: float = 12.0
@@ -120,6 +132,10 @@ const FLATTEST_PITCH_DEG: float = -45.0
 var _camera: Camera3D
 var _zoom: float = 1.0
 var _target_zoom: float = 1.0
+
+# Anflugfahrt beim ersten Blick (HT-173): läuft sie gerade, und womit.
+var _intro_active: bool = false
+var _intro_tween: Tween = null
 
 # Grid für den Pan-Clamp (HT-115); `null` in Szenen ohne Autoloads.
 var _grid: GridState = null
@@ -168,8 +184,19 @@ func _ready() -> void:
 
 	_clamp_to_area()
 
+	# Erster Blick auf einen frischen Staat (HT-173): der Startbildschirm hat das
+	# angemeldet, hier wird es abgeholt – einmal, und nur für ein neues Spiel.
+	var game_state := get_node_or_null("/root/GameManager") as GameState
+	if game_state != null and game_state.pending_intro:
+		game_state.pending_intro = false
+		play_intro()
+
 
 func _process(delta: float) -> void:
+	# Während der Anflugfahrt (HT-173) gehört die Kamera der Fahrt: Pan, Zoom und
+	# Drehung ziehen erst wieder nach, wenn sie durch oder abgebrochen ist.
+	if _intro_active:
+		return
 	_update_two_finger()
 	_update_rotation(delta)
 	_update_pan(delta)
@@ -177,6 +204,11 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Die Anflugfahrt (HT-173) endet, sobald der Spieler etwas tut – eine bloße
+	# Mausbewegung zählt nicht, die passiert auch ohne Absicht.
+	if _intro_active and _is_deliberate_input(event):
+		finish_intro()
+
 	var button := event as InputEventMouseButton
 	if button != null:
 		if button.button_index == MOUSE_BUTTON_RIGHT:
@@ -549,6 +581,82 @@ func _clamp_to_area() -> void:
 	pos.x = clampf(pos.x, _pan_bounds.position.x, _pan_bounds.end.x)
 	pos.z = clampf(pos.z, _pan_bounds.position.y, _pan_bounds.end.y)
 	global_position = pos
+
+
+# --- Anflugfahrt beim ersten Blick (HT-173) ---------------------------------
+# Ein neues Spiel begann bisher mit einem Sprung: Bild an, Rathaus da. Zwei
+# Sekunden Anflug geben dem Ort Maßstab und sagen wortlos „das hier ist deine
+# Fläche". Danach steht die Kamera exakt dort, wo sie ohne Fahrt gestanden hätte
+# – die Fahrt ist ein Vorspann, keine andere Ausgangslage.
+
+## Fährt einmal aus der Übersicht auf den Staat. Ohne Wirkung, wenn schon eine
+## Fahrt läuft oder „Reduzierte Bewegung" (HT-153) an ist: wer Bewegung
+## abbestellt hat, bekommt sofort die fertige Ansicht.
+func play_intro() -> void:
+	if _intro_active or intro_seconds <= 0.0 or _reduce_motion():
+		return
+
+	var target_zoom: float = _target_zoom
+	var target_position: Vector3 = global_position
+
+	_intro_active = true
+	_zoom = clampf(intro_zoom, min_zoom, max_zoom)
+	_target_zoom = target_zoom
+	global_position = target_position + Vector3(0.0, 0.0, intro_offset)
+	_clamp_to_area()
+	_apply_camera_transform()
+
+	_intro_tween = create_tween().set_parallel(true)
+	_intro_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_intro_tween.tween_method(_set_intro_zoom, _zoom, target_zoom, intro_seconds)
+	_intro_tween.tween_property(self, "global_position", target_position, intro_seconds)
+	_intro_tween.chain().tween_callback(finish_intro)
+
+
+## Beendet die Fahrt sofort und setzt Kamera und Zoom auf ihr Ziel. Genau das
+## macht auch jede Eingabe während der Fahrt – der Spieler bekommt die Kontrolle
+## im selben Moment, in dem er sie verlangt.
+func finish_intro() -> void:
+	if not _intro_active:
+		return
+	_intro_active = false
+
+	if _intro_tween != null and _intro_tween.is_valid():
+		_intro_tween.kill()
+	_intro_tween = null
+
+	_zoom = _target_zoom
+	_clamp_to_area()
+	_apply_camera_transform()
+
+
+## Läuft die Fahrt gerade? Öffentlich, damit sie sich prüfen lässt.
+func is_intro_active() -> bool:
+	return _intro_active
+
+
+func _set_intro_zoom(value: float) -> void:
+	_zoom = value
+	_apply_camera_transform()
+
+
+## Ist das eine Eingabe, mit der jemand die Kontrolle verlangt? Statisch und
+## seiteneffektfrei, damit die Abgrenzung ohne Szenenbaum prüfbar bleibt: Taste,
+## Klick, Finger und Gesten ja – eine wandernde Maus nicht.
+static func _is_deliberate_input(event: InputEvent) -> bool:
+	return (
+		event is InputEventKey
+		or event is InputEventMouseButton
+		or event is InputEventScreenTouch
+		or event is InputEventScreenDrag
+		or event is InputEventMagnifyGesture
+		or event is InputEventJoypadButton
+	)
+
+
+func _reduce_motion() -> bool:
+	var settings := get_node_or_null("/root/Settings") as SettingsStore
+	return settings != null and settings.get_bool(SettingsStore.KEY_REDUCE_MOTION)
 
 
 # --- Pan-Grenze (HT-115) ----------------------------------------------------

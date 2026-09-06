@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="OnboardingStepData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/Progression/OnboardingStepData.gd" id="1_step"]
+
+[resource]
+script = ExtResource("1_step")
+id = &"office"
+sort_order = 3
+text = "Ein Büro gibt den Einwohnern Arbeit – und dir laufendes Einkommen."
+highlight = &"build_card:office"
+condition = &"building"
+target = &"office"
+threshold = 1.0

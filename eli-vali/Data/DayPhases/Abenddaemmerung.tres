@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="DayPhaseData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/World/DayPhaseData.gd" id="1_phase"]
+
+[resource]
+script = ExtResource("1_phase")
+time_of_day = 0.88
+display_name = "Abenddämmerung"
+sun_elevation_deg = 16.0
+sun_azimuth_deg = 300.0
+light_color = Color(0.62, 0.66, 0.9, 1)
+light_energy = 0.34
+ambient_color = Color(0.33, 0.38, 0.53, 1)
+ambient_energy = 0.57
+sky_top_color = Color(0.07, 0.09, 0.17, 1)
+sky_horizon_color = Color(0.15, 0.17, 0.28, 1)
+ground_color = Color(0.06, 0.07, 0.13, 1)
+window_glow = 1.0
